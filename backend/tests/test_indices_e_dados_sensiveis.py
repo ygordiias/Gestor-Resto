@@ -27,16 +27,39 @@ def db(monkeypatch):
 
 # ---------- índices ----------
 
-def test_indices_criados_com_nome_e_sem_unico(db):
+def test_indices_criados_com_nome_e_unicos_so_em_id(db):
     ok, failed = asyncio.run(db_indexes.ensure_indexes(db, logging.getLogger("teste")))
     assert failed == []
     assert len(ok) == len(db_indexes.INDEXES)
     assert [f for f, _ in db.payments.indexes] == [["order_id"], ["register_id"], ["created_at", "_id"]]
-    assert db.orders.indexes[0][0] == ["is_closed", "closed_at"]
-    # Nenhum índice único neste passo: dependem do verificar_duplicados.py.
+    assert db.orders.indexes[1][0] == ["is_closed", "closed_at"]
+    unicos = {(col, tuple(f)) for col in ("orders", "payments", "invoices", "cash_registers", "payment_reversals")
+              for f, opts in db[col].indexes if opts["unique"]}
+    # Só os conferidos pelo verificar_duplicados.py na produção.
+    assert unicos == {("orders", ("id",)), ("cash_registers", ("id",))}
     for col in ("orders", "payments", "invoices", "cash_registers", "payment_reversals"):
-        assert all(not opts["unique"] for _, opts in db[col].indexes)
         assert all(opts["name"] for _, opts in db[col].indexes)
+
+
+def test_indice_unico_barra_id_repetido(db):
+    from pymongo.errors import DuplicateKeyError
+    asyncio.run(db_indexes.ensure_indexes(db, logging.getLogger("teste")))
+    asyncio.run(db.orders.insert_one({"id": "o-1"}))
+    with pytest.raises(DuplicateKeyError):
+        asyncio.run(db.orders.insert_one({"id": "o-1"}))
+
+
+def test_unico_que_falha_nao_impede_os_demais(db):
+    real = db.orders.create_index
+
+    async def falha_no_unico(keys, **kw):
+        if kw.get("unique"):
+            raise RuntimeError("E11000 duplicate key")
+        return await real(keys, **kw)
+    db.orders.create_index = falha_no_unico
+    ok, failed = asyncio.run(db_indexes.ensure_indexes(db, logging.getLogger("teste")))
+    assert failed == ["orders_id_unique"]
+    assert "orders_is_closed_closed_at" in ok and "cash_registers_id_unique" in ok
 
 
 def test_falha_de_indice_nao_derruba_e_segue_para_os_proximos(db):
