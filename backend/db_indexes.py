@@ -22,6 +22,10 @@ INDEXES = [
     ("orders", [("is_closed", ASCENDING), ("closed_at", DESCENDING)], "orders_is_closed_closed_at"),
     ("orders", [("created_at", DESCENDING), ("_id", DESCENDING)], "orders_created_at"),
     ("orders", [("table_id", ASCENDING), ("is_closed", ASCENDING)], "orders_table_is_closed"),
+    # Nº do Gestor por dia de operação (order_numbers.py). Só pedidos com número:
+    # os anteriores a este campo ficam fora do índice.
+    ("orders", [("business_date", ASCENDING), ("order_number", ASCENDING)], "orders_business_date_number_unique",
+     {"unique": True, "partialFilterExpression": {"order_number": {"$exists": True}}}),
     ("payments", [("order_id", ASCENDING)], "payments_order_id"),
     ("payments", [("register_id", ASCENDING)], "payments_register_id"),
     ("payments", [("created_at", DESCENDING), ("_id", DESCENDING)], "payments_created_at"),

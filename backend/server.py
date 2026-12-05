@@ -30,6 +30,7 @@ import order_billing as billing
 import order_observations
 import physical_tabs
 import db_indexes
+import order_numbers
 import kiosk_sessions
 import promotions
 import sobre
@@ -895,6 +896,8 @@ async def link_physical_tab(table_id: str, data: TabLinkCreate, current_user: di
             raise HTTPException(status_code=404, detail="Comanda não cadastrada")
         raise HTTPException(status_code=409, detail="Comanda já está em uso")
     try:
+        # Nº do pedido no Gestor, por dia de operação (order_numbers.py).
+        order_doc.update(await order_numbers.assign(db))
         await db.orders.insert_one(order_doc)
         await db.tables.update_one({"id": table_id}, {"$set": {"status": "occupied", "current_order_id": order.id}})
     except Exception:
@@ -1055,6 +1058,8 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
     order_dict.update(billing.totals(order_dict))
     order_dict["billing_version"] = 0
 
+    # Nº do pedido no Gestor, por dia de operação (order_numbers.py).
+    order_dict.update(await order_numbers.assign(db))
     await db.orders.insert_one(order_dict)
     await db.tables.update_one(
         {"id": order_data.table_id},
@@ -1132,6 +1137,8 @@ async def create_online_order(
     }
     order_dict.update(_item_adjustment_totals(order_dict))
 
+    # Nº do pedido no Gestor, por dia de operação (order_numbers.py).
+    order_dict.update(await order_numbers.assign(db))
     await db.orders.insert_one(order_dict)
 
     # Reusa exatamente o mesmo emitter para atualizar Cozinha e Bar
@@ -3988,6 +3995,13 @@ def fiscal_settings_update(data: dict) -> dict:
 
 @api_router.put("/settings")
 async def save_settings(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    # Valida antes de gravar qualquer bloco (nada é salvo pela metade).
+    ops = dict(data.get("operations") or {})
+    if order_numbers.SETTING_KEY in ops:
+        hour = order_numbers.valid_start_hour(ops[order_numbers.SETTING_KEY])
+        if hour is None:
+            raise HTTPException(status_code=400, detail="Virada do dia de operação: hora inteira de 0 a 23")
+        ops[order_numbers.SETTING_KEY] = hour
     if "restaurant" in data:
         await db.settings.update_one({"_id": "restaurant_info"}, {"$set": data["restaurant"]}, upsert=True)
         # Sincronizar nome e endereço na config pública
@@ -4001,7 +4015,7 @@ async def save_settings(data: dict, current_user: dict = Depends(require_role([U
         if pub_update:
             await db.settings.update_one({"_id": "public_config"}, {"$set": pub_update}, upsert=True)
     if "operations" in data:
-        await db.settings.update_one({"_id": "operations"}, {"$set": data["operations"]}, upsert=True)
+        await db.settings.update_one({"_id": "operations"}, {"$set": ops}, upsert=True)
     if "fiscal" in data:
         fiscal_update = fiscal_settings_update(data["fiscal"])
         if fiscal_update:
@@ -4345,6 +4359,8 @@ async def create_public_order(order_data: PublicOrderCreate):
     }
     order_dict.update(_item_adjustment_totals(order_dict))
 
+    # Nº do pedido no Gestor, por dia de operação (order_numbers.py).
+    order_dict.update(await order_numbers.assign(db))
     await db.orders.insert_one(order_dict)
 
     # Emitir para cozinha/bar via Socket.IO

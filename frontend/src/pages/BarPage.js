@@ -16,6 +16,7 @@ import { cn, getStatusLabel, formatDate } from '../lib/utils';
 import socketService from '../lib/socket';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
 import { useKdsLive } from '../lib/kdsLive';
+import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import { toast } from 'sonner';
 
@@ -595,26 +596,17 @@ export default function BarPage() {
 
                   <div className="flex justify-between items-start gap-2 mb-2">
 
-                    {isOnlineOrder(item._order) ? (
-                      <OnlineOrderBadge
-                        order={item._order}
-                        size="lg"
-                      />
-                    ) : (
-                
-<div className="space-y-1 min-w-0">
-  <p className="text-base font-bold">
-    Mesa {item.tableNumber ?? '—'}
-  </p>
-
-  {item._order?.tab_number != null && (
-    <p className="text-xl sm:text-2xl font-black text-primary">
-      COMANDA {item._order.tab_number}
-    </p>
-  )}
-</div>
-
-                    )}
+                    {/* Número sempre no topo; cliente embaixo (OrderHeader). */}
+                    <div className="space-y-1 min-w-0">
+                      <OrderHeader order={item._order || { table_number: item.tableNumber }} />
+                      {isOnlineOrder(item._order) && (
+                        <OnlineOrderBadge
+                          order={item._order}
+                          size="lg"
+                          showCode={false}
+                        />
+                      )}
+                    </div>
 
                     <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
                       <Clock className="h-3 w-3" />

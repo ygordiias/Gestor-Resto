@@ -34,6 +34,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Qu
 from pymongo.errors import DuplicateKeyError
 
 import kds_cancel
+import order_numbers
 
 logger = logging.getLogger("nostfood")
 
@@ -317,14 +318,57 @@ def _breakdown(details: dict, delivery_fee: float) -> dict:
     }
 
 
+# Palavras de chave com dado pessoal: o valor sai do log do primeiro pedido iFood.
+_SAMPLE_PRIVATE_WORDS = {"nome", "name", "cliente", "customer", "telefone", "phone", "celular", "fone",
+                         "whatsapp", "email", "endereco", "address", "rua", "street", "logradouro", "bairro",
+                         "neighborhood", "complemento", "complement", "referencia", "cep", "zip", "zipcode",
+                         "cidade", "city", "lat", "latitude", "lng", "lon", "longitude", "cpf", "cnpj",
+                         "documento", "document", "observacao", "observacoes", "obs", "note", "notes",
+                         "troco", "change", "coordinates", "postal"}
+
+
+def _key_words(key: str) -> set:
+    """"customerPhone" e "telefone_cliente" viram {"customer", "phone"} e {"telefone", "cliente"}."""
+    spaced = re.sub(r"([a-z0-9])([A-Z])", lambda m: m.group(1) + " " + m.group(2), str(key))
+    return {w for w in re.split(r"[^a-z0-9]+", normalize_name(spaced)) if w}
+
+
+def anonymize_sample(value, private: bool = False):
+    """Cópia do pedido para o log: mantém estrutura, chaves, números e status;
+    troca por "***" todo valor sob uma chave com cara de dado pessoal."""
+    if isinstance(value, dict):
+        return {k: anonymize_sample(v, private or bool(_key_words(k) & _SAMPLE_PRIVATE_WORDS))
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [anonymize_sample(v, private) for v in value]
+    if private and value not in (None, ""):
+        return "***"
+    return value
+
+
+async def _log_first_ifood_sample(raw: dict):
+    """Registra no log, uma vez só, o JSON (anonimizado) do primeiro pedido iFood,
+    para conferir qual campo é o número que aparece no tablet."""
+    try:
+        marked = await S.db.nostfood_settings.update_one(
+            {"key": "ifood_sample_logged"}, {"$setOnInsert": {"key": "ifood_sample_logged", "at": _now_iso()}},
+            upsert=True)
+        if not getattr(marked, "upserted_id", None):
+            return
+        sample = json.dumps(anonymize_sample(raw), ensure_ascii=False, default=str)
+        logger.warning(f"[NOSTFOOD] primeiro pedido iFood (anonimizado), conferir o número do tablet: {sample}")
+    except Exception as e:  # nunca atrapalha a importação
+        logger.warning(f"[NOSTFOOD] não foi possível registrar a amostra do iFood ({type(e).__name__})")
+
+
 def _display_code(raw: dict, details: dict) -> Optional[str]:
     """Código curto que o app da plataforma mostra (ex.: 252001).
 
     99: items.order_index. Pedido direto na NostFood: o próprio order_number, quando
     curto. O ID longo (order_number "99-5764...") fica só para a API.
     """
-    code = _pick(details, "order_index", "display_id", "short_id", "codigo",
-                 default=_pick(raw, "display_id", "short_id", "codigo_curto"))
+    code = _pick(details, "order_index", "display_id", "displayId", "short_id", "codigo",
+                 default=_pick(raw, "display_id", "displayId", "short_id", "codigo_curto"))
     if code is not None:
         return str(code)
     number = str(_pick(raw, "order_number", "numero", default="") or "")
@@ -449,6 +493,7 @@ async def pending_to_collect() -> list:
         {"is_closed": False, "is_test": {"$ne": True}, "external_source": SOURCE,
          "payment_status": "to_collect", "status": {"$ne": "cancelled"}}, {"_id": 0}).to_list(200)
     return [{"order_id": o["id"], "order_number": o.get("external_order_number"), "display_label": display_label(o),
+             "gestor_number": o.get("order_number"),
              "customer_name": o.get("customer_name"), "total": o.get("total", 0),
              "payment_method": o.get("payment_method"), "created_at": o.get("created_at")}
             for o in sorted(rows, key=lambda o: o.get("created_at") or "")]
@@ -459,6 +504,7 @@ async def not_received_between(start_iso: str, end_iso: str) -> list:
         {"external_source": SOURCE, "payment_status": "not_received",
          "closed_at": {"$gte": start_iso, "$lte": end_iso}}, {"_id": 0}).to_list(200)
     return [{"order_id": o["id"], "order_number": o.get("external_order_number"), "display_label": display_label(o),
+             "gestor_number": o.get("order_number"),
              "customer_name": o.get("customer_name"), "total": o.get("total", 0),
              "reason": (o.get("not_received") or {}).get("reason"),
              "by_name": (o.get("not_received") or {}).get("by_name")} for o in rows]
@@ -960,11 +1006,16 @@ async def upsert_from_snapshot(raw: dict, origin: str, is_test: bool = False,
             "observations": [],
             "kds_ack_pending": False,
         }
+        # Nº do Gestor só depois de conferir (acima, dentro do lock) que o pedido
+        # ainda não existe: pedido já importado nunca pega número de novo.
+        order.update(await order_numbers.assign(S.db))
         try:
             await S.db.orders.insert_one(order)
         except DuplicateKeyError:
             return "exists"
         order.pop("_id", None)
+        if norm["origin_platform"] == "ifood":
+            await _log_first_ifood_sample(raw)
 
     logger.info(f"[NOSTFOOD] pedido {order['external_order_number']} criado via {origin} "
                 f"({len(items)} itens, {payment_status}, status {remote_status or '-'})")
@@ -1304,6 +1355,7 @@ def _validate_station(body: dict) -> str:
 FULL_ORDER_ROLES = {"superadmin", "admin", "cashier"}
 KDS_CANCELLED_ORDER_FIELDS = (
     "id", "status", "is_test", "table_number", "tab_number", "created_at",
+    "order_number", "business_date", "order_code",
     "external_source", "external_order_number", "external_display_code", "external_origin_platform",
     "cancelled_at", "cancellation_reason", "cancelled_by_name", "cancel_acks", "kds_ack_pending",
     "kds_item_cancel_pending", "kds_item_cancel_at", "source", "delivery_type",

@@ -57,7 +57,8 @@ export function owesCash(order) {
   return isCollectOnDelivery(order) && !order.is_test && order.status !== 'cancelled';
 }
 
-export function OnlineOrderBadge({ order, size = 'md', className = '' }) {
+// showCode=false: o número já está no OrderHeader logo acima (não repete).
+export function OnlineOrderBadge({ order, size = 'md', className = '', showCode = true }) {
   if (!isOnlineOrder(order)) return null;
   const platform = badgePlatform(order);
   const color = PLATFORM_COLOR[platform] || PLATFORM_COLOR.other;
@@ -76,8 +77,7 @@ export function OnlineOrderBadge({ order, size = 'md', className = '' }) {
     >
       <span className="flex items-center gap-1.5" data-testid="online-order-label">
         <span>ONLINE</span>
-        <span>•</span>
-        <span>{code}</span>
+        {showCode && <><span>•</span><span>{code}</span></>}
         {fulfill && <><span>•</span><span>{fulfill}</span></>}
       </span>
       {order.is_test && (

@@ -16,6 +16,7 @@ import { formatDate } from '../lib/utils';
 import socketService from '../lib/socket';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
 import { useKdsLive } from '../lib/kdsLive';
+import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import { toast } from 'sonner';
 
@@ -908,34 +909,20 @@ export default function KitchenPage() {
 
                               <div className="space-y-1 min-w-0">
 
-                                {isOnlineOrder(order) ? (
+                                {/* Número sempre no topo; cliente embaixo (OrderHeader). */}
+                                <OrderHeader order={order} />
+
+                                {isOnlineOrder(order) && (
                                   <OnlineOrderBadge
                                     order={order}
                                     size="lg"
+                                    showCode={false}
                                   />
-                                ) : (
-                                  <>
-                                    <p className="text-base font-bold">
-                                      Mesa {order.table_number ?? '—'}
-                                    </p>
-
-                                    {order.tab_number != null && (
-                                      <p className="text-xl sm:text-2xl font-black">
-                                        COMANDA {order.tab_number}
-                                      </p>
-                                    )}
-                                  </>
                                 )}
 
                                 <p className="text-xs opacity-90">
                                   Entrada: {formatDate(order.created_at)}
                                 </p>
-
-                                {order.customer_name && (
-                                  <p className="text-sm font-bold">
-                                    {order.customer_name}
-                                  </p>
-                                )}
 
                               </div>
 

@@ -44,6 +44,8 @@ import {
   owesCash,
 } from '../components/OnlineOrderBadge';
 import { useAuth } from '../contexts/AuthContext';
+import { OrderHeader } from '../components/OrderHeader';
+import { orderTitle } from '../lib/orderIdentity';
 import {
   CreditCard,
   Receipt,
@@ -97,12 +99,8 @@ function printPreBill(order, paperWidth = '80') {
     return;
   }
 
-  const identifier =
-    order.tab_number != null
-      ? `Comanda ${order.tab_number} / Mesa ${order.table_number ?? '-'}`
-      : order.table_number != null
-        ? `Mesa ${order.table_number}`
-        : `Pedido ${orderDisplayLabel(order) || order.id}`;
+  // Mesmo número dos cards e do KDS (lib/orderIdentity.js).
+  const identifier = orderTitle(order);
 
   const items = (order.items || []).filter(
     (item) => item.status !== 'cancelled'
@@ -781,7 +779,7 @@ export default function CashierPage() {
     if (collect.length) {
       toast.error(
         'Pedidos a cobrar na entrega ainda pendentes: ' +
-        collect.map(o => `${orderDisplayLabel(o)} (${formatCurrency(o.total)})`).join(', ') +
+        collect.map(o => `${orderTitle(o)} (${formatCurrency(o.total)})`).join(', ') +
         '. Receba o pagamento ou, se o cliente não pagou, um admin marca "Não recebido".',
         { duration: 10000 }
       );
@@ -1141,7 +1139,8 @@ export default function CashierPage() {
     if (!term) return true;
     return [order.tab_number != null ? String(order.tab_number) : '',
       order.table_number != null ? String(order.table_number) : '',
-      order.external_order_number || '', orderDisplayLabel(order), order.waiter_name || '']
+      order.external_order_number || '', orderDisplayLabel(order), order.waiter_name || '',
+      order.order_number != null ? String(order.order_number) : '', order.order_code || '']
       .some(value => String(value).toLowerCase().includes(term));
   });
 
@@ -1335,20 +1334,12 @@ export default function CashierPage() {
                         data-testid={`order-card-${order.id}`}
                       >
                         <CardContent className="p-3 sm:p-4">
-                          <div className="flex justify-between items-center mb-2 gap-2">
-                            {isOnlineOrder(order) ? (
-                              <OnlineOrderBadge order={order} />
-                            ) : (
-                              <Badge
-                                variant="outline"
-                                className="font-heading text-sm sm:text-base"
-                              >
-                                {order.tab_number != null
-                                  ? `Comanda ${order.tab_number} · Mesa ${order.table_number}`
-                                  : `Mesa ${order.table_number}`}
-                              </Badge>
-                            )}
-                            <span className="text-xs text-muted-foreground">
+                          <div className="flex justify-between items-start mb-2 gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <OrderHeader order={order} size="sm" />
+                              {isOnlineOrder(order) && <OnlineOrderBadge order={order} showCode={false} />}
+                            </div>
+                            <span className="text-xs text-muted-foreground shrink-0">
                               {formatDate(order.created_at)}
                             </span>
                           </div>
@@ -1412,11 +1403,7 @@ export default function CashierPage() {
                 <CardHeader className="pb-2">
                   <div className="flex justify-between items-center gap-2">
                     <CardTitle className="font-heading text-lg">
-                      {isOnlineOrder(selectedOrder)
-                        ? 'Pedido online'
-                        : selectedOrder.tab_number != null
-                          ? `Comanda ${selectedOrder.tab_number} · Mesa ${selectedOrder.table_number}`
-                          : `Mesa ${selectedOrder.table_number}`}
+                      {orderTitle(selectedOrder)}
                     </CardTitle>
                     <Button
                       variant="ghost"
@@ -1930,7 +1917,7 @@ export default function CashierPage() {
                             onClick={() => selectOrder(o)}
                           >
                             <span className="truncate">
-                              {orderDisplayLabel(o)} · {o.customer_name || 'cliente'} · {o.payment_method}
+                              {orderTitle(o)} · {o.customer_name || 'cliente'} · {o.payment_method}
                             </span>
                             <span className="font-bold shrink-0">{formatCurrency(o.total)}</span>
                           </button>

@@ -2,9 +2,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { ordersAPI } from '../lib/api';
 import socketService from '../lib/socket';
-import { isOnlineOrder, orderDisplayLabel } from '../components/OnlineOrderBadge';
+import { isOnlineOrder } from '../components/OnlineOrderBadge';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
 import { useKdsLive } from '../lib/kdsLive';
+import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import {
   CancelledOrdersPanel,
@@ -288,32 +289,12 @@ export default function GrillPage() {
 
                     <div className="space-y-1">
 
-                      {isOnlineOrder(order) ? (
-                        <>
-                          <p className="text-lg font-bold">
-                            DELIVERY
-                          </p>
-
-                          <p className="text-2xl font-black">
-                            {order.platform || order.source || 'PEDIDO ONLINE'}
-                          </p>
-
-                          <p className="text-sm">
-                            Pedido: {orderDisplayLabel(order) || order.external_order_id || order.id?.slice(0, 8)}
-                          </p>
-                        </>
-                      ) : (
-                        <>
-                          <p className="text-lg font-bold">
-                            MESA {order.table_number ?? '—'}
-                          </p>
-
-                          {order.tab_number != null && (
-                            <p className="text-3xl font-black">
-                              COMANDA {order.tab_number}
-                            </p>
-                          )}
-                        </>
+                      {/* Número sempre no topo; cliente embaixo (OrderHeader). */}
+                      <OrderHeader order={order} />
+                      {isOnlineOrder(order) && (
+                        <p className="text-lg font-bold">
+                          {(order.delivery_type || '').toLowerCase() === 'delivery' ? 'DELIVERY' : 'RETIRADA'}
+                        </p>
                       )}
 
                     </div>
