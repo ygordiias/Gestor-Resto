@@ -2443,6 +2443,7 @@ _CLOSE_PREVIEW_FIELDS = (
     "closed_orders", "open_orders", "online_completed", "online_open",
     "initial_amount", "deposits", "withdrawals", "expected_cash", "warnings",
     "item_discount_total", "item_courtesy_total", "item_promo_total",
+    "employee_receipts",
 )
 
 
@@ -2599,6 +2600,7 @@ async def preview_cash_register(
     initial = cents(register.get("initial_amount"))
     deposits = cents(register.get("deposits"))
     withdrawals = cents(register.get("withdrawals"))
+    employee_receipts = _employee_receipts(register)
 
     open_orders = await db.orders.count_documents(nostfood.OPEN_CASH_ORDERS_QUERY)
     online_cursor = db.orders.find({
@@ -2634,8 +2636,9 @@ async def preview_cash_register(
         "initial_amount": money(initial),
         "deposits": money(deposits),
         "withdrawals": money(withdrawals),
+        "employee_receipts": _serialize_employee_receipts(employee_receipts),
         "expected_cash": money(
-            initial + methods["cash"] + deposits - withdrawals
+            initial + methods["cash"] + deposits - withdrawals + employee_receipts["cash"]
         ),
         "warnings": warnings,
         # Descontos manuais, cortesias e promoções dos itens, separados.
@@ -2825,11 +2828,13 @@ async def close_register(
     deposits = cents(register.get("deposits"))
     withdrawals = cents(register.get("withdrawals"))
 
+    employee_receipts = _employee_receipts(register)
     expected_cash = (
         initial
         + methods["cash"]
         + deposits
         - withdrawals
+        + employee_receipts["cash"]
     )
 
     report = {
@@ -2859,6 +2864,7 @@ async def close_register(
         "initial_amount": money(initial),
         "deposits": money(deposits),
         "withdrawals": money(withdrawals),
+        "employee_receipts": _serialize_employee_receipts(employee_receipts),
         "expected_cash": money(expected_cash),
         "not_received": await nostfood.not_received_between(opened_at, closed_at),
     }
@@ -2934,6 +2940,20 @@ async def get_closed_cash_report(
     if not closed or not closed.get("closing_report"):
         raise HTTPException(status_code=404, detail="Fechamento ainda não disponível")
     return closed["closing_report"]
+
+
+def _employee_receipts(register: dict) -> dict:
+    """Quitações de consumo de funcionários neste caixa (employee_credit.py), em centavos.
+
+    Não são vendas: ficam fora do total vendido, dos 10% e do faturamento.
+    Só o dinheiro entra no esperado da gaveta.
+    """
+    values = {m: int(register.get(f"employee_receipts_{m}_cents") or 0) for m in ("cash", "pix", "card")}
+    return {**values, "total": sum(values.values())}
+
+
+def _serialize_employee_receipts(receipts: dict) -> dict:
+    return {k: round(v / 100, 2) for k, v in receipts.items()}
 
 
 @api_router.post("/cash-register/withdrawal")
@@ -4328,7 +4348,8 @@ async def get_public_order_status(codigo: str):
     }
 # Módulo financeiro: 10% e crédito dos funcionários
 from financial_modules import register_finance_routes
-register_finance_routes(api_router, db, require_role, UserRole)
+# lambda: os testes trocam server.db; a quitação usa a mesma autorização de admin do caixa.
+register_finance_routes(api_router, lambda: db, require_role, UserRole, _authorize_admin)
 
 # Módulo operacional: tarefas e fotografias
 from operational_modules import register_operational_routes
