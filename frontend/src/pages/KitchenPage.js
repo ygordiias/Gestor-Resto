@@ -15,6 +15,8 @@ import { ordersAPI } from '../lib/api';
 import { formatDate } from '../lib/utils';
 import socketService from '../lib/socket';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
+import { useKdsLive } from '../lib/kdsLive';
+import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import { toast } from 'sonner';
 
 import {
@@ -243,8 +245,7 @@ export default function KitchenPage() {
       handleKitchenUpdate
     );
 
-    const refresh = setInterval(fetchOrders, 30000);
-
+    // Busca periódica, ao reconectar e ao voltar à aba: useKdsLive.
     const clock = setInterval(() => {
       setNow(Date.now());
     }, 1000);
@@ -255,7 +256,6 @@ export default function KitchenPage() {
       socketService.off('kitchen_update');
       socketService.leaveRoom('kitchen');
 
-      clearInterval(refresh);
       clearInterval(clock);
     };
   }, [fetchOrders, applyOrders]);
@@ -295,6 +295,7 @@ export default function KitchenPage() {
   // Sons e avisos (pedido novo, observação, cancelado, atrasado)
   const sound = useKdsSound();
   const { cancelled, refreshCancelled } = useCancelledOrders();
+  const connection = useKdsLive([fetchOrders, refreshCancelled]);
   const visibleGroups = groupsByStage.flat();
   useKdsAlerts({
     ready: !loading,
@@ -775,7 +776,10 @@ export default function KitchenPage() {
             Cada cartão representa uma comanda ou pedido.
             Verde: no prazo · Laranja: atenção · Vermelho: atrasado.
           </div>
-          <SoundButton sound={sound} />
+          <div className="flex flex-wrap gap-2">
+            <ConnectionIndicator status={connection} />
+            <SoundButton sound={sound} />
+          </div>
         </div>
 
         {/* CANCELADOS AGUARDANDO CIENTE */}

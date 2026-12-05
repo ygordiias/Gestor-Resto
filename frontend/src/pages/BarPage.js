@@ -15,6 +15,8 @@ import { ordersAPI } from '../lib/api';
 import { cn, getStatusLabel, formatDate } from '../lib/utils';
 import socketService from '../lib/socket';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
+import { useKdsLive } from '../lib/kdsLive';
+import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import { toast } from 'sonner';
 
 import {
@@ -154,13 +156,11 @@ export default function BarPage() {
     socketService.joinRoom('bar');
     socketService.on('bar_update', handleBarUpdate);
 
-    const interval = setInterval(fetchOrders, 30000);
-
+    // Busca periódica, ao reconectar e ao voltar à aba: useKdsLive.
     return () => {
       isMountedRef.current = false;
       socketService.off('bar_update');
       socketService.leaveRoom('bar');
-      clearInterval(interval);
     };
   }, [fetchOrders, applyOrders]);
 
@@ -208,6 +208,7 @@ export default function BarPage() {
   // Sons e avisos (pedido novo, observação, cancelado, atrasado)
   const sound = useKdsSound();
   const { cancelled, refreshCancelled } = useCancelledOrders();
+  const connection = useKdsLive([fetchOrders, refreshCancelled]);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 5000);
@@ -766,7 +767,10 @@ export default function BarPage() {
               ENTER = AVANÇAR STATUS
             </span>
           </div>
-          <SoundButton sound={sound} />
+          <div className="flex flex-wrap gap-2">
+            <ConnectionIndicator status={connection} />
+            <SoundButton sound={sound} />
+          </div>
         </div>
 
         {/* CANCELADOS AGUARDANDO CIENTE */}

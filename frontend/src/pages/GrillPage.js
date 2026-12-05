@@ -4,6 +4,8 @@ import { ordersAPI } from '../lib/api';
 import socketService from '../lib/socket';
 import { isOnlineOrder, orderDisplayLabel } from '../components/OnlineOrderBadge';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
+import { useKdsLive } from '../lib/kdsLive';
+import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import {
   CancelledOrdersPanel,
   ObservationBanners,
@@ -98,6 +100,8 @@ export default function GrillPage() {
   const [loading, setLoading] = useState(true);
 
   const mounted = useRef(false);
+  // Descarta resposta atrasada: uma busca antiga nunca sobrescreve uma nova.
+  const fetchVersionRef = useRef(0);
 
   const applyOrders = useCallback((incoming) => {
     if (!mounted.current || !Array.isArray(incoming)) return;
@@ -107,8 +111,10 @@ export default function GrillPage() {
   }, []);
 
   const fetchOrders = useCallback(async () => {
+    const version = ++fetchVersionRef.current;
     try {
       const response = await ordersAPI.getOpen();
+      if (version !== fetchVersionRef.current) return;
       applyOrders(response.data);
     } catch (error) {
       console.error('Erro ao carregar tela da chapa:', error);
@@ -126,9 +132,12 @@ export default function GrillPage() {
 
     socketService.connect();
     socketService.joinRoom('kitchen');
-    socketService.on('kitchen_update', applyOrders);
+    socketService.on('kitchen_update', (incoming) => {
+      ++fetchVersionRef.current; // o evento é mais novo que qualquer busca em andamento
+      applyOrders(incoming);
+    });
 
-    const refresh = setInterval(fetchOrders, 30000);
+    // Busca periódica, ao reconectar e ao voltar à aba: useKdsLive.
     const clock = setInterval(() => setNow(Date.now()), 1000);
 
     return () => {
@@ -137,7 +146,6 @@ export default function GrillPage() {
       socketService.off('kitchen_update');
       socketService.leaveRoom('kitchen');
 
-      clearInterval(refresh);
       clearInterval(clock);
     };
   }, [fetchOrders, applyOrders]);
@@ -162,6 +170,7 @@ export default function GrillPage() {
   // Sons e avisos (pedido novo, observação, cancelado, atrasado)
   const sound = useKdsSound();
   const { cancelled, refreshCancelled } = useCancelledOrders();
+  const connection = useKdsLive([fetchOrders, refreshCancelled]);
   useKdsAlerts({
     ready: !loading,
     sound,
@@ -208,6 +217,7 @@ export default function GrillPage() {
             </div>
           </div>
 
+          <ConnectionIndicator status={connection} dark />
           <SoundButton sound={sound} dark />
 
           <div className="text-right">

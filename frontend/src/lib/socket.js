@@ -51,6 +51,46 @@ class SocketService {
     this.isConnecting = false;
     this.retryTimer = null;
     this.lastOrderCount = { kitchen: 0, bar: 0 };
+    // Situação da conexão para o indicador das telas (Conectado / Sem conexão).
+    this.connected = false;
+    this.offlineSince = Date.now();
+    this.statusListeners = new Set();
+    this.connectListeners = new Set();
+  }
+
+  status() {
+    return { connected: this.connected, offlineSince: this.connected ? null : this.offlineSince };
+  }
+
+  setConnected(connected) {
+    if (connected === this.connected) return;
+    this.connected = connected;
+    if (!connected) this.offlineSince = Date.now();
+    const status = this.status();
+    this.statusListeners.forEach((fn) => { try { fn(status); } catch (_) { /* ignora */ } });
+  }
+
+  // Avisa a cada mudança de conexão. Devolve a função que cancela.
+  onStatusChange(fn) {
+    this.statusListeners.add(fn);
+    return () => this.statusListeners.delete(fn);
+  }
+
+  // Avisa a cada (re)conexão: a tela busca a lista completa de novo, porque o
+  // que chegou com o socket caído não é reenviado.
+  onConnect(fn) {
+    this.connectListeners.add(fn);
+    return () => this.connectListeners.delete(fn);
+  }
+
+  // Ao voltar de hibernação ou da aba em segundo plano: se o socket parou de
+  // tentar (recusa do servidor), tenta de novo agora.
+  ensureConnected() {
+    if (!this.socket) {
+      this.connect();
+      return;
+    }
+    if (!this.socket.connected && !this.socket.active) this.handleRefused(this.socket);
   }
 
   connect() {
@@ -75,10 +115,13 @@ class SocketService {
     socket.on('connect', () => {
       this.isConnecting = false;
       console.log('Socket connected:', socket.id);
+      this.setConnected(true);
+      this.connectListeners.forEach((fn) => { try { fn(); } catch (_) { /* ignora */ } });
     });
 
     socket.on('disconnect', (reason) => {
       console.log('Socket disconnected:', reason);
+      this.setConnected(false);
       // Derrubado pelo servidor (ex.: usuário desativado ou perfil trocado):
       // o socket.io não reconecta sozinho nesse caso.
       if (reason === 'io server disconnect') this.handleRefused(socket);
@@ -94,6 +137,7 @@ class SocketService {
 
     socket.on('connect_error', (error) => {
       this.isConnecting = false;
+      this.setConnected(false);
       console.warn('[socket] connect_error:', error?.message || error);
       // Recusa do servidor (token ausente, vencido ou usuário desativado):
       // o socket.io NÃO tenta de novo sozinho nesse caso.
@@ -151,6 +195,7 @@ class SocketService {
       this.socket.disconnect();
       this.socket = null;
       this.isConnecting = false;
+      this.setConnected(false);
     }
   }
 
