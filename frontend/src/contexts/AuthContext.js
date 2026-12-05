@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authAPI } from '../lib/api';
+import { REFRESH_KEY, clearSession, saveSession, startAutoRefresh } from '../lib/session';
 
 const AuthContext = createContext(null);
 
@@ -38,20 +39,32 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  // Telas fixas: renova a sessão antes de vencer enquanto a tela estiver aberta.
+  useEffect(() => {
+    if (!user) return undefined;
+    return startAutoRefresh({
+      onExpired: () => {
+        setUser(null);
+        if (window.location.pathname !== '/login') window.location.href = '/login';
+      },
+    });
+  }, [user]);
+
   const login = async (email, password) => {
     const response = await authAPI.login({ email, password });
-    const { access_token, user: userData } = response.data;
-    
-    localStorage.setItem('token', access_token);
-    localStorage.setItem('user', JSON.stringify(userData));
+    const { user: userData } = response.data;
+    // refresh_token só vem para Cozinha, Bar e Churrasqueira.
+    saveSession(response.data);
     setUser(userData);
-    
+
     return userData;
   };
 
   const logout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    let refreshToken = null;
+    try { refreshToken = localStorage.getItem(REFRESH_KEY); } catch (_) { /* sem storage */ }
+    if (refreshToken) authAPI.logout(refreshToken).catch(() => {});
+    clearSession();
     setUser(null);
   };
 

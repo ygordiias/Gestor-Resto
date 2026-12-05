@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearSession, hasRefreshToken, refreshSession } from './session';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API_URL = `${BACKEND_URL}/api`;
@@ -50,12 +51,30 @@ api.interceptors.response.use(
     // Evita redirecionar durante a própria tela de login (loop).
     if (error.response?.status === 401) {
       const path = window.location.pathname || '';
-      const isAuthEndpoint = (error.config?.url || '').includes('/auth/login');
-      if (!isAuthEndpoint && path !== '/login') {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        window.location.href = '/login';
+      const url = error.config?.url || '';
+      const isAuthEndpoint = url.includes('/auth/login') || url.includes('/auth/refresh');
+      const goLogin = () => {
+        if (!isAuthEndpoint && path !== '/login') {
+          clearSession();
+          window.location.href = '/login';
+        }
+      };
+      // Telas fixas (Cozinha, Bar, Churrasqueira): tenta renovar a sessão e
+      // repetir a requisição uma vez antes de mandar para o login.
+      if (!isAuthEndpoint && hasRefreshToken() && error.config && !error.config._retriedAfterRefresh) {
+        return refreshSession()
+          .then(() => {
+            const config = { ...error.config, _retriedAfterRefresh: true };
+            config.headers = { ...(config.headers || {}), Authorization: `Bearer ${localStorage.getItem('token')}` };
+            return api(config);
+          })
+          .catch((refreshError) => {
+            // Só desloga se o servidor recusou a renovação; sem rede, mantém a tela.
+            if (refreshError?.response?.status === 401) goLogin();
+            return Promise.reject(error);
+          });
       }
+      goLogin();
     }
     return Promise.reject(error);
   }
@@ -126,6 +145,7 @@ export const syncPendingOrders = async () => {
 export const authAPI = {
   login: (data) => api.post('/auth/login', data),
   getMe: () => api.get('/auth/me'),
+  logout: (refresh_token) => api.post('/auth/logout', { refresh_token }),
 };
 
 // Users
@@ -134,6 +154,8 @@ export const usersAPI = {
   create: (data) => api.post('/users', data),
   update: (id, data) => api.put(`/users/${id}`, data),
   delete: (id) => api.delete(`/users/${id}`),
+  // "Desconectar telas": derruba todas as sessões do usuário.
+  revokeSessions: (id) => api.post(`/users/${id}/revoke-sessions`),
 };
 
 // Categories - with offline cache

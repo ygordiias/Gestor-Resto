@@ -75,6 +75,7 @@ export function getRoleLabel(role) {
     cashier: 'Caixa',
     kitchen: 'Cozinha',
     bar: 'Bar',
+    grill: 'Churrasqueira',
   };
   return labels[role] || role;
 }

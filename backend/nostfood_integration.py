@@ -1354,8 +1354,9 @@ def build_router(require_role, UserRole) -> APIRouter:
     router = APIRouter(prefix="/integrations/nostfood", tags=["nostfood"])
     admin = Depends(require_role([UserRole.ADMIN]))
     cash = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))
-    kds = Depends(require_role([UserRole.ADMIN, UserRole.KITCHEN, UserRole.BAR]))
-    staff = Depends(require_role([UserRole.ADMIN, UserRole.WAITER, UserRole.CASHIER, UserRole.KITCHEN, UserRole.BAR]))
+    kds = Depends(require_role([UserRole.ADMIN, UserRole.KITCHEN, UserRole.BAR, UserRole.GRILL]))
+    staff = Depends(require_role([UserRole.ADMIN, UserRole.WAITER, UserRole.CASHIER, UserRole.KITCHEN, UserRole.BAR,
+                                  UserRole.GRILL]))
 
     @router.post("/webhook")
     async def webhook(request: Request, background_tasks: BackgroundTasks):

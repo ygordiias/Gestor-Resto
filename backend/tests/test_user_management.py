@@ -51,15 +51,31 @@ class FakeUsers:
                 d.update(copy.deepcopy(update.get("$set", {})))
                 for k in update.get("$unset", {}):
                     d.pop(k, None)
+                for k, v in update.get("$inc", {}).items():
+                    d[k] = d.get(k, 0) + v
                 return
 
     async def delete_one(self, query):  # não deve ser usado
         raise AssertionError("delete_one não deve ser chamado: usuários são desativados")
 
 
+class FakeSessions:
+    """Sessões das telas fixas (kiosk_sessions): aqui só a revogação em massa."""
+    def __init__(self):
+        self.revoked_for = []
+
+    async def update_many(self, query, update):
+        self.revoked_for.append(query.get("user_id"))
+
+        class _R:
+            modified_count = 0
+        return _R()
+
+
 class FakeDB:
     def __init__(self, users):
         self.users = FakeUsers(users)
+        self.sessions = FakeSessions()
 
 
 PWD = {r: secrets.token_urlsafe(12) for r in ("superadmin", "admin", "admin2", "waiter", "inactive")}
