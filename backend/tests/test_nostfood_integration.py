@@ -1066,3 +1066,52 @@ def test_polling_between_midnight_and_one_asks_two_days_and_imports_once(env, mo
     today = nf._today_sp()
     assert asked == [today.isoformat(), (today - timedelta(days=1)).isoformat()]
     assert summary["seen"] == 1 and len(orders(env)) == 1
+
+
+# ---------- Nº do Gestor na importação (Fase 1.3) ----------
+
+def _counter(env):
+    return sum(d.get("seq", 0) for d in env.db.order_counters.docs if str(d["_id"]).startswith("order_number:"))
+
+
+def test_pedido_importado_recebe_numero_do_gestor(env):
+    env.remote.append(real_order())
+    asyncio.run(nf.poll_once())
+    o = orders(env)[0]
+    assert o["order_number"] == 1 and o["business_date"]
+    assert o["external_display_code"] == "252001"
+    assert o["external_order_number"] == "99-5764700000000000001"
+
+
+def test_pedido_ja_importado_nao_pega_numero_de_novo(env):
+    env.remote.append(real_order())
+    asyncio.run(nf.poll_once())
+    assert _counter(env) == 1
+    # O mesmo pedido chega de novo (polling, webhook e o caminho com lock).
+    for _ in range(3):
+        asyncio.run(nf.poll_once())
+    assert asyncio.run(nf.upsert_from_snapshot(real_order(), origin="webhook")) == "exists"
+    assert len(orders(env)) == 1
+    assert _counter(env) == 1  # nenhum número gasto à toa
+
+
+def test_primeiro_pedido_ifood_vai_para_o_log_anonimizado_uma_vez(env, caplog):
+    def ifood(n):
+        return real_order("pedido_direto", id=900100 + n, order_number=str(900100 + n),
+                          plataforma="iFood", displayId=f"77{n}", customer_name="Maria Silva",
+                          customer_phone="16911112222", customer_address="Rua Real, 10")
+    caplog.set_level("WARNING")
+    env.remote.extend([ifood(1), ifood(2)])
+    asyncio.run(nf.poll_once())
+    amostras = [r.getMessage() for r in caplog.records if "primeiro pedido iFood" in r.getMessage()]
+    assert len(amostras) == 1
+    assert "Maria" not in amostras[0] and "16911112222" not in amostras[0] and "Rua Real" not in amostras[0]
+    assert "771" in amostras[0] and "iFood" in amostras[0]  # o número e a plataforma ficam
+    assert {o["external_display_code"] for o in orders(env)} == {"771", "772"}
+    assert all(o["external_origin_platform"] == "ifood" for o in orders(env))
+
+
+def test_kds_cancelado_leva_o_numero_do_gestor():
+    view = nf.kds_cancelled_view({"id": "o", "order_number": 7, "business_date": "2026-12-05",
+                                  "order_code": "EM-0003", "customer_phone": "169", "items": []})
+    assert view["order_number"] == 7 and view["order_code"] == "EM-0003" and "customer_phone" not in view

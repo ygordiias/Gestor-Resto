@@ -30,6 +30,8 @@ import order_billing as billing
 import order_observations
 import physical_tabs
 import db_indexes
+import order_numbers
+import kiosk_sessions
 import promotions
 import sobre
 
@@ -166,6 +168,7 @@ class UserRole(str, Enum):
     CASHIER = "cashier"
     KITCHEN = "kitchen"
     BAR = "bar"
+    GRILL = "grill"  # Churrasqueira: só a tela /grill (sessão que se renova, como kitchen e bar)
 
 class TableStatus(str, Enum):
     AVAILABLE = "available"
@@ -220,6 +223,12 @@ class Token(BaseModel):
     access_token: str
     token_type: str
     user: dict
+    # Só para as telas fixas (kiosk_sessions.KIOSK_ROLES): renova o acesso sem novo login.
+    refresh_token: Optional[str] = None
+    expires_in: Optional[int] = None  # segundos até o token de acesso vencer
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
 
 class CategoryBase(BaseModel):
     name: str
@@ -385,9 +394,9 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
-def create_access_token(data: dict) -> str:
+def create_access_token(data: dict, minutes: Optional[int] = None) -> str:
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    expire = datetime.now(timezone.utc) + timedelta(minutes=minutes or ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
@@ -404,9 +413,28 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         # Conta desativada perde o acesso na hora, mesmo com token ainda válido.
         if user.get("is_active", True) is False:
             raise HTTPException(status_code=401, detail="Usuário desativado")
+        # Sessões derrubadas ("Desconectar telas" ou troca de senha): o token
+        # antigo traz a versão anterior e deixa de valer na hora.
+        if not token_version_matches(payload, user):
+            raise HTTPException(status_code=401, detail="Sessão encerrada")
         return user
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+def token_version_matches(payload: dict, user: dict) -> bool:
+    try:
+        return int(payload.get("tv") or 0) == kiosk_sessions.token_version(user)
+    except (TypeError, ValueError):
+        return False
+
+def access_token_for(user: dict) -> tuple:
+    """Token de acesso do usuário e a validade em segundos. Telas fixas: 12 h."""
+    minutes = kiosk_sessions.KIOSK_ACCESS_TOKEN_MINUTES if kiosk_sessions.is_kiosk(user) else ACCESS_TOKEN_EXPIRE_MINUTES
+    token = create_access_token({"sub": user["id"], "tv": kiosk_sessions.token_version(user)}, minutes)
+    return token, minutes * 60
+
+def public_user(user: dict) -> dict:
+    return {"id": user["id"], "name": user["name"], "email": user["email"], "role": user["role"]}
 
 def require_role(allowed_roles: List[UserRole]):
     async def role_checker(current_user: dict = Depends(get_current_user)):
@@ -420,10 +448,10 @@ def require_role(allowed_roles: List[UserRole]):
     return role_checker
 
 # Grupos de perfis (superadmin sempre passa via require_role).
-STAFF_ROLES = [UserRole.ADMIN, UserRole.WAITER, UserRole.CASHIER, UserRole.KITCHEN, UserRole.BAR]
+STAFF_ROLES = [UserRole.ADMIN, UserRole.WAITER, UserRole.CASHIER, UserRole.KITCHEN, UserRole.BAR, UserRole.GRILL]
 CASH_ROLES = [UserRole.ADMIN, UserRole.CASHIER]
 TABLE_ROLES = [UserRole.ADMIN, UserRole.WAITER, UserRole.CASHIER]
-ITEM_STATUS_ROLES = [UserRole.ADMIN, UserRole.KITCHEN, UserRole.BAR, UserRole.WAITER]
+ITEM_STATUS_ROLES = [UserRole.ADMIN, UserRole.KITCHEN, UserRole.BAR, UserRole.GRILL, UserRole.WAITER]
 
 # Usuários: campos que PUT /users/{id} aceita e tamanho mínimo de senha.
 USER_UPDATE_FIELDS = {"name", "email", "role", "password", "is_active"}
@@ -442,12 +470,31 @@ async def login(login_data: UserLogin):
     if user.get("is_active", True) is False:
         raise HTTPException(status_code=403, detail="Usuário desativado. Procure o administrador.")
 
-    access_token = create_access_token(data={"sub": user["id"]})
-    return Token(
-        access_token=access_token,
-        token_type="bearer",
-        user={"id": user["id"], "name": user["name"], "email": user["email"], "role": user["role"]}
-    )
+    access_token, expires_in = access_token_for(user)
+    refresh_token = await kiosk_sessions.create(db, user) if kiosk_sessions.is_kiosk(user) else None
+    return Token(access_token=access_token, token_type="bearer", user=public_user(user),
+                 refresh_token=refresh_token, expires_in=expires_in)
+
+@api_router.post("/auth/refresh", response_model=Token)
+async def refresh_session(body: RefreshRequest):
+    """Telas fixas: troca o token de renovação por um par novo (o antigo deixa de valer)."""
+    session, new_refresh = await kiosk_sessions.rotate(db, body.refresh_token)
+    if not session:
+        raise HTTPException(status_code=401, detail="Sessão expirada")
+    user = await db.users.find_one({"id": session["user_id"]}, {"_id": 0})
+    if (not user or user.get("is_active", True) is False or not kiosk_sessions.is_kiosk(user)
+            or session.get("token_version", 0) != kiosk_sessions.token_version(user)):
+        await kiosk_sessions.revoke(db, new_refresh)
+        raise HTTPException(status_code=401, detail="Sessão expirada")
+    access_token, expires_in = access_token_for(user)
+    return Token(access_token=access_token, token_type="bearer", user=public_user(user),
+                 refresh_token=new_refresh, expires_in=expires_in)
+
+@api_router.post("/auth/logout")
+async def logout(body: dict):
+    """Encerra a sessão da tela fixa (o token de renovação deixa de valer)."""
+    await kiosk_sessions.revoke(db, (body or {}).get("refresh_token"))
+    return {"message": "Sessão encerrada"}
 
 @api_router.get("/auth/me")
 async def get_me(current_user: dict = Depends(get_current_user)):
@@ -549,13 +596,18 @@ async def update_user(user_id: str, user_data: dict, current_user: dict = Depend
         updates["password"] = get_password_hash(password)
 
     change = {"$set": updates}
+    if "password" in updates:
+        # Senha nova derruba todas as sessões do usuário (inclusive telas fixas).
+        change["$inc"] = {"token_version": 1}
     # Reativação: apaga as marcas da desativação anterior.
     if updates.get("is_active") is True and target.get("is_active", True) is False:
         change["$unset"] = {"deactivated_at": "", "deactivated_by_id": ""}
     await db.users.update_one({"id": user_id}, change)
     # Perfil trocado ou conta desativada: derruba o tempo real aberto; ao
     # reconectar ele entra nas salas do perfil novo (ou é recusado).
-    if updates.get("is_active") is False or (
+    if "password" in updates or updates.get("is_active") is False:
+        await kiosk_sessions.revoke_user(db, user_id)
+    if "password" in updates or updates.get("is_active") is False or (
         "role" in updates and updates["role"] != target.get("role")
     ):
         await disconnect_user_sockets(user_id)
@@ -578,8 +630,20 @@ async def delete_user(user_id: str, current_user: dict = Depends(require_role([U
                 "deactivated_by_id": current_user["id"],
             }},
         )
+    await kiosk_sessions.revoke_user(db, user_id)
     await disconnect_user_sockets(user_id)
     return {"message": "Usuário desativado"}
+
+@api_router.post("/users/{user_id}/revoke-sessions")
+async def revoke_user_sessions(user_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """"Desconectar telas": derruba todas as sessões do usuário. Ele precisa entrar de novo."""
+    target = await _get_user_target(user_id, current_user)
+    await db.users.update_one({"id": target["id"]}, {"$inc": {"token_version": 1}})
+    sessions = await kiosk_sessions.revoke_user(db, target["id"])
+    sockets = await disconnect_user_sockets(target["id"])
+    logger.info(f"Sessões derrubadas: usuário {target['id']} por {current_user['id']} "
+                f"({sessions} sessões, {sockets} conexões)")
+    return {"revoked_sessions": sessions, "disconnected": sockets}
 
 # ==================== CATEGORY ROUTES ====================
 @api_router.get("/categories", response_model=List[dict], dependencies=[Depends(require_role(STAFF_ROLES))])
@@ -832,6 +896,8 @@ async def link_physical_tab(table_id: str, data: TabLinkCreate, current_user: di
             raise HTTPException(status_code=404, detail="Comanda não cadastrada")
         raise HTTPException(status_code=409, detail="Comanda já está em uso")
     try:
+        # Nº do pedido no Gestor, por dia de operação (order_numbers.py).
+        order_doc.update(await order_numbers.assign(db))
         await db.orders.insert_one(order_doc)
         await db.tables.update_one({"id": table_id}, {"$set": {"status": "occupied", "current_order_id": order.id}})
     except Exception:
@@ -992,6 +1058,8 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
     order_dict.update(billing.totals(order_dict))
     order_dict["billing_version"] = 0
 
+    # Nº do pedido no Gestor, por dia de operação (order_numbers.py).
+    order_dict.update(await order_numbers.assign(db))
     await db.orders.insert_one(order_dict)
     await db.tables.update_one(
         {"id": order_data.table_id},
@@ -1069,6 +1137,8 @@ async def create_online_order(
     }
     order_dict.update(_item_adjustment_totals(order_dict))
 
+    # Nº do pedido no Gestor, por dia de operação (order_numbers.py).
+    order_dict.update(await order_numbers.assign(db))
     await db.orders.insert_one(order_dict)
 
     # Reusa exatamente o mesmo emitter para atualizar Cozinha e Bar
@@ -1144,7 +1214,7 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
 # Qualquer pedido (mesa, comanda, balcão, online, NostFood). As rotas antigas em
 # /api/integrations/nostfood/pedidos/{id}/observacao chamam estas mesmas funções.
 OBSERVATION_ROLES = [UserRole.ADMIN, UserRole.CASHIER, UserRole.WAITER]
-OBSERVATION_ACK_ROLES = [UserRole.ADMIN, UserRole.KITCHEN, UserRole.BAR]
+OBSERVATION_ACK_ROLES = [UserRole.ADMIN, UserRole.KITCHEN, UserRole.BAR, UserRole.GRILL]
 
 
 async def add_order_observation(order_id: str, body: dict, current_user: dict) -> dict:
@@ -3118,11 +3188,11 @@ SOCKET_STAFF_ROOM = "staff"
 # Perfis que recebem pedidos com dados pessoais do cliente.
 SOCKET_PII_ROLES = ("superadmin", "admin", "cashier")
 SOCKET_ADMIN_ROLES = ("superadmin", "admin")
-SOCKET_ALL_ROLES = ("superadmin", "admin", "waiter", "cashier", "kitchen", "bar")
+SOCKET_ALL_ROLES = ("superadmin", "admin", "waiter", "cashier", "kitchen", "bar", "grill")
 # Campos do pedido que só os perfis de SOCKET_PII_ROLES recebem.
 # customer_address, latitude e longitude: endereço dos pedidos da NostFood.
 ORDER_PRIVATE_FIELDS = ("customer_phone", "address", "change_for", "customer_address", "latitude", "longitude")
-SOCKET_ITEM_READY_ROLES = ("superadmin", "admin", "kitchen", "bar", "waiter")
+SOCKET_ITEM_READY_ROLES = ("superadmin", "admin", "kitchen", "bar", "grill", "waiter")
 SOCKET_CLEANING_ROLES = ("superadmin", "admin", "waiter", "cashier")
 
 
@@ -3178,8 +3248,10 @@ async def _socket_user_from_auth(auth):
     user_id = payload.get("sub")
     if not user_id:
         return None
-    user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "role": 1, "is_active": 1})
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "role": 1, "is_active": 1, "token_version": 1})
     if not user or user.get("is_active", True) is False:
+        return None
+    if not token_version_matches(payload, user):
         return None
     if user.get("role") not in SOCKET_ALL_ROLES:
         return None
@@ -3923,6 +3995,13 @@ def fiscal_settings_update(data: dict) -> dict:
 
 @api_router.put("/settings")
 async def save_settings(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    # Valida antes de gravar qualquer bloco (nada é salvo pela metade).
+    ops = dict(data.get("operations") or {})
+    if order_numbers.SETTING_KEY in ops:
+        hour = order_numbers.valid_start_hour(ops[order_numbers.SETTING_KEY])
+        if hour is None:
+            raise HTTPException(status_code=400, detail="Virada do dia de operação: hora inteira de 0 a 23")
+        ops[order_numbers.SETTING_KEY] = hour
     if "restaurant" in data:
         await db.settings.update_one({"_id": "restaurant_info"}, {"$set": data["restaurant"]}, upsert=True)
         # Sincronizar nome e endereço na config pública
@@ -3936,7 +4015,7 @@ async def save_settings(data: dict, current_user: dict = Depends(require_role([U
         if pub_update:
             await db.settings.update_one({"_id": "public_config"}, {"$set": pub_update}, upsert=True)
     if "operations" in data:
-        await db.settings.update_one({"_id": "operations"}, {"$set": data["operations"]}, upsert=True)
+        await db.settings.update_one({"_id": "operations"}, {"$set": ops}, upsert=True)
     if "fiscal" in data:
         fiscal_update = fiscal_settings_update(data["fiscal"])
         if fiscal_update:
@@ -4280,6 +4359,8 @@ async def create_public_order(order_data: PublicOrderCreate):
     }
     order_dict.update(_item_adjustment_totals(order_dict))
 
+    # Nº do pedido no Gestor, por dia de operação (order_numbers.py).
+    order_dict.update(await order_numbers.assign(db))
     await db.orders.insert_one(order_dict)
 
     # Emitir para cozinha/bar via Socket.IO

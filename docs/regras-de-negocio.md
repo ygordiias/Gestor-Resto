@@ -18,6 +18,18 @@ Fonte: `backend/physical_tabs.py`, `server.py` (`link_physical_tab`, `create_ord
 
 **Ponto de atenção:** o evento Socket.IO `request_cleaning` põe a mesa em limpeza sem essa checagem (a rota HTTP `POST /api/tables/{id}/request-cleaning` checa).
 
+## Número do pedido (Nº do Gestor)
+
+- Todo pedido criado recebe `order_number` (1, 2, 3…) e `business_date`: mesa/comanda, balcão, online lançado no caixa, site (que continua com o `EM-0001`) e NostFood (`backend/order_numbers.py`).
+- A numeração é por **dia de operação**, não por dia do calendário: o contador recomeça às **05:00** (São Paulo). Pedidos entre 00:00 e 04:59 continuam a numeração da noite anterior. O horário fica em Configurações › Operação (`business_day_start_hour`, de 0 a 23).
+- O contador é atômico e o par (data de operação, número) é único. Se a criação falhar depois de pegar o número, ele é pulado. Pedido da NostFood já importado nunca pega número de novo: o Gestor confere se ele existe antes de pegar o número.
+- Nas telas (`frontend/src/lib/orderIdentity.js`, `OrderHeader`):
+  - mesa/comanda, balcão e site: **Nº 152** grande; embaixo "Mesa 5 · COMANDA 210" (ou Balcão/Delivery/Retirada); site mostra também o `EM-0001`;
+  - NostFood, iFood e 99: o código curto da plataforma grande ("99 #252001"); o número completo (`external_order_number`) menor embaixo; depois o Nº do Gestor. Sem código curto, o número completo é o grande;
+  - o nome do cliente vem sempre embaixo e nunca substitui o número;
+  - pedido aberto antes deste campo existir mostra `#` + 6 primeiros caracteres do id.
+- O primeiro pedido do iFood que chegar pela NostFood vai para o log (uma vez só, sem nome, telefone nem endereço), para conferir qual campo é o número do tablet.
+
 ## Taxa de serviço (10%) só no salão
 
 Fonte: `server.py` (`Order`, `create_order`, `create_online_order`, `create_public_order`), `financial_modules.py`.

@@ -140,6 +140,9 @@ Na `main`, a conexão **não exige autenticação** e os eventos vão para **tod
 | `cashier` | Caixa | Caixa, fechamento, cortesia, pedidos online, notas, crédito de funcionário (lançar), tarefas |
 | `kitchen` | Cozinha | Painel da cozinha e da chapa, status dos itens, fichas técnicas, tarefas |
 | `bar` | Bar | Painel do bar, status dos itens, fichas técnicas, tarefas |
+| `grill` | Churrasqueira | Só o painel da churrasqueira (`/grill`) e o status dos itens. O perfil `kitchen` também acessa `/grill` até existirem usuários `grill` |
+
+`kitchen`, `bar` e `grill` são **telas fixas**: a sessão se renova sozinha enquanto a tela estiver aberta (`backend/kiosk_sessions.py`, `frontend/src/lib/session.js`) e o admin pode derrubá-la em Usuários › "Desconectar telas".
 
 As regras ficam no backend (`require_role` em `server.py`); o frontend (`App.js`, `ProtectedRoute`) só esconde as telas. O superadmin passa em qualquer `require_role`. A tabela completa de permissões por rota está em [api.md](api.md).
 

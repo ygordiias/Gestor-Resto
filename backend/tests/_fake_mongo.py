@@ -204,6 +204,14 @@ class Collection:
             return Result(upserted_id=new["_id"])
         return Result()
 
+    async def find_one_and_update(self, query, update, upsert=False, return_document=False, projection=None, **kw):
+        """Como o Motor: devolve o documento depois (return_document verdadeiro) ou antes."""
+        before = next((copy.deepcopy(d) for d in self.docs if match(d, query)), None)
+        await self.update_one(query, update, upsert=upsert)
+        if return_document:
+            return await self.find_one(query, projection)
+        return before
+
     async def update_many(self, query, update, **kw):
         n = 0
         for d in self.docs:

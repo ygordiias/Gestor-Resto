@@ -11,7 +11,10 @@ import { Switch } from '../components/ui/switch';
 import { usersAPI } from '../lib/api';
 import { getRoleLabel, formatDate } from '../lib/utils';
 import { toast } from 'sonner';
-import { Plus, Pencil, Trash2, Users, Shield } from 'lucide-react';
+import { Plus, Pencil, Trash2, Users, Shield, MonitorX } from 'lucide-react';
+
+// Perfis das telas fixas: a sessão se renova sozinha (até o admin derrubar).
+const KIOSK_ROLES = ['kitchen', 'bar', 'grill'];
 
 const roles = [
   { value: 'admin', label: 'Administrador', icon: '👑' },
@@ -19,6 +22,7 @@ const roles = [
   { value: 'cashier', label: 'Caixa', icon: '💰' },
   { value: 'kitchen', label: 'Cozinha', icon: '👨‍🍳' },
   { value: 'bar', label: 'Bar', icon: '🍸' },
+  { value: 'grill', label: 'Churrasqueira', icon: '🔥' },
 ];
 
 export default function UsersPage() {
@@ -107,6 +111,16 @@ export default function UsersPage() {
     }
   };
 
+  const handleRevokeSessions = async (user) => {
+    if (!window.confirm(`Desconectar todas as telas de ${user.name}? Quem estiver usando precisará entrar de novo.`)) return;
+    try {
+      const { data } = await usersAPI.revokeSessions(user.id);
+      toast.success(`Telas desconectadas (${data.revoked_sessions} sessão(ões))`);
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Erro ao desconectar as telas');
+    }
+  };
+
   const getRoleBadgeColor = (role) => {
     const colors = {
       admin: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
@@ -114,6 +128,7 @@ export default function UsersPage() {
       cashier: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
       kitchen: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300',
       bar: 'bg-pink-100 text-pink-800 dark:bg-pink-900/30 dark:text-pink-300',
+      grill: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
     };
     return colors[role] || 'bg-gray-100 text-gray-800';
   };
@@ -184,6 +199,17 @@ export default function UsersPage() {
                     <Pencil className="h-4 w-4 mr-2" />
                     Editar
                   </Button>
+                  {KIOSK_ROLES.includes(user.role) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      title="Desconectar telas"
+                      onClick={() => handleRevokeSessions(user)}
+                      data-testid={`revoke-sessions-${user.id}`}
+                    >
+                      <MonitorX className="h-4 w-4" />
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
