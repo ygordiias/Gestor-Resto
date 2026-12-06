@@ -136,12 +136,17 @@ def line_courtesy_cents(item: dict) -> int:
     return cents(item.get("courtesy_original_price")) * qty(item)
 
 
+def fee_base_cents(items) -> int:
+    """Base dos 10%: itens de balcão (counter_item) não pagam taxa de serviço."""
+    return sum(line_cents(i) for i in items if not i.get("counter_item"))
+
+
 def totals(order: dict) -> dict:
     """Campos de total recalculados, prontos para `$set`."""
     items = active_items(order)
     subtotal = sum(line_cents(i) for i in items)
     pct = service_fee_pct(order)
-    fee = fee_cents(subtotal, pct)
+    fee = fee_cents(fee_base_cents(items), pct)
     delivery = cents(order.get("delivery_fee"))
     order_discount = cents(order.get("discount"))  # desconto do pedido inteiro (NostFood)
     total = max(0, subtotal + fee + delivery - order_discount)
@@ -425,6 +430,7 @@ def items_share_cents(order: dict, selections) -> tuple:
             raise BillingError("Quantidade deve ser maior que zero")
         wanted[sel["item_id"]] = wanted.get(sel["item_id"], 0) + n
     base = 0
+    fee_base = 0  # itens de balcão não pagam os 10%
     chosen = []
     for item_id, n in wanted.items():
         item = order["items"][find_index(order, item_id)]
@@ -436,8 +442,10 @@ def items_share_cents(order: dict, selections) -> tuple:
         if n > free:
             raise BillingError(f"{item.get('product_name') or 'Item'}: só {free} unidade(s) sem pagamento")
         base += cents(item.get("unit_price")) * n
+        if not item.get("counter_item"):
+            fee_base += cents(item.get("unit_price")) * n
         chosen.append({"item_id": item_id, "quantity": n, "product_name": item.get("product_name")})
-    return base + fee_cents(base, service_fee_pct(order)), chosen
+    return base + fee_cents(fee_base, service_fee_pct(order)), chosen
 
 
 def mark_items_paid(order: dict, chosen, sign: int = 1) -> None:
@@ -466,3 +474,31 @@ def settle_change(normalized: list, target_cents: int) -> tuple:
             p["change_cents"] = p.get("change_cents", 0) + used
             left -= used
     return [p for p in lines if p["amount_cents"] > 0], change
+
+
+# ------------------------------------------------- dividir em N pessoas
+MAX_SPLIT_PEOPLE = 50
+
+
+def split_parts(total_cents: int, people) -> list:
+    """Divide em partes iguais; o centavo que sobra vai para a 1ª parte.
+
+    100,01 em 3 → [3335, 3333, 3333]. Soma sempre exatamente o total.
+    """
+    n = parse_quantity(people, 0)
+    if n < 2 or n > MAX_SPLIT_PEOPLE:
+        raise BillingError(f"Divida entre 2 e {MAX_SPLIT_PEOPLE} pessoas")
+    if total_cents < n:
+        raise BillingError("Valor pequeno demais para dividir entre tantas pessoas")
+    base, rest = divmod(total_cents, n)
+    return [base + rest] + [base] * (n - 1)
+
+
+def split_unpaid_cents(plan: dict) -> int:
+    return sum(cents(p["amount"]) for p in (plan or {}).get("parts", []) if p.get("status") != "paid")
+
+
+def split_is_current(order: dict) -> bool:
+    """A divisão ainda vale: o que falta das partes é exatamente o que falta pagar."""
+    plan = order.get("split_plan")
+    return bool(plan) and split_unpaid_cents(plan) == remaining_cents(order)

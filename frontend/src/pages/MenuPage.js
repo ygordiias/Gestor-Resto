@@ -88,6 +88,7 @@ export default function MenuPage() {
     type: 'food',
     is_available: true,
     preparation_time: 10,
+    counter_item: false,
   });
 
   // Category Form State
@@ -157,6 +158,7 @@ export default function MenuPage() {
         type: product.type,
         is_available: product.is_available,
         preparation_time: product.preparation_time,
+        counter_item: !!product.counter_item,
       });
     } else {
       setEditingProduct(null);
@@ -170,6 +172,7 @@ export default function MenuPage() {
         type: 'food',
         is_available: true,
         preparation_time: 10,
+        counter_item: false,
       });
     }
     setIsProductDialogOpen(true);
@@ -507,6 +510,7 @@ export default function MenuPage() {
                           <Badge variant={product.is_available ? 'default' : 'destructive'}>
                             {product.is_available ? 'Disponível' : 'Indisponível'}
                           </Badge>
+                          {product.counter_item && <Badge variant="outline">Balcão</Badge>}
                         </div>
                       </div>
                     </div>
@@ -752,6 +756,19 @@ export default function MenuPage() {
                     onCheckedChange={(v) => setProductForm({ ...productForm, is_available: v })}
                   />
                   <Label>Disponível</Label>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Switch
+                    checked={!!productForm.counter_item}
+                    onCheckedChange={(v) => setProductForm({ ...productForm, counter_item: v })}
+                    data-testid="product-counter-item"
+                  />
+                  <div>
+                    <Label>Item de balcão</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Entregue na hora (água, trufa...): não vai para Cozinha, Bar nem Churrasqueira e não paga os 10%.
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>

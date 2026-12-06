@@ -38,6 +38,7 @@ Fonte: `server.py` (`Order`, `create_order`, `create_online_order`, `create_publ
 - Pedido online **não tem 10%**: o lançamento manual (iFood, 99Food, outro), o cardápio público e a NostFood gravam `service_fee_percentage = 0`.
 - A cada item lançado, cancelado, marcado como cortesia ou com desconto, subtotal, taxa e total são recalculados no servidor (`order_billing.totals`). No fechamento, o valor cobrado é sempre o total gravado no banco, nunca o enviado pelo navegador.
 - **Os 10% saem do valor cobrado**: já sem cortesias, descontos manuais e promoções. Delivery, pedido online e NostFood nunca têm 10%. Item cancelado não soma.
+- **Item de balcão não paga os 10%**, mesmo lançado numa mesa ou comanda (`order_billing.fee_base_cents`). A venda avulsa de balcão nunca tem 10%.
 - O relatório semanal (`GET /api/reports/service-fees/weekly`) mostra a taxa por dia, de segunda a domingo no horário de São Paulo, só com pedidos do salão fechados, não cancelados, não cortesia e com pagamento conciliado. Ele **não** calcula lucro nem divide a gorjeta entre a equipe.
 - O relatório avançado separa `service_fee` das vendas de produto e considera taxa zero no online.
 
@@ -152,6 +153,19 @@ Fonte: `order_billing.py` (`items_share_cents`, `settle_change`), `server.py` (`
 - **Estorno** (`POST .../partial-payments/{pid}/reverse`): só admin (logado ou com credenciais), motivo obrigatório, só com a comanda aberta. Os pagamentos saem de `db.payments` para `db.payment_reversals` (com motivo, autor e horário), o valor sai do `total_sales` e do `paid_amount`, e as unidades pagas voltam a ficar livres. A entrada no pedido fica marcada `reversed` (histórico).
 - Mesa com várias comandas: cada comanda tem seu próprio pago e falta pagar.
 - Toda mudança de cobrança (item novo, cortesia, desconto, cancelamento de item, parcial, estorno, fechamento) grava condicionada à `billing_version` do pedido: se outra pessoa mudou a comanda no meio, devolve 409 e nada é gravado.
+
+## Caixa: balcão, dividir a conta, calculadora, juntar e transferir
+
+Fonte: `server.py` (`cashier_add_items`, `create_counter_sale`, `split_bill`, `merge_order`, `transfer_table`, `merge_table`), `order_billing.py` (`fee_base_cents`, `split_parts`), `order_moves.py`. Regras definidas pelo dono em 06/12/2026.
+
+- **Item de balcão** (cadastro do produto, "Item de balcão"): água, trufa e afins. Já nasce entregue, não aparece em Cozinha, Bar nem Churrasqueira e não paga os 10%. A marca vem sempre do cadastro, também nos pedidos do garçom, do online e do site. A baixa de estoque acontece no fechamento, como nos demais itens.
+- **Caixa lança itens** numa mesa ou comanda aberta (`POST /api/orders/{id}/items`): nome, preço e tipo vêm do cadastro, com as promoções do salão. Itens comuns vão para as telas de preparo; cada item guarda quem lançou (`added_by`).
+- **Venda avulsa de balcão** (`POST /api/orders/counter`): sem mesa e sem comanda, sem 10%, com Nº do pedido e promoções do canal "balcão". Exige caixa aberto; a tela abre a cobrança na hora e ela fecha pelo fluxo normal.
+- **Dividir em N pessoas** (`POST /api/orders/{id}/split`): divide o que **falta pagar** (já com os 10%) em partes iguais; o centavo que sobra vai para a 1ª parte (100,01 em 3 = 33,35 + 33,33 + 33,33). A divisão fica gravada na comanda. Cada parte é paga como pagamento parcial (`split_part`), em uma ou mais formas; parte paga não pode ser paga de novo; a última parte vai para o fechamento normal. Se a conta mudar depois da divisão (item novo, desconto...), o caixa precisa dividir de novo. O estorno de uma parte a devolve para "a pagar".
+- **Calculadora** no caixa (botão ou F2) e campo **"Recebido em dinheiro"**, que mostra o troco. O valor registrado no caixa continua sendo o devido.
+- **Juntar comandas** (`POST /api/orders/{id}/merge`, caixa e admin): itens e pagamentos parciais vão para a comanda de destino, marcando de onde vieram (`moved_from`); os pagamentos em `db.payments` passam a apontar para o destino. Vale o Nº da comanda de destino. A comanda de origem sai de `orders` (não conta em venda, fechamento nem relatório), fica arquivada em `merged_orders` e libera a comanda física. **Taxas diferentes** (uma com 10% e outra sem) bloqueiam até igualar. Tudo numa transação.
+- **Transferir mesa** (`POST /api/tables/{id}/transfer`, caixa, admin e garçom): todas as comandas da mesa vão para uma mesa **livre**; a mesa de origem fica livre. Fica registrado em `table_moves`.
+- **Juntar mesas** (`POST /api/tables/{id}/merge`, caixa e admin): os pedidos vão para uma mesa ocupada. Comandas físicas continuam separadas; pedidos sem comanda viram um só (com a mesma regra de taxa). Uma mesa não mistura comanda física com pedido sem comanda.
 
 ## Promoção gerencial
 

@@ -192,6 +192,8 @@ def order_channel(order: dict):
     """Canal do pedido para promoção, ou None quando a promoção nunca vale."""
     if order.get("external_source"):
         return None  # NostFood (iFood/99)
+    if order.get("order_type") == "counter":
+        return "balcao"  # venda avulsa de balcão no caixa
     platform = (order.get("platform") or "").lower()
     if platform in PLATFORM_ONLY:
         return None
