@@ -107,6 +107,14 @@ class Cursor:
                             reverse=d == -1)
         return self
 
+    def skip(self, n):
+        self._docs = self._docs[n:]
+        return self
+
+    def limit(self, n):
+        self._docs = self._docs[:n] if n else self._docs
+        return self
+
     async def to_list(self, length=None):
         return self._docs if length is None else self._docs[:length]
 

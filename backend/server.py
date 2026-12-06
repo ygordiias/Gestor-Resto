@@ -4432,6 +4432,10 @@ from financial_modules import register_finance_routes
 # lambda: os testes trocam server.db; a quitação usa a mesma autorização de admin do caixa.
 register_finance_routes(api_router, lambda: db, require_role, UserRole, _authorize_admin)
 
+# Financeiro (despesas, folha, recebíveis, projeção): rotas em /api/finance/*
+from finance_module import register_finance_module
+register_finance_module(api_router, sys.modules[__name__])
+
 # Módulo operacional: tarefas e fotografias
 from operational_modules import register_operational_routes
 register_operational_routes(

@@ -46,6 +46,20 @@ INDEXES = [
     ("sessions", [("user_id", ASCENDING)], "sessions_user_id"),
     # Apaga a sessão quando ela vence (30 dias sem uso).
     ("sessions", [("expires_at", ASCENDING)], "sessions_ttl", {"expireAfterSeconds": 0}),
+    # Financeiro (finance_module.py): coleções novas, vazias na primeira subida.
+    ("orders", [("settlement_status", ASCENDING), ("closed_at", DESCENDING)], "orders_settlement_status_closed_at"),
+    ("expenses", [("id", ASCENDING)], "expenses_id_unique", {"unique": True}),
+    ("expenses", [("origem_chave", ASCENDING)], "expenses_origem_chave_unique",
+     {"unique": True, "partialFilterExpression": {"origem_chave": {"$type": "string"}}}),
+    ("expenses", [("data_pagamento", ASCENDING), ("data_vencimento", ASCENDING)], "expenses_pagamento_vencimento"),
+    ("expenses", [("categoria", ASCENDING), ("data_competencia", ASCENDING)], "expenses_categoria_competencia"),
+    ("expenses", [("payroll_profile_id", ASCENDING), ("data_vencimento", ASCENDING)], "expenses_folha_vencimento"),
+    ("payroll_profiles", [("id", ASCENDING)], "payroll_profiles_id_unique", {"unique": True}),
+    ("receivables", [("id", ASCENDING)], "receivables_id_unique", {"unique": True}),
+    ("receivables", [("order_id", ASCENDING)], "receivables_order_id_unique",
+     {"unique": True, "partialFilterExpression": {"order_id": {"$type": "string"}}}),
+    ("receivables", [("data_recebida", ASCENDING), ("data_prevista", ASCENDING)], "receivables_recebida_prevista"),
+    ("cash_balance_snapshots", [("informado_em", DESCENDING)], "cash_balance_snapshots_informado_em"),
 ]
 
 

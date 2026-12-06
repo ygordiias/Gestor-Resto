@@ -350,6 +350,47 @@ export const cmvAPI = {
   getReport: () => api.get('/cmv/report'),
 };
 
+// Financeiro (só admin): despesas, folha, recebíveis, saldo e relatórios
+export const financeAPI = {
+  listExpenses: (params) => api.get('/finance/expenses', { params }),
+  createExpense: (data) => api.post('/finance/expenses', data),
+  payExpense: (id, data) => api.post(`/finance/expenses/${id}/pay`, data),
+  cancelExpense: (id) => api.post(`/finance/expenses/${id}/cancel`),
+  // Upload com fetch (como as fotos de tarefas): o Content-Type JSON global do axios quebraria o multipart.
+  uploadReceipt: async (id, file) => {
+    const form = new FormData();
+    form.append('arquivo', file);
+    const base = String(api.defaults.baseURL || '').replace(/\/$/, '');
+    const res = await fetch(`${base}/finance/expenses/${encodeURIComponent(id)}/receipts`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+      body: form,
+      cache: 'no-store',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error('upload');
+      err.response = { status: res.status, data };
+      throw err;
+    }
+    return { data };
+  },
+  receiptUrl: (expenseId, receiptId) => `/finance/expenses/${expenseId}/receipts/${receiptId}`,
+  getPayroll: (mes) => api.get('/finance/payroll', { params: { mes } }),
+  listProfiles: () => api.get('/finance/payroll/profiles', { params: { limit: 200 } }),
+  createProfile: (data) => api.post('/finance/payroll/profiles', data),
+  updateProfile: (id, data) => api.put(`/finance/payroll/profiles/${id}`, data),
+  generateMonth: (mes) => api.post('/finance/generate-month', null, { params: { mes } }),
+  listReceivables: (params) => api.get('/finance/receivables', { params }),
+  syncReceivables: () => api.post('/finance/receivables/sync'),
+  receive: (id, data) => api.post(`/finance/receivables/${id}/receive`, data),
+  addSnapshot: (data) => api.post('/finance/cash-balance', data),
+  listSnapshots: () => api.get('/finance/cash-balance', { params: { limit: 5 } }),
+  getSettings: () => api.get('/finance/settings'),
+  saveSettings: (data) => api.put('/finance/settings', data),
+  report: (name, params) => api.get(`/finance/reports/${name}`, { params, timeout: 60000 }),
+};
+
 // Productions
 export const productionsAPI = {
   getAll: () => api.get('/productions'),
