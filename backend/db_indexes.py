@@ -60,6 +60,10 @@ INDEXES = [
      {"unique": True, "partialFilterExpression": {"order_id": {"$type": "string"}}}),
     ("receivables", [("data_recebida", ASCENDING), ("data_prevista", ASCENDING)], "receivables_recebida_prevista"),
     ("cash_balance_snapshots", [("informado_em", DESCENDING)], "cash_balance_snapshots_informado_em"),
+    # Histórico de alterações do Financeiro (só inclusão).
+    ("finance_audit", [("id", ASCENDING)], "finance_audit_id_unique", {"unique": True}),
+    ("finance_audit", [("entidade", ASCENDING), ("entidade_id", ASCENDING), ("em", DESCENDING)],
+     "finance_audit_entidade_em"),
 ]
 
 

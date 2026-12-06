@@ -121,6 +121,8 @@ def platform_fee(order: dict, fee_pcts: dict, receivable: dict | None) -> tuple[
         return max(0, base - receivable["valor_recebido_cents"]), "real"
     if ch not in PLATFORMS:
         return 0, None
+    if receivable and receivable.get("taxa_pct_editada") and receivable.get("taxa_pct") is not None:
+        return pct_of(gross, receivable["taxa_pct"]), "estimado"  # taxa ajustada à mão no recebível
     return pct_of(gross, (fee_pcts or {}).get(ch, 0)), "estimado"
 
 

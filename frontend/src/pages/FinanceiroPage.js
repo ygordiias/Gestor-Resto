@@ -8,7 +8,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import api, { financeAPI } from '../lib/api';
 import { formatCurrency, cn } from '../lib/utils';
 import { toast } from 'sonner';
-import { Loader2, Paperclip, RefreshCw, CheckCircle2, AlertTriangle } from 'lucide-react';
+import {
+  Loader2, Paperclip, RefreshCw, CheckCircle2, AlertTriangle, Pencil, Trash2, RotateCcw, History as HistoryIcon,
+} from 'lucide-react';
 import {
   ResponsiveContainer, ComposedChart, Line, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from 'recharts';
@@ -160,33 +162,163 @@ function QuickExpense({ onSaved }) {
   );
 }
 
+// ------------------------------------------------------------------ apoio: motivo e histórico
+function askReason(question) {
+  const value = window.prompt(`${question}\n(motivo obrigatório, mínimo 4 letras)`);
+  if (value === null) return null;
+  if (value.trim().length < 4) {
+    toast.error('Informe o motivo (mínimo 4 letras)');
+    return null;
+  }
+  return value.trim();
+}
+
+const ACTION_LABEL = {
+  editar: 'editou', cancelar: 'excluiu', reabrir: 'reabriu', desativar: 'desativou', reativar: 'reativou', criar: 'criou',
+};
+
+function fmtAuditValue(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  if (typeof v === 'boolean') return v ? 'sim' : 'não';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+
+function History({ entidade, id }) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState(null);
+  const toggle = async () => {
+    if (!open && rows === null) {
+      try {
+        const { data } = await financeAPI.audit(entidade, id);
+        setRows(data.items);
+      } catch (err) {
+        toast.error(apiError(err, 'Erro ao carregar histórico'));
+        return;
+      }
+    }
+    setOpen(!open);
+  };
+  return (
+    <div className="text-xs">
+      <button type="button" className="underline text-muted-foreground inline-flex items-center gap-1" onClick={toggle}>
+        <HistoryIcon className="w-3 h-3" />{open ? 'Ocultar histórico' : 'Histórico'}
+      </button>
+      {open && (
+        <ul className="mt-1 space-y-1 border-l pl-2">
+          {rows?.length ? rows.map((a) => (
+            <li key={a.id}>
+              <span className="text-muted-foreground">{new Date(a.em).toLocaleString('pt-BR')} · {a.por?.nome}</span>{' '}
+              {ACTION_LABEL[a.acao] || a.acao}
+              {a.motivo ? ` (motivo: ${a.motivo})` : ''}
+              {a.mudancas?.map((m) => (
+                <div key={m.campo} className="pl-2">{m.campo}: {fmtAuditValue(m.antes)} → {fmtAuditValue(m.depois)}</div>
+              ))}
+            </li>
+          )) : <li className="text-muted-foreground">Sem alterações registradas.</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ contas a vencer
+function ExpenseEditForm({ expense, onSaved, onClose }) {
+  const [f, setF] = useState({
+    descricao: expense.descricao || '', categoria: expense.categoria, fornecedor: expense.fornecedor || '',
+    valor: String(expense.valor), data_vencimento: expense.data_vencimento, numero_nota: expense.numero_nota || '',
+  });
+  const [saving, setSaving] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async (e) => {
+    e.preventDefault();
+    const valor = parseFloat(String(f.valor).replace(',', '.'));
+    if (!f.descricao.trim() || !(valor > 0)) { toast.error('Informe descrição e valor'); return; }
+    setSaving(true);
+    try {
+      await financeAPI.updateExpense(expense.id, {
+        descricao: f.descricao.trim(), categoria: f.categoria, fornecedor: f.fornecedor.trim() || null, valor,
+        data_vencimento: f.data_vencimento, numero_nota: f.numero_nota.trim() || null,
+      });
+      toast.success('Lançamento atualizado');
+      onSaved();
+    } catch (err) {
+      toast.error(apiError(err, 'Erro ao salvar'));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <form onSubmit={save} className="grid gap-2 sm:grid-cols-2 w-full mt-2">
+      <Input value={f.descricao} onChange={set('descricao')} placeholder="Descrição *" className="sm:col-span-2" />
+      <Input value={f.valor} onChange={set('valor')} inputMode="decimal" placeholder="Valor (R$) *" />
+      <Input type="date" value={f.data_vencimento} onChange={set('data_vencimento')} />
+      <select className={selectClass} value={f.categoria} onChange={set('categoria')}>
+        {CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+      <Input value={f.fornecedor} onChange={set('fornecedor')} placeholder="Fornecedor" />
+      <Input value={f.numero_nota} onChange={set('numero_nota')} placeholder="Nº da nota" />
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={saving}>{saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Salvar'}</Button>
+        <Button type="button" size="sm" variant="outline" onClick={onClose}>Fechar</Button>
+      </div>
+    </form>
+  );
+}
+
 function DueBills({ refreshKey, onChanged }) {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [ate, setAte] = useState(addDays(localISO(), 30));
+  const [status, setStatus] = useState('em_aberto');
+  const [editing, setEditing] = useState(null);
 
   const load = useCallback(() => {
     setLoading(true);
-    financeAPI.listExpenses({ status: 'em_aberto', vencimento_ate: ate, limit: 200 })
+    const params = status === 'em_aberto'
+      ? { status, vencimento_ate: ate, limit: 200 }
+      : { status, inicio: addDays(localISO(), -60), fim: ate, limit: 200 };
+    financeAPI.listExpenses(params)
       .then(({ data }) => { setRows(data.items); setTotal(data.total); })
       .catch((err) => toast.error(apiError(err, 'Erro ao carregar contas')))
       .finally(() => setLoading(false));
-  }, [ate]);
+  }, [ate, status]);
   useEffect(load, [load, refreshKey]);
 
   const today = localISO();
   const sum = rows.reduce((s, r) => s + r.valor, 0);
+  const changed = () => { setEditing(null); load(); onChanged?.(); };
 
   const pay = async (r) => {
     try {
       await financeAPI.payExpense(r.id, { data_pagamento: today });
       toast.success('Marcada como paga');
-      load();
-      onChanged?.();
+      changed();
     } catch (err) {
       toast.error(apiError(err, 'Erro ao pagar'));
+    }
+  };
+  const remove = async (r) => {
+    const motivo = askReason(`Excluir "${r.descricao}" (${formatCurrency(r.valor)})? Ele fica registrado como cancelado.`);
+    if (!motivo) return;
+    try {
+      await financeAPI.cancelExpense(r.id, motivo);
+      toast.success('Lançamento excluído (cancelado)');
+      changed();
+    } catch (err) {
+      toast.error(apiError(err, 'Erro ao excluir'));
+    }
+  };
+  const reopen = async (r) => {
+    const motivo = askReason(`Estornar o pagamento de "${r.descricao}" e voltar para em aberto?`);
+    if (!motivo) return;
+    try {
+      await financeAPI.reopenExpense(r.id, motivo);
+      toast.success('Pagamento estornado: lançamento em aberto');
+      changed();
+    } catch (err) {
+      toast.error(apiError(err, 'Erro ao reabrir'));
     }
   };
   const attach = async (r, file) => {
@@ -210,54 +342,79 @@ function DueBills({ refreshKey, onChanged }) {
 
   return (
     <Card>
-      <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
-        <CardTitle className="text-lg">Contas a vencer</CardTitle>
-        <label className="text-xs text-muted-foreground flex items-center gap-2">
-          até <Input type="date" value={ate} onChange={(e) => setAte(e.target.value)} className="h-8 w-36" />
-        </label>
+      <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2 flex-wrap">
+        <CardTitle className="text-lg">{status === 'em_aberto' ? 'Contas a vencer' : 'Contas pagas'}</CardTitle>
+        <div className="flex items-center gap-2">
+          <select className={cn(selectClass, 'h-8 w-32')} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="em_aberto">Em aberto</option>
+            <option value="paga">Pagas</option>
+          </select>
+          <label className="text-xs text-muted-foreground flex items-center gap-2">
+            até <Input type="date" value={ate} onChange={(e) => setAte(e.target.value)} className="h-8 w-36" />
+          </label>
+        </div>
       </CardHeader>
       <CardContent className="space-y-2">
         <p className="text-sm text-muted-foreground">
           {total} conta(s) · {formatCurrency(sum)}
           {total > rows.length && ` (mostrando ${rows.length})`}
+          {status === 'paga' && ' · pagas não podem ser editadas: use Reabrir (com motivo)'}
         </p>
         {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nenhuma conta em aberto no período.</p>
+          <p className="text-sm text-muted-foreground">Nenhuma conta no período.</p>
         ) : rows.map((r) => {
-          const late = r.data_vencimento < today;
+          const late = status === 'em_aberto' && r.data_vencimento < today;
           return (
-            <div key={r.id} className={cn('rounded-md border p-3 flex flex-col gap-2 sm:flex-row sm:items-center',
-              late && 'border-destructive/60')}>
-              <div className="flex-1 min-w-0">
-                <div className="font-medium truncate">{r.descricao}</div>
-                <div className="text-xs text-muted-foreground">
-                  {CATEGORY_LABEL[r.categoria] || r.categoria}{r.fornecedor ? ` · ${r.fornecedor}` : ''}
-                  {r.numero_nota ? ` · NF ${r.numero_nota}` : ''}
-                </div>
-                {r.comprovantes?.length > 0 && (
-                  <div className="flex gap-2 mt-1 flex-wrap">
-                    {r.comprovantes.map((c, i) => (
-                      <button key={c.id} type="button" className="text-xs underline" onClick={() => openReceipt(r, c)}>
-                        comprovante {i + 1}
-                      </button>
-                    ))}
+            <div key={r.id} className={cn('rounded-md border p-3', late && 'border-destructive/60')}>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="flex-1 min-w-0">
+                  <div className="font-medium truncate">{r.descricao}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {CATEGORY_LABEL[r.categoria] || r.categoria}{r.fornecedor ? ` · ${r.fornecedor}` : ''}
+                    {r.numero_nota ? ` · NF ${r.numero_nota}` : ''}
+                    {r.data_pagamento ? ` · paga em ${brDate(r.data_pagamento)}` : ''}
                   </div>
-                )}
-              </div>
-              <div className="flex items-center gap-2 justify-between sm:justify-end">
-                <div className="text-right">
-                  <div className="font-semibold">{formatCurrency(r.valor)}</div>
-                  <div className={cn('text-xs', late ? 'text-destructive' : 'text-muted-foreground')}>
-                    {late ? 'venceu ' : 'vence '}{brDate(r.data_vencimento)}
-                  </div>
+                  {r.comprovantes?.length > 0 && (
+                    <div className="flex gap-2 mt-1 flex-wrap">
+                      {r.comprovantes.map((c, i) => (
+                        <button key={c.id} type="button" className="text-xs underline" onClick={() => openReceipt(r, c)}>
+                          comprovante {i + 1}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <label className="cursor-pointer p-2" title="Anexar comprovante">
-                  <Paperclip className="w-4 h-4" />
-                  <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden"
-                         onChange={(e) => attach(r, e.target.files?.[0])} />
-                </label>
-                <Button size="sm" onClick={() => pay(r)}>Pagar</Button>
+                <div className="flex items-center gap-1 justify-between sm:justify-end flex-wrap">
+                  <div className="text-right mr-1">
+                    <div className="font-semibold">{formatCurrency(r.valor)}</div>
+                    <div className={cn('text-xs', late ? 'text-destructive' : 'text-muted-foreground')}>
+                      {late ? 'venceu ' : 'vence '}{brDate(r.data_vencimento)}
+                    </div>
+                  </div>
+                  <label className="cursor-pointer p-2" title="Anexar comprovante">
+                    <Paperclip className="w-4 h-4" />
+                    <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden"
+                           onChange={(e) => attach(r, e.target.files?.[0])} />
+                  </label>
+                  {status === 'em_aberto' ? (
+                    <>
+                      <Button size="sm" variant="ghost" title="Editar" onClick={() => setEditing(editing === r.id ? null : r.id)}>
+                        <Pencil className="w-4 h-4" />
+                      </Button>
+                      <Button size="sm" variant="ghost" title="Excluir (cancelar com motivo)" onClick={() => remove(r)}>
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                      <Button size="sm" onClick={() => pay(r)}>Pagar</Button>
+                    </>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={() => reopen(r)}>
+                      <RotateCcw className="w-4 h-4 mr-1" />Reabrir
+                    </Button>
+                  )}
+                </div>
               </div>
+              {editing === r.id && <ExpenseEditForm expense={r} onSaved={changed} onClose={() => setEditing(null)} />}
+              <div className="mt-1"><History entidade="expense" id={r.id} /></div>
             </div>
           );
         })}
@@ -267,13 +424,16 @@ function DueBills({ refreshKey, onChanged }) {
 }
 
 // ------------------------------------------------------------------ folha do mês
+const EMPTY_PROFILE = { nome: '', tipo: 'mensal', valor: '', dias: '5', vale: '', dia_vale: '20',
+  dias_semana: [], employee_credit_id: '' };
+
 function Payroll({ onChanged }) {
   const [mes, setMes] = useState(localISO().slice(0, 7));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ nome: '', tipo: 'mensal', valor: '', dias: '5', vale: '', dia_vale: '20',
-    dias_semana: [], employee_credit_id: '' });
+  const [form, setForm] = useState(EMPTY_PROFILE);
+  const [editingId, setEditingId] = useState(null);
   const [creditEmployees, setCreditEmployees] = useState([]);
 
   const load = useCallback(() => {
@@ -304,7 +464,28 @@ function Payroll({ onChanged }) {
     }
   };
 
-  const addProfile = async (e) => {
+  const recalcMessage = (r) => {
+    if (!r) return '';
+    const parts = [];
+    if (r.atualizadas) parts.push(`${r.atualizadas} atualizada(s)`);
+    if (r.criadas) parts.push(`${r.criadas} criada(s)`);
+    if (r.canceladas) parts.push(`${r.canceladas} cancelada(s)`);
+    if (r.reativadas) parts.push(`${r.reativadas} reativada(s)`);
+    return parts.length ? ` Contas em aberto: ${parts.join(', ')}.` : ' Nenhuma conta em aberto mudou.';
+  };
+
+  const startEdit = (p) => {
+    setEditingId(p.id);
+    setForm({
+      nome: p.nome, tipo: p.tipo, valor: String(p.valor), dias: (p.dias_pagamento || [5]).join(','),
+      vale: p.vale ? String(p.vale) : '', dia_vale: p.dia_vale ? String(p.dia_vale) : '20',
+      dias_semana: p.dias_semana || [], employee_credit_id: p.employee_credit_id || '', user_id: p.user_id || null,
+    });
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  };
+  const cancelEdit = () => { setEditingId(null); setForm(EMPTY_PROFILE); };
+
+  const saveProfile = async (e) => {
     e.preventDefault();
     const body = {
       nome: form.nome.trim(), tipo: form.tipo, valor: parseFloat(String(form.valor).replace(',', '.')),
@@ -314,12 +495,54 @@ function Payroll({ onChanged }) {
       employee_credit_id: form.employee_credit_id || null,
     };
     try {
-      await financeAPI.createProfile(body);
-      toast.success('Funcionário adicionado à folha');
-      setForm({ ...form, nome: '', valor: '', vale: '' });
+      if (!editingId) {
+        await financeAPI.createProfile(body);
+        toast.success('Funcionário adicionado à folha');
+      } else {
+        if (form.user_id) body.user_id = form.user_id;
+        const { data: open } = await financeAPI.profileOpenEntries(editingId);
+        let atualizar = false;
+        if (open.quantidade > 0) {
+          atualizar = window.confirm(
+            `Há ${open.quantidade} conta(s) de folha EM ABERTO deste funcionário a partir deste mês `
+            + `(${formatCurrency(open.total)}, ${open.meses.join(', ')}).\n\n`
+            + 'Atualizar essas contas com o novo cadastro? (OK = atualizar; Cancelar = só o cadastro)\n'
+            + 'Contas já pagas nunca mudam.');
+        }
+        const { data: out } = await financeAPI.updateProfile(editingId, { ...body, atualizar_contas_em_aberto: atualizar });
+        toast.success(`Cadastro atualizado.${atualizar ? recalcMessage(out.recalculo) : ''}`);
+        (out.recalculo?.avisos || []).forEach((a) => toast.warning(a));
+        onChanged?.();
+      }
+      cancelEdit();
       load();
     } catch (err) {
       toast.error(apiError(err, 'Erro ao salvar'));
+    }
+  };
+
+  const deactivate = async (p) => {
+    const motivo = askReason(`Desativar ${p.nome}? O cadastro não é apagado e sai da geração da folha.`);
+    if (!motivo) return;
+    const cancelar = window.confirm('Cancelar também as contas de folha EM ABERTO deste mês em diante?\n'
+      + '(OK = cancelar; Cancelar = manter as contas). Contas pagas nunca mudam.');
+    try {
+      const { data: out } = await financeAPI.deactivateProfile(p.id, { motivo, cancelar_contas_em_aberto: cancelar });
+      toast.success(`${p.nome} desativado(a).${cancelar ? recalcMessage(out.recalculo) : ''}`);
+      load();
+      onChanged?.();
+    } catch (err) {
+      toast.error(apiError(err, 'Erro ao desativar'));
+    }
+  };
+  const activate = async (p) => {
+    try {
+      const { data: out } = await financeAPI.activateProfile(p.id);
+      toast.success(`${p.nome} reativado(a).${recalcMessage(out.recalculo)}`);
+      load();
+      onChanged?.();
+    } catch (err) {
+      toast.error(apiError(err, 'Erro ao reativar'));
     }
   };
 
@@ -352,12 +575,15 @@ function Payroll({ onChanged }) {
                 <b>{formatCurrency(data.total_abatimento_sugerido)}</b>
               </div>
               {data.funcionarios.map((f) => (
-                <div key={f.perfil.id} className="rounded-md border p-3">
+                <div key={f.perfil.id} className={cn('rounded-md border p-3', !f.perfil.ativo && 'opacity-60')}>
                   <div className="flex justify-between gap-2">
                     <div>
-                      <div className="font-medium">{f.perfil.nome}</div>
+                      <div className="font-medium">
+                        {f.perfil.nome}{!f.perfil.ativo && <Badge variant="outline" className="ml-2">inativo</Badge>}
+                      </div>
                       <div className="text-xs text-muted-foreground">
-                        {f.perfil.tipo} · {formatCurrency(f.perfil.valor)}{f.perfil.ativo ? '' : ' · inativo'}
+                        {f.perfil.tipo} · {formatCurrency(f.perfil.valor)}
+                        {f.perfil.vale ? ` · vale ${formatCurrency(f.perfil.vale)}` : ''}
                       </div>
                     </div>
                     <div className="text-right text-sm">
@@ -377,6 +603,17 @@ function Payroll({ onChanged }) {
                       ))}
                     </div>
                   )}
+                  <div className="mt-2 flex gap-2 flex-wrap items-center">
+                    <Button size="sm" variant="outline" onClick={() => startEdit(f.perfil)}>
+                      <Pencil className="w-4 h-4 mr-1" />Editar
+                    </Button>
+                    {f.perfil.ativo ? (
+                      <Button size="sm" variant="outline" onClick={() => deactivate(f.perfil)}>Desativar</Button>
+                    ) : (
+                      <Button size="sm" variant="outline" onClick={() => activate(f.perfil)}>Reativar</Button>
+                    )}
+                    <History entidade="payroll_profile" id={f.perfil.id} />
+                  </div>
                 </div>
               ))}
             </>
@@ -385,9 +622,13 @@ function Payroll({ onChanged }) {
       </Card>
 
       <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-base">Adicionar funcionário à folha</CardTitle></CardHeader>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">
+            {editingId ? `Editar cadastro: ${form.nome}` : 'Adicionar funcionário à folha'}
+          </CardTitle>
+        </CardHeader>
         <CardContent>
-          <form onSubmit={addProfile} className="grid gap-3 sm:grid-cols-2">
+          <form onSubmit={saveProfile} className="grid gap-3 sm:grid-cols-2">
             <Input placeholder="Nome *" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} />
             <select className={selectClass} value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })}>
               <option value="mensal">Mensal</option>
@@ -420,7 +661,10 @@ function Payroll({ onChanged }) {
               <option value="">Sem vínculo com o crédito de funcionário</option>
               {creditEmployees.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            <Button type="submit">Adicionar</Button>
+            <div className="flex gap-2">
+              <Button type="submit">{editingId ? 'Salvar alterações' : 'Adicionar'}</Button>
+              {editingId && <Button type="button" variant="outline" onClick={cancelEdit}>Cancelar</Button>}
+            </div>
           </form>
         </CardContent>
       </Card>
@@ -429,12 +673,51 @@ function Payroll({ onChanged }) {
 }
 
 // ------------------------------------------------------------------ recebíveis
+function ReceivableEditForm({ receivable, onSaved, onClose }) {
+  const pct = receivable.taxa_pct ?? (receivable.valor
+    ? Math.round((1 - (receivable.valor_liquido_estimado ?? receivable.valor) / receivable.valor) * 10000) / 100 : 0);
+  const [f, setF] = useState({ valor: String(receivable.valor), data_prevista: receivable.data_prevista, taxa: String(pct) });
+  const save = async (e) => {
+    e.preventDefault();
+    const body = {};
+    const valor = parseFloat(String(f.valor).replace(',', '.'));
+    const taxa = parseFloat(String(f.taxa).replace(',', '.'));
+    if (!(valor > 0) || !(taxa >= 0 && taxa <= 100)) { toast.error('Valor ou taxa inválidos'); return; }
+    if (valor !== receivable.valor) body.valor = valor;
+    if (f.data_prevista !== receivable.data_prevista) body.data_prevista = f.data_prevista;
+    if (taxa !== pct) body.taxa_pct = taxa;
+    if (!Object.keys(body).length) { onClose(); return; }
+    try {
+      await financeAPI.updateReceivable(receivable.id, body);
+      toast.success('Recebível atualizado');
+      onSaved();
+    } catch (err) {
+      toast.error(apiError(err, 'Erro ao salvar'));
+    }
+  };
+  return (
+    <form onSubmit={save} className="grid gap-2 grid-cols-2 sm:grid-cols-4 w-full mt-2 items-end">
+      <label className="text-xs text-muted-foreground">Valor (R$)
+        <Input inputMode="decimal" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} /></label>
+      <label className="text-xs text-muted-foreground">Data prevista
+        <Input type="date" value={f.data_prevista} onChange={(e) => setF({ ...f, data_prevista: e.target.value })} /></label>
+      <label className="text-xs text-muted-foreground">Taxa (%)
+        <Input inputMode="decimal" value={f.taxa} onChange={(e) => setF({ ...f, taxa: e.target.value })} /></label>
+      <div className="flex gap-2">
+        <Button type="submit" size="sm">Salvar</Button>
+        <Button type="button" size="sm" variant="outline" onClick={onClose}>Fechar</Button>
+      </div>
+    </form>
+  );
+}
+
 function Receivables({ onChanged }) {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [values, setValues] = useState({});
   const [settings, setSettings] = useState(null);
+  const [editing, setEditing] = useState(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -492,21 +775,32 @@ function Receivables({ onChanged }) {
             {total > rows.length && ` (mostrando ${rows.length})`}
           </p>
           {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : rows.map((r) => (
-            <div key={r.id} className="rounded-md border p-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-              <div className="flex-1">
-                <div className="font-medium">
-                  {ORIGIN_LABEL[r.origem] || r.origem} · {formatCurrency(r.valor)}
+            <div key={r.id} className="rounded-md border p-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="flex-1">
+                  <div className="font-medium">
+                    {ORIGIN_LABEL[r.origem] || r.origem} · {formatCurrency(r.valor)}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    previsto {brDate(r.data_prevista)} · líquido estimado {formatCurrency(r.valor_liquido_estimado ?? r.valor)}
+                    {r.taxa_pct != null ? ` · taxa ${r.taxa_pct}%${r.taxa_pct_editada ? ' (ajustada)' : ''}` : ''}
+                    {r.data_venda ? ` · venda ${brDate(r.data_venda)}` : ''}
+                  </div>
                 </div>
-                <div className="text-xs text-muted-foreground">
-                  previsto {brDate(r.data_prevista)} · líquido estimado {formatCurrency(r.valor_liquido_estimado ?? r.valor)}
-                  {r.data_venda ? ` · venda ${brDate(r.data_venda)}` : ''}
+                <div className="flex gap-2 items-center">
+                  <Button size="sm" variant="ghost" title="Editar" onClick={() => setEditing(editing === r.id ? null : r.id)}>
+                    <Pencil className="w-4 h-4" />
+                  </Button>
+                  <Input className="h-9 w-28" inputMode="decimal" placeholder="valor real"
+                         value={values[r.id] ?? ''} onChange={(e) => setValues({ ...values, [r.id]: e.target.value })} />
+                  <Button size="sm" onClick={() => receive(r)}><CheckCircle2 className="w-4 h-4 mr-1" />Recebido</Button>
                 </div>
               </div>
-              <div className="flex gap-2 items-center">
-                <Input className="h-9 w-28" inputMode="decimal" placeholder="valor real"
-                       value={values[r.id] ?? ''} onChange={(e) => setValues({ ...values, [r.id]: e.target.value })} />
-                <Button size="sm" onClick={() => receive(r)}><CheckCircle2 className="w-4 h-4 mr-1" />Recebido</Button>
-              </div>
+              {editing === r.id && (
+                <ReceivableEditForm receivable={r} onSaved={() => { setEditing(null); load(); onChanged?.(); }}
+                                    onClose={() => setEditing(null)} />
+              )}
+              <div className="mt-1"><History entidade="receivable" id={r.id} /></div>
             </div>
           ))}
         </CardContent>
