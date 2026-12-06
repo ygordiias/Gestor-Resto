@@ -417,3 +417,13 @@ def test_mesa_em_limpeza_e_mesa_vazia(db):
     db.tables.docs[2]["status"] = "cleaning"
     assert caixa("POST", "/api/tables/t-1/transfer", {"to_table_id": "t-3"})[0] == 409
     assert caixa("POST", "/api/tables/t-5/transfer", {"to_table_id": "t-6"})[0] == 409
+
+
+def test_conflito_de_escrita_vira_409_e_nao_503():
+    from pymongo.errors import OperationFailure, PyMongoError
+    conflito = OperationFailure("WriteConflict", code=112)
+    rotulado = PyMongoError("conflito")
+    rotulado._error_labels = {"TransientTransactionError"}
+    assert server._is_write_conflict(conflito)
+    assert server._is_write_conflict(rotulado)
+    assert not server._is_write_conflict(OperationFailure("Transaction numbers", code=20))

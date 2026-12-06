@@ -1702,6 +1702,8 @@ async def create_partial_payment(order_id: str, data: dict, current_user: dict =
     except _OrderAlreadyClosed:
         raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
     except PyMongoError as exc:
+        if _is_write_conflict(exc):
+            raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
         logger.error("[partial_payment] falha na transação (%s); nada foi gravado", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Falha ao registrar o pagamento. Nada foi gravado; tente novamente.")
 
@@ -1817,6 +1819,8 @@ async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, cu
     except _OrderAlreadyClosed:
         raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
     except PyMongoError as exc:
+        if _is_write_conflict(exc):
+            raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
         logger.error("[partial_reverse] falha na transação (%s); nada foi gravado", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Falha ao estornar. Nada foi gravado; tente novamente.")
 
@@ -1890,6 +1894,8 @@ async def _merge_orders(source_id: str, target_id: str, user: dict) -> dict:
     except _OrderAlreadyClosed:
         raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
     except PyMongoError as exc:
+        if _is_write_conflict(exc):
+            raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
         logger.error("[merge_orders] falha na transação (%s); nada foi gravado", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Falha ao juntar. Nada foi gravado; tente novamente.")
     await release_physical_tab(source)
@@ -2233,6 +2239,16 @@ def _validate_close_payments(total_cents: int, payments, is_comp: bool) -> list:
             detail="Troco maior que o valor em dinheiro. Ajuste os valores: só pagamento em dinheiro pode ter troco",
         )
     return normalized
+
+
+def _is_write_conflict(exc: Exception) -> bool:
+    """Duas transações mexeram no mesmo pedido ao mesmo tempo (WriteConflict, código 112).
+
+    O MongoDB desfaz a transação perdedora; nada foi gravado. Para quem usa, é o
+    mesmo caso do 409 de billing_version: a comanda mudou, confira e tente de novo.
+    """
+    has_label = getattr(exc, "has_error_label", None)
+    return getattr(exc, "code", None) == 112 or bool(has_label and has_label("TransientTransactionError"))
 
 
 class _OrderAlreadyClosed(Exception):
