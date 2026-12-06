@@ -30,6 +30,7 @@ import {
   Factory,
   PanelLeftClose,
   PanelLeftOpen,
+  Wallet,
 } from 'lucide-react';
 
 import { Logo } from './Logo';
@@ -45,6 +46,7 @@ const adminNavigation = [
   { name: 'Produção', href: '/production', icon: Factory },
   { name: 'CMV', href: '/cmv', icon: Calculator },
   { name: 'Relatórios', href: '/reports', icon: BarChart3 },
+  { name: 'Financeiro', href: '/financeiro', icon: Wallet },
   { name: 'Usuários', href: '/users', icon: Users },
   { name: 'Notas Fiscais', href: '/invoices', icon: FileText },
   { name: 'Histórico de Notas', href: '/invoices/history', icon: FileText },

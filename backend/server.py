@@ -4330,6 +4330,10 @@ async def get_public_order_status(codigo: str):
 from financial_modules import register_finance_routes
 register_finance_routes(api_router, db, require_role, UserRole)
 
+# Financeiro (despesas, folha, recebíveis, projeção): rotas em /api/finance/*
+from finance_module import register_finance_module
+register_finance_module(api_router, sys.modules[__name__])
+
 # Módulo operacional: tarefas e fotografias
 from operational_modules import register_operational_routes
 register_operational_routes(
