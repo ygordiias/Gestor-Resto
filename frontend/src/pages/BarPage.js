@@ -15,6 +15,9 @@ import { ordersAPI } from '../lib/api';
 import { cn, getStatusLabel, formatDate } from '../lib/utils';
 import socketService from '../lib/socket';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
+import { useKdsLive } from '../lib/kdsLive';
+import { OrderHeader } from '../components/OrderHeader';
+import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import { toast } from 'sonner';
 
 import {
@@ -154,13 +157,11 @@ export default function BarPage() {
     socketService.joinRoom('bar');
     socketService.on('bar_update', handleBarUpdate);
 
-    const interval = setInterval(fetchOrders, 30000);
-
+    // Busca periódica, ao reconectar e ao voltar à aba: useKdsLive.
     return () => {
       isMountedRef.current = false;
       socketService.off('bar_update');
       socketService.leaveRoom('bar');
-      clearInterval(interval);
     };
   }, [fetchOrders, applyOrders]);
 
@@ -208,6 +209,7 @@ export default function BarPage() {
   // Sons e avisos (pedido novo, observação, cancelado, atrasado)
   const sound = useKdsSound();
   const { cancelled, refreshCancelled } = useCancelledOrders();
+  const connection = useKdsLive([fetchOrders, refreshCancelled]);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 5000);
@@ -594,26 +596,17 @@ export default function BarPage() {
 
                   <div className="flex justify-between items-start gap-2 mb-2">
 
-                    {isOnlineOrder(item._order) ? (
-                      <OnlineOrderBadge
-                        order={item._order}
-                        size="lg"
-                      />
-                    ) : (
-                
-<div className="space-y-1 min-w-0">
-  <p className="text-base font-bold">
-    Mesa {item.tableNumber ?? '—'}
-  </p>
-
-  {item._order?.tab_number != null && (
-    <p className="text-xl sm:text-2xl font-black text-primary">
-      COMANDA {item._order.tab_number}
-    </p>
-  )}
-</div>
-
-                    )}
+                    {/* Número sempre no topo; cliente embaixo (OrderHeader). */}
+                    <div className="space-y-1 min-w-0">
+                      <OrderHeader order={item._order || { table_number: item.tableNumber }} />
+                      {isOnlineOrder(item._order) && (
+                        <OnlineOrderBadge
+                          order={item._order}
+                          size="lg"
+                          showCode={false}
+                        />
+                      )}
+                    </div>
 
                     <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
                       <Clock className="h-3 w-3" />
@@ -766,7 +759,10 @@ export default function BarPage() {
               ENTER = AVANÇAR STATUS
             </span>
           </div>
-          <SoundButton sound={sound} />
+          <div className="flex flex-wrap gap-2">
+            <ConnectionIndicator status={connection} />
+            <SoundButton sound={sound} />
+          </div>
         </div>
 
         {/* CANCELADOS AGUARDANDO CIENTE */}

@@ -11,7 +11,8 @@ python backend/scripts/exportar_openapi.py
 ## Convenções
 
 - **Base:** todas as rotas ficam em `/api`, menos `GET /health`.
-- **Autenticação:** `Authorization: Bearer <token>`. O token sai de `POST /api/auth/login`, vale 24 horas e é invalidado na hora se a conta for desativada.
+- **Autenticação:** `Authorization: Bearer <token>`. O token sai de `POST /api/auth/login`, vale 24 horas e é invalidado na hora se a conta for desativada, se a senha for trocada ou se o admin usar "Desconectar telas".
+- **Telas fixas** (`kitchen`, `bar`, `grill`): o token de acesso vale 12 horas e o login devolve também um `refresh_token`. `POST /api/auth/refresh` troca esse token por um par novo (o antigo deixa de valer); ele vence após 30 dias sem uso. Ver `backend/kiosk_sessions.py`.
 - **Erros:** `{"detail": "mensagem"}`. Códigos usados: 400 (dado inválido), 401 (sem token, token inválido ou conta desativada), 403 (perfil sem permissão), 404, 409 (conflito de estado: comanda em uso, pedido já fechado, caixa com pendência), 422 (validação), 503 (banco indisponível ou sem transação).
 - **Datas:** ISO 8601 em UTC. Relatórios por dia usam o fuso `America/Sao_Paulo`.
 - **Dinheiro:** reais com duas casas no JSON. O caixa e os relatórios novos calculam em centavos inteiros para não errar arredondamento.
@@ -59,13 +60,16 @@ O commit vem de `RENDER_GIT_COMMIT` (o Render define em cada deploy), depois de 
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
-| POST | `/api/auth/login` | público | `{email, password}` → `{access_token, token_type, user}`. Conta desativada recebe 403 (só quem acertou a senha) |
+| POST | `/api/auth/login` | público | `{email, password}` → `{access_token, token_type, user, refresh_token, expires_in}` (`refresh_token` só para `kitchen`, `bar` e `grill`). Conta desativada recebe 403 (só quem acertou a senha) |
+| POST | `/api/auth/refresh` | público (com `refresh_token`) | `{refresh_token}` → par novo. 401 se vencido, revogado, usuário desativado ou fora dos perfis de tela fixa |
+| POST | `/api/auth/logout` | público (com `refresh_token`) | Encerra a sessão da tela fixa |
 | POST | `/api/login` | público | Mesmo que `/api/auth/login` |
 | GET | `/api/auth/me` | logado | Dados da conta logada, sem a senha |
 | GET | `/api/users` | admin | Lista contas (sem senha) |
 | POST | `/api/users` | admin | Cria conta. Senha com pelo menos 8 caracteres. Só superadmin cria superadmin |
 | PUT | `/api/users/{id}` | admin | Altera só `name`, `email`, `role`, `password`, `is_active`. Ninguém muda o próprio perfil nem se desativa. Só superadmin mexe em superadmin |
 | DELETE | `/api/users/{id}` | admin | **Desativa** a conta (não apaga), para preservar o histórico |
+| POST | `/api/users/{id}/revoke-sessions` | admin | "Desconectar telas": derruba todas as sessões e conexões em tempo real do usuário. Trocar a senha pelo `PUT` faz o mesmo |
 
 Não existe cadastro público.
 
@@ -174,17 +178,23 @@ Formas de pagamento aceitas: `cash`, `pix`, `credit`, `debit`, `voucher` e `card
 | POST | `/api/invoices` | caixa | Registra nota `{order_id, customer_name, customer_cpf}` com status `mock` (não há emissor fiscal) |
 | GET | `/api/invoices/history` | caixa | Histórico paginado com filtros, **sem** o CPF |
 
-## Crédito de funcionários
+## Consumo de funcionários
+
+Regras em `docs/regras-de-negocio.md` (Consumo de funcionários). Datas `start`/`end` são do dia de operação (AAAA-MM-DD); sem elas, do dia 1º do mês até hoje.
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
-| GET | `/api/employee-credit/employees` | caixa | Funcionários com limite, uso, pago, em aberto e atrasado do mês |
+| GET | `/api/employee-credit/overview?start=&end=` | caixa | Todos os funcionários: limite, usado e disponível do mês, em aberto, aviso de prazo, bloqueio e totais do período |
+| GET | `/api/employee-credit/employees` | caixa | O mesmo que `overview` sem período (compatibilidade) |
+| GET | `/api/employee-credit/employees/{id}/statement?start=&end=` | caixa | Extrato do período: saldo anterior, lançamentos com saldo corrido e totais |
+| POST | `/api/employee-credit/purchases` | caixa | Lança consumo `{employee_id, request_id, items, exception?: {reason, admin_email?, admin_password?}}`. Bloqueio: 409 com `detail = {code: limit\|overdue\|exception_cap\|inactive, message, limit, used, available, attempt, exception_room, can_exception}` |
+| POST | `/api/employee-credit/employees/{id}/settlements` | caixa (folha: admin) | Quitação `{request_id, amount, method: cash\|pix\|card\|payroll, note}` |
 | POST | `/api/employee-credit/employees` | admin | Cadastra `{name, monthly_limit, discount_pct}` |
 | PUT | `/api/employee-credit/employees/{id}` | admin | Altera limite, desconto e ativo |
-| GET | `/api/employee-credit/employees/{id}/statement?month=AAAA-MM` | admin | Extrato do mês |
-| POST | `/api/employee-credit/purchases` | caixa | Lança consumo `{employee_id, request_id, items}` (idempotente pelo `request_id`) |
-| POST | `/api/employee-credit/employees/{id}/settlements` | admin | Acerto manual `{request_id, month, amount, note}` |
 | POST | `/api/employee-credit/employees/{id}/void-purchase` | admin | Estorna um consumo `{request_id, purchase_id, note}` |
+| GET / PUT | `/api/employee-credit/settings` | caixa lê, admin altera | `{settle_day, exception_cap}` |
+
+O fechamento do caixa (`/api/cash-register/preview` e `/close`) traz `employee_receipts: {cash, pix, card, total}`; `expected_cash` inclui só `cash`.
 
 ## Tarefas operacionais
 

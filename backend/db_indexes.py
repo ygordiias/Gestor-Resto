@@ -1,4 +1,4 @@
-"""Índices das coleções de vendas, pagamentos, notas e caixa.
+"""Índices das coleções de vendas, pagamentos, notas, caixa e consumo de funcionários.
 
 Criados na subida do servidor (server.py, startup). `create_index` não faz
 nada quando o índice já existe com a mesma definição, então rodar de novo é
@@ -19,9 +19,20 @@ from pymongo import ASCENDING, DESCENDING
 INDEXES = [
     ("orders", [("id", ASCENDING)], "orders_id_unique", {"unique": True}),
     ("cash_registers", [("id", ASCENDING)], "cash_registers_id_unique", {"unique": True}),
+    # Consumo de funcionários (employee_credit.py). O nome é o padrão do MongoDB porque a
+    # produção já tem este índice, criado antes pela própria rota de consumo.
+    ("employee_credit_accounts", [("employee_id", ASCENDING), ("month", ASCENDING)], "employee_id_1_month_1",
+     {"unique": True}),
+    # Quitações: o id é o request_id da tela, e o único impede registrar duas vezes.
+    ("employee_credit_settlements", [("id", ASCENDING)], "employee_credit_settlements_id_unique", {"unique": True}),
+    ("employee_credit_settlements", [("employee_id", ASCENDING), ("at", DESCENDING)], "employee_credit_settlements_employee"),
     ("orders", [("is_closed", ASCENDING), ("closed_at", DESCENDING)], "orders_is_closed_closed_at"),
     ("orders", [("created_at", DESCENDING), ("_id", DESCENDING)], "orders_created_at"),
     ("orders", [("table_id", ASCENDING), ("is_closed", ASCENDING)], "orders_table_is_closed"),
+    # Nº do Gestor por dia de operação (order_numbers.py). Só pedidos com número:
+    # os anteriores a este campo ficam fora do índice.
+    ("orders", [("business_date", ASCENDING), ("order_number", ASCENDING)], "orders_business_date_number_unique",
+     {"unique": True, "partialFilterExpression": {"order_number": {"$exists": True}}}),
     ("payments", [("order_id", ASCENDING)], "payments_order_id"),
     ("payments", [("register_id", ASCENDING)], "payments_register_id"),
     ("payments", [("created_at", DESCENDING), ("_id", DESCENDING)], "payments_created_at"),
@@ -30,6 +41,11 @@ INDEXES = [
     ("invoices", [("status", ASCENDING), ("created_at", DESCENDING)], "invoices_status_created_at"),
     ("cash_registers", [("closed_at", DESCENDING)], "cash_registers_closed_at"),
     ("payment_reversals", [("order_id", ASCENDING)], "payment_reversals_order_id"),
+    # Sessões das telas fixas (kiosk_sessions.py). Coleção nova: o único não tem legado.
+    ("sessions", [("token_hash", ASCENDING)], "sessions_token_hash_unique", {"unique": True}),
+    ("sessions", [("user_id", ASCENDING)], "sessions_user_id"),
+    # Apaga a sessão quando ela vence (30 dias sem uso).
+    ("sessions", [("expires_at", ASCENDING)], "sessions_ttl", {"expireAfterSeconds": 0}),
     # Financeiro (finance_module.py): coleções novas, vazias na primeira subida.
     ("orders", [("settlement_status", ASCENDING), ("closed_at", DESCENDING)], "orders_settlement_status_closed_at"),
     ("expenses", [("id", ASCENDING)], "expenses_id_unique", {"unique": True}),

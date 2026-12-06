@@ -33,6 +33,7 @@ class ErrorBoundary extends React.Component {
     try {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      localStorage.removeItem('refresh_token');
     } catch (_) {}
     window.location.href = '/login';
   };

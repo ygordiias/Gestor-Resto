@@ -23,6 +23,9 @@ export default function SettingsPage() {
   });
   const [operations, setOperations] = useState({
     serviceFeePercentage: 10,
+    // Virada do dia de operação (Nº do pedido): pedidos antes dessa hora contam
+    // como o dia anterior. A loja fecha ~01h, então o padrão é 5.
+    business_day_start_hour: 5,
     autoCloseKitchenItems: true,
     enableNotifications: true,
   });
@@ -173,6 +176,24 @@ export default function SettingsPage() {
                   />
                   <p className="text-sm text-muted-foreground">
                     Porcentagem aplicada automaticamente nas comandas
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label>Virada do dia de operação (hora)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="23"
+                    step="1"
+                    value={operations.business_day_start_hour}
+                    onChange={e => setOperations({
+                      ...operations,
+                      business_day_start_hour: Math.min(23, Math.max(0, parseInt(e.target.value, 10) || 0)),
+                    })}
+                    data-testid="business-day-start-input"
+                  />
+                  <p className="text-sm text-muted-foreground">
+                    O Nº do pedido recomeça em 1 nesse horário (São Paulo). Pedidos antes dele continuam a numeração da noite anterior.
                   </p>
                 </div>
                 <div className="flex items-center justify-between">

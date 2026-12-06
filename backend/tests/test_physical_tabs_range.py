@@ -138,6 +138,14 @@ def db(monkeypatch):
     fake = FakeDB(_existing_tabs(), tables, [ADMIN, WAITER])
     monkeypatch.setattr(server, "db", fake)
 
+    # Nº do pedido (order_numbers.py) tem teste próprio; aqui só a faixa de comandas.
+    seq = {"n": 0}
+
+    async def fake_number(db):
+        seq["n"] += 1
+        return {"order_number": seq["n"], "business_date": "2026-12-05"}
+    monkeypatch.setattr(server.order_numbers, "assign", fake_number)
+
     async def no_emit(*a, **k):
         return None
 

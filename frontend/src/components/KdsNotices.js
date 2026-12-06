@@ -4,7 +4,7 @@ import { Volume2, VolumeX } from 'lucide-react';
 import { kdsAPI } from '../lib/api';
 import socketService from '../lib/socket';
 import { formatDate } from '../lib/utils';
-import { orderDisplayLabel } from './OnlineOrderBadge';
+import { orderTitle as identityTitle } from '../lib/orderIdentity';
 
 /**
  * Avisos comuns do KDS (Cozinha, Bar e Churrasqueira):
@@ -64,12 +64,9 @@ export function pendingCancelKeys(orders, station, itemFilter) {
   });
 }
 
+// Mesmo número dos cards: "99 #252001 · Nº 152" ou "Nº 152 · Mesa 5 · COMANDA 210".
 function orderTitle(order) {
-  if (order.external_order_number) return `Pedido ${orderDisplayLabel(order)}`;
-  const parts = [];
-  if (order.table_number != null) parts.push(`Mesa ${order.table_number}`);
-  if (order.tab_number != null) parts.push(`Comanda ${order.tab_number}`);
-  return parts.length ? parts.join(' · ') : 'Balcão';
+  return `Pedido ${identityTitle(order)}`;
 }
 
 function errorText(error, fallback) {

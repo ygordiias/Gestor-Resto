@@ -111,10 +111,19 @@ class FakeTables:
         return _Cursor()
 
 
+class FakeSessions:
+    """Sessões das telas fixas (kiosk_sessions): só a revogação em massa."""
+    async def update_many(self, query, update):
+        class _R:
+            modified_count = 0
+        return _R()
+
+
 class FakeDB:
     def __init__(self, users, tables):
         self.users = FakeUsers(users)
         self.tables = FakeTables(tables)
+        self.sessions = FakeSessions()
 
 
 ROLES = ("superadmin", "admin", "cashier", "waiter", "kitchen", "bar")

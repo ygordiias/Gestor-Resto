@@ -56,6 +56,7 @@ function ProtectedRoute({ children, allowedRoles }) {
       cashier: '/cashier',
       kitchen: '/kitchen',
       bar: '/bar',
+      grill: '/grill',
     };
     return <Navigate to={roleRoutes[user.role] || '/login'} replace />;
   }
@@ -76,6 +77,7 @@ function AppRoutes() {
       cashier: '/cashier',
       kitchen: '/kitchen',
       bar: '/bar',
+      grill: '/grill',
     };
     return roleRoutes[user.role] || '/dashboard';
   };
@@ -250,10 +252,11 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      {/* Churrasqueira: perfil grill. kitchen continua com acesso até existir o usuário grill. */}
       <Route
         path="/grill"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'kitchen']}>
+          <ProtectedRoute allowedRoles={['admin', 'kitchen', 'grill']}>
             <GrillPage />
           </ProtectedRoute>
         }
