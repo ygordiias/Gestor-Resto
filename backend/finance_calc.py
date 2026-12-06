@@ -153,10 +153,14 @@ def _bucket():
     return {"pedidos": 0, "venda_bruta": 0, "taxa_servico": 0, "taxa_entrega": 0,
             "taxa_cliente_plataforma": 0, "venda_produtos": 0, "taxa_plataforma": 0,
             "taxa_plataforma_real": 0, "taxa_plataforma_estimada": 0, "receita_liquida": 0,
-            "desconto": 0, "cortesia_itens": 0, "promocao": 0}
+            "desconto": 0, "cortesia_itens": 0, "promocao": 0,
+            # Contagem de pedidos por tipo de taxa: o status sai daqui, não da soma em reais
+            # (com taxa estimada de 0% a soma estimada é zero, mas os pedidos seguem estimados).
+            "pedidos_taxa_real": 0, "pedidos_taxa_estimada": 0}
 
 
-_MONEY_KEYS = [k for k in _bucket() if k != "pedidos"]
+_COUNT_KEYS = ("pedidos", "pedidos_taxa_real", "pedidos_taxa_estimada")
+_MONEY_KEYS = [k for k in _bucket() if k not in _COUNT_KEYS]
 
 
 def sales_summary(orders, fee_pcts: dict | None = None, receivables_by_order: dict | None = None) -> dict:
@@ -180,8 +184,10 @@ def sales_summary(orders, fee_pcts: dict | None = None, receivables_by_order: di
                 b[k] += f[k]
         if f["taxa_plataforma_tipo"] == "real":
             b["taxa_plataforma_real"] += f["taxa_plataforma"]
+            b["pedidos_taxa_real"] += 1
         elif f["taxa_plataforma_tipo"] == "estimado":
             b["taxa_plataforma_estimada"] += f["taxa_plataforma"]
+            b["pedidos_taxa_estimada"] += 1
         if f["entrega"] and f["channel"] in delivery:
             delivery[f["channel"]]["entregas"] += 1
             delivery[f["channel"]]["taxa_entrega"] += f["taxa_entrega"]
@@ -192,8 +198,8 @@ def sales_summary(orders, fee_pcts: dict | None = None, receivables_by_order: di
             total[k] += b[k]
 
     def out(b):
-        row = {k: (b[k] if k == "pedidos" else money(b[k])) for k in b}
-        real, est = b["taxa_plataforma_real"], b["taxa_plataforma_estimada"]
+        row = {k: (b[k] if k in _COUNT_KEYS else money(b[k])) for k in b}
+        real, est = b["pedidos_taxa_real"], b["pedidos_taxa_estimada"]
         row["taxa_plataforma_status"] = ("real" if real and not est else "estimado" if est and not real
                                          else "misto" if real and est else None)
         return row

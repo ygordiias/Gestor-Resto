@@ -292,3 +292,16 @@ def test_cash_projection_counts_delivery_service_and_payout():
     r2 = fc.cash_projection(0, snap, date(2026, 12, 15), net, [], [], service_avg=service,
                             service_payouts=[{"data": "2026-12-15", "valor_cents": 9000}])
     assert r2["saldo_final"] == r["saldo_final"] - 6 * 7.0
+
+
+def test_fee_status_counts_orders_even_with_zero_pct():
+    """Taxa estimada de 0% (padrão): os pedidos sem baixa continuam "estimado", não somem do status."""
+    rec = {"order_id": "a", "valor_cents": 10000, "valor_recebido_cents": 8500}
+    s = fc.sales_summary([ifood_manual(id="a"), ifood_manual(id="b")], {"ifood": 0}, {"a": rec})
+    row = s["por_canal"]["ifood"]
+    assert row["taxa_plataforma_status"] == "misto"
+    assert (row["pedidos_taxa_real"], row["pedidos_taxa_estimada"]) == (1, 1)
+    assert row["taxa_plataforma_real"] == 15.0 and row["taxa_plataforma_estimada"] == 0.0
+    only_est = fc.sales_summary([ifood_manual(id="b")], {"ifood": 0})["por_canal"]["ifood"]
+    assert only_est["taxa_plataforma_status"] == "estimado"
+    assert fc.sales_summary([salao(id="s")])["por_canal"]["salao"]["taxa_plataforma_status"] is None
