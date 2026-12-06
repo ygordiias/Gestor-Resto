@@ -4,7 +4,9 @@ Rotas em /api/finance/*, só admin (o superadmin passa pelo require_role). O pap
 vem do usuário do JWT lido no banco, nunca de campo enviado pelo cliente.
 
 Coleções novas: expenses, payroll_profiles, receivables, cash_balance_snapshots,
-finance_settings; comprovantes no GridFS (bucket "expense_receipts").
+finance_settings, finance_audit; comprovantes no GridFS (bucket "expense_receipts").
+Nada é apagado: exclusão é lógica (cancelada + motivo) e toda edição vira um
+registro em finance_audit (quem, quando, valor antigo e novo).
 Não altera pedidos, pagamentos, caixa nem estoque: os pedidos só são lidos.
 Valores gravados em centavos (*_cents); as respostas devolvem reais.
 """
@@ -205,6 +207,74 @@ class SettingsIn(BaseModel):
         return v
 
 
+class MotivoIn(BaseModel):
+    motivo: str = Field(min_length=4, max_length=300)
+
+
+class ExpenseEdit(BaseModel):
+    """Edição parcial de lançamento não pago: só os campos enviados mudam."""
+    descricao: Optional[str] = Field(default=None, min_length=2, max_length=200)
+    categoria: Optional[Literal[fc.EXPENSE_CATEGORIES]] = None  # type: ignore[valid-type]
+    fornecedor: Optional[str] = Field(default=None, max_length=120)
+    valor: Optional[float] = Field(default=None, gt=0, le=1_000_000)
+    data_competencia: Optional[str] = None
+    data_vencimento: Optional[str] = None
+    forma_pagamento: Optional[str] = Field(default=None, max_length=40)
+    numero_nota: Optional[str] = Field(default=None, max_length=60)
+    observacao: Optional[str] = Field(default=None, max_length=500)
+    recorrente: Optional[Recorrencia] = None  # só em modelo recorrente
+
+    @field_validator("data_competencia", "data_vencimento")
+    @classmethod
+    def check_dates(cls, v):
+        return _iso_day(v)
+
+
+class PayrollUpdate(PayrollIn):
+    # True: recalcula as contas de folha EM ABERTO do mês atual em diante. Pagas nunca mudam.
+    atualizar_contas_em_aberto: bool = False
+
+
+class DeactivateIn(BaseModel):
+    motivo: str = Field(min_length=4, max_length=300)
+    cancelar_contas_em_aberto: bool = False
+
+
+class ReceivableEdit(BaseModel):
+    valor: Optional[float] = Field(default=None, gt=0, le=1_000_000)
+    data_prevista: Optional[str] = None
+    taxa_pct: Optional[float] = Field(default=None, ge=0, le=100)
+
+    @field_validator("data_prevista")
+    @classmethod
+    def check_dates(cls, v):
+        return _iso_day(v)
+
+
+# Campos acompanhados na auditoria; *_cents aparecem em reais com o nome sem o sufixo.
+EXPENSE_AUDIT_FIELDS = ("descricao", "categoria", "fornecedor", "valor_cents", "data_competencia",
+                        "data_vencimento", "data_pagamento", "forma_pagamento", "numero_nota", "observacao",
+                        "recorrente", "cancelada")
+PAYROLL_AUDIT_FIELDS = ("nome", "user_id", "employee_credit_id", "tipo", "valor_cents", "dias_pagamento",
+                        "dias_semana", "vale_cents", "dia_vale", "ativo")
+RECEIVABLE_AUDIT_FIELDS = ("valor_cents", "valor_liquido_estimado_cents", "data_prevista", "taxa_pct")
+
+
+def _audit_value(field, value):
+    return fc.money(value) if field.endswith("_cents") and value is not None else value
+
+
+def audit_changes(before: dict, after: dict, fields) -> list[dict]:
+    """[{campo, antes, depois}] só dos campos que mudaram."""
+    out = []
+    for f in fields:
+        a, b = before.get(f), after.get(f, before.get(f))
+        if a != b:
+            name = f[:-6] if f.endswith("_cents") else f
+            out.append({"campo": name, "antes": _audit_value(f, a), "depois": _audit_value(f, b)})
+    return out
+
+
 # ------------------------------------------------------------------ saída
 def _expense_out(e: dict) -> dict:
     out = {k: v for k, v in e.items() if k not in ("_id", "valor_cents", "comprovantes")}
@@ -265,6 +335,12 @@ def register_finance_module(api_router, server_module):
 
     def who(user: dict) -> dict:
         return {"id": user.get("id"), "nome": user.get("name")}
+
+    async def audit(entidade: str, entidade_id: str, acao: str, user: dict, mudancas=None, motivo=None, extra=None):
+        """Registro de auditoria: só inclusão, nunca alterado nem apagado."""
+        await db.finance_audit.insert_one({
+            "id": str(uuid.uuid4()), "entidade": entidade, "entidade_id": entidade_id, "acao": acao,
+            "mudancas": mudancas or [], "motivo": motivo, "por": who(user), "em": utc_now(), **(extra or {})})
 
     async def get_expense(expense_id: str) -> dict:
         e = await db.expenses.find_one({"id": expense_id}, {"_id": 0})
@@ -359,21 +435,51 @@ def register_finance_module(api_router, server_module):
             raise HTTPException(status_code=422, detail=str(e))
         return await page(db.expenses, q, [("data_vencimento", 1), ("id", 1)], skip, limit, _expense_out)
 
+    async def apply_expense_edit(e: dict, upd: dict, current_user: dict) -> dict:
+        """Edita lançamento NÃO pago e não cancelado, registrando antes/depois na auditoria."""
+        if e.get("cancelada"):
+            raise HTTPException(status_code=409, detail="Lançamento cancelado não pode ser editado")
+        if e.get("data_pagamento"):
+            raise HTTPException(status_code=409, detail="Lançamento pago não pode ser editado: reabra com motivo antes")
+        if "recorrente" in upd and bool(upd["recorrente"]) != bool(e.get("is_modelo")):
+            raise HTTPException(status_code=422, detail="Não é possível transformar lançamento em recorrente (ou o contrário)")
+        mudancas = audit_changes(e, upd, EXPENSE_AUDIT_FIELDS)
+        if not mudancas:
+            return _expense_out(e)
+        res = await db.expenses.update_one(
+            {"id": e["id"], "data_pagamento": None, "cancelada": {"$ne": True}},
+            {"$set": {**upd, "atualizado_por": who(current_user), "atualizado_em": utc_now()}})
+        if res.matched_count != 1:  # pago ou cancelado entre a leitura e a gravação
+            raise HTTPException(status_code=409, detail="O lançamento mudou (pago ou cancelado). Confira e tente de novo")
+        await audit("expense", e["id"], "editar", current_user, mudancas)
+        return _expense_out(await get_expense(e["id"]))
+
     @api_router.put("/finance/expenses/{expense_id}")
     async def update_expense(expense_id: str, data: ExpenseIn, current_user: dict = Depends(admin_only)):
         e = await get_expense(expense_id)
-        if e.get("cancelada"):
-            raise HTTPException(status_code=409, detail="Despesa cancelada não pode ser editada")
-        if bool(data.recorrente) != bool(e.get("is_modelo")):
-            raise HTTPException(status_code=422, detail="Não é possível transformar lançamento em recorrente (ou o contrário)")
         upd = data.model_dump()
         upd.pop("valor")
+        upd.pop("data_pagamento", None)  # pagamento só pela rota /pay
         upd.update({"valor_cents": _money_cents(data.valor),
                     "data_competencia": data.data_competencia or data.data_vencimento,
-                    "recorrente": data.recorrente.model_dump() if data.recorrente else None,
-                    "atualizado_por": who(current_user), "atualizado_em": utc_now()})
-        await db.expenses.update_one({"id": expense_id}, {"$set": upd})
-        return _expense_out(await get_expense(expense_id))
+                    "recorrente": data.recorrente.model_dump() if data.recorrente else None})
+        return await apply_expense_edit(e, upd, current_user)
+
+    @api_router.patch("/finance/expenses/{expense_id}")
+    async def patch_expense(expense_id: str, data: ExpenseEdit, current_user: dict = Depends(admin_only)):
+        """Edita só os campos enviados (valor, vencimento, categoria, descrição, fornecedor, nota...)."""
+        e = await get_expense(expense_id)
+        upd = data.model_dump(exclude_unset=True)
+        for required in ("descricao", "categoria", "valor", "data_vencimento"):
+            if required in upd and upd[required] is None:
+                raise HTTPException(status_code=422, detail=f"{required} não pode ficar vazio")
+        if "valor" in upd:
+            upd["valor_cents"] = _money_cents(upd.pop("valor"))
+        if "data_competencia" in upd and not upd["data_competencia"]:
+            upd["data_competencia"] = upd.get("data_vencimento") or e.get("data_vencimento")
+        if "recorrente" in upd and upd["recorrente"] is not None:
+            upd["recorrente"] = data.recorrente.model_dump()
+        return await apply_expense_edit(e, upd, current_user)
 
     @api_router.post("/finance/expenses/{expense_id}/pay")
     async def pay_expense(expense_id: str, data: ExpensePay, current_user: dict = Depends(admin_only)):
@@ -391,10 +497,46 @@ def register_finance_module(api_router, server_module):
         return _expense_out(await get_expense(expense_id))
 
     @api_router.post("/finance/expenses/{expense_id}/cancel")
-    async def cancel_expense(expense_id: str, current_user: dict = Depends(admin_only)):
-        await get_expense(expense_id)
-        await db.expenses.update_one({"id": expense_id}, {"$set": {
-            "cancelada": True, "cancelado_por": who(current_user), "cancelado_em": utc_now()}})
+    async def cancel_expense(expense_id: str, data: MotivoIn, current_user: dict = Depends(admin_only)):
+        """Exclusão lógica de lançamento NÃO pago: fica no banco como cancelado, com motivo.
+
+        Cancelado sai das contas a vencer, dos relatórios e da projeção.
+        """
+        e = await get_expense(expense_id)
+        if e.get("cancelada"):
+            raise HTTPException(status_code=409, detail="Lançamento já está cancelado")
+        if e.get("data_pagamento"):
+            raise HTTPException(status_code=409, detail="Lançamento pago não pode ser excluído: reabra com motivo antes")
+        res = await db.expenses.update_one(
+            {"id": expense_id, "data_pagamento": None, "cancelada": {"$ne": True}},
+            {"$set": {"cancelada": True, "cancelamento_motivo": data.motivo,
+                      "cancelado_por": who(current_user), "cancelado_em": utc_now()}})
+        if res.matched_count != 1:
+            raise HTTPException(status_code=409, detail="O lançamento mudou (pago ou cancelado). Confira e tente de novo")
+        await audit("expense", expense_id, "cancelar", current_user,
+                    [{"campo": "cancelada", "antes": False, "depois": True}], data.motivo)
+        return _expense_out(await get_expense(expense_id))
+
+    @api_router.post("/finance/expenses/{expense_id}/reopen")
+    async def reopen_expense(expense_id: str, data: MotivoIn, current_user: dict = Depends(admin_only)):
+        """Estorna o pagamento (volta a "em aberto") com motivo. O pagamento anterior fica no histórico."""
+        e = await get_expense(expense_id)
+        if e.get("cancelada"):
+            raise HTTPException(status_code=409, detail="Lançamento cancelado não pode ser reaberto")
+        if not e.get("data_pagamento"):
+            raise HTTPException(status_code=409, detail="Lançamento não está pago")
+        estorno = {"data_pagamento": e["data_pagamento"], "forma_pagamento": e.get("forma_pagamento"),
+                   "valor": fc.money(e.get("valor_cents", 0)), "pago_por": e.get("pago_por"),
+                   "pago_em": e.get("pago_em"), "motivo": data.motivo,
+                   "estornado_por": who(current_user), "estornado_em": utc_now()}
+        res = await db.expenses.update_one(
+            {"id": expense_id, "data_pagamento": e["data_pagamento"], "cancelada": {"$ne": True}},
+            {"$set": {"data_pagamento": None, "pago_por": None, "pago_em": None},
+             "$push": {"estornos": estorno}})
+        if res.matched_count != 1:
+            raise HTTPException(status_code=409, detail="O lançamento mudou. Confira e tente de novo")
+        await audit("expense", expense_id, "reabrir", current_user,
+                    [{"campo": "data_pagamento", "antes": e["data_pagamento"], "depois": None}], data.motivo)
         return _expense_out(await get_expense(expense_id))
 
     @api_router.post("/finance/expenses/{expense_id}/receipts")
@@ -463,13 +605,155 @@ def register_finance_module(api_router, server_module):
         return _payroll_out(doc)
 
     @api_router.put("/finance/payroll/profiles/{profile_id}")
-    async def update_profile(profile_id: str, data: PayrollIn, current_user: dict = Depends(admin_only)):
+    async def update_profile(profile_id: str, data: PayrollUpdate, current_user: dict = Depends(admin_only)):
+        """Edita o cadastro. Com atualizar_contas_em_aberto, recalcula as contas EM ABERTO do mês atual
+        em diante (pagas nunca mudam). Desativar/reativar: rotas próprias (com motivo)."""
+        before = await get_profile(profile_id)
         await check_links(data)
-        res = await db.payroll_profiles.update_one({"id": profile_id}, {"$set": {
-            **payroll_doc(data), "atualizado_por": who(current_user), "atualizado_em": utc_now()}})
-        if res.matched_count != 1:
+        upd = payroll_doc(data)
+        upd.pop("atualizar_contas_em_aberto", None)
+        upd["ativo"] = before.get("ativo", True)  # ativo só muda pelas rotas de desativar/reativar
+        mudancas = audit_changes(before, upd, PAYROLL_AUDIT_FIELDS)
+        if mudancas:
+            await db.payroll_profiles.update_one({"id": profile_id}, {"$set": {
+                **upd, "atualizado_por": who(current_user), "atualizado_em": utc_now()}})
+            await audit("payroll_profile", profile_id, "editar", current_user, mudancas)
+        after = await get_profile(profile_id)
+        recalc = None
+        if data.atualizar_contas_em_aberto:
+            recalc = await recalc_payroll(after, current_user, "Cadastro da folha alterado")
+        return {**_payroll_out(after), "recalculo": recalc}
+
+    def payroll_expense_doc(p: dict, e: dict, author: dict, now: str) -> dict:
+        label = {"salario": "Salário", "vale": "Vale", "diaria": "Diária"}[e["tipo"]]
+        return {"id": str(uuid.uuid4()), "descricao": f"{label} - {p['nome']}",
+                "categoria": "extras_freelancer" if p["tipo"] == "diaria" else "folha",
+                "fornecedor": p["nome"], "valor_cents": e["valor_cents"],
+                "data_competencia": e["data"].isoformat(), "data_vencimento": e["data"].isoformat(),
+                "data_pagamento": None, "forma_pagamento": None, "numero_nota": None, "observacao": None,
+                "recorrente": None, "is_modelo": False, "cancelada": False, "comprovantes": [],
+                "payroll_profile_id": p["id"], "folha_tipo": e["tipo"],
+                "criado_por": author, "criado_em": now, "gerado_automaticamente": True}
+
+    def current_month_start() -> str:
+        return fc.today_local().replace(day=1).isoformat()
+
+    async def recalc_payroll(p: dict, current_user: dict, motivo: str) -> dict:
+        """Recalcula as contas de folha do mês atual em diante para o perfil `p`.
+
+        Só mexe em conta EM ABERTO (ou cancelada automaticamente por recálculo/desativação):
+        - mesma chave: atualiza o valor (e a descrição);
+        - chave que deixou de existir: cancela com motivo (cancelamento automático);
+        - chave nova: cria a conta, mas só se o mês não tiver nenhuma conta paga deste perfil.
+        Conta paga nunca muda. Perfil inativo: as contas em aberto são canceladas.
+        """
+        first = current_month_start()
+        months = set()
+        async for e in db.expenses.find(
+                {"payroll_profile_id": p["id"], "data_vencimento": {"$gte": first}, "data_pagamento": None,
+                 "$or": [{"cancelada": {"$ne": True}}, {"cancelamento_automatico": True}]},
+                {"_id": 0, "data_vencimento": 1}):
+            months.add(e["data_vencimento"][:7])
+        result = {"atualizadas": 0, "canceladas": 0, "criadas": 0, "reativadas": 0, "avisos": []}
+        now, author = utc_now(), who(current_user)
+        for month in sorted(months):
+            days = fc.month_days(month)
+            docs = [e async for e in db.expenses.find(
+                {"payroll_profile_id": p["id"],
+                 "data_vencimento": {"$gte": days[0].isoformat(), "$lte": days[-1].isoformat()}}, {"_id": 0})]
+            paid = [e for e in docs if e.get("data_pagamento") and not e.get("cancelada")]
+            new = {x["chave"]: x for x in fc.payroll_entries(p, month)} if p.get("ativo") else {}
+            by_key = {e.get("origem_chave"): e for e in docs if e.get("origem_chave")}
+            for e in docs:
+                if e.get("data_pagamento"):
+                    continue  # paga: nunca muda
+                key = e.get("origem_chave")
+                manual_cancel = e.get("cancelada") and not e.get("cancelamento_automatico")
+                if manual_cancel:
+                    continue  # cancelada à mão: decisão do usuário, fica como está
+                if key in new:
+                    target = payroll_expense_doc(p, new[key], author, now)
+                    upd = {"valor_cents": target["valor_cents"], "descricao": target["descricao"],
+                           "fornecedor": target["fornecedor"], "categoria": target["categoria"]}
+                    action = "reativar" if e.get("cancelada") else "editar"
+                    if e.get("cancelada"):
+                        upd.update({"cancelada": False, "cancelamento_automatico": False})
+                    mudancas = audit_changes(e, upd, EXPENSE_AUDIT_FIELDS)
+                    if mudancas:
+                        await db.expenses.update_one({"id": e["id"], "data_pagamento": None}, {"$set": upd})
+                        await audit("expense", e["id"], action, current_user, mudancas, motivo,
+                                    {"origem": "recalculo_folha", "payroll_profile_id": p["id"]})
+                        result["reativadas" if action == "reativar" else "atualizadas"] += 1
+                elif not e.get("cancelada"):
+                    if paid:
+                        result["avisos"].append(f"{e['data_vencimento']}: conta em aberto mantida (mês com conta paga)")
+                        continue
+                    await db.expenses.update_one({"id": e["id"], "data_pagamento": None}, {"$set": {
+                        "cancelada": True, "cancelamento_automatico": True, "cancelamento_motivo": motivo,
+                        "cancelado_por": author, "cancelado_em": now}})
+                    await audit("expense", e["id"], "cancelar", current_user,
+                                [{"campo": "cancelada", "antes": False, "depois": True}], motivo,
+                                {"origem": "recalculo_folha", "payroll_profile_id": p["id"]})
+                    result["canceladas"] += 1
+            for key, entry in new.items():
+                if key in by_key:
+                    continue
+                if paid:
+                    result["avisos"].append(f"{entry['data'].isoformat()}: conta nova não criada (mês com conta paga)")
+                    continue
+                doc = payroll_expense_doc(p, entry, author, now)
+                if await upsert_generated(key, doc):
+                    await audit("expense", doc["id"], "criar", current_user,
+                                [{"campo": "valor", "antes": None, "depois": fc.money(doc["valor_cents"])}], motivo,
+                                {"origem": "recalculo_folha", "payroll_profile_id": p["id"]})
+                    result["criadas"] += 1
+        return result
+
+    async def get_profile(profile_id: str) -> dict:
+        p = await db.payroll_profiles.find_one({"id": profile_id}, {"_id": 0})
+        if not p:
             raise HTTPException(status_code=404, detail="Perfil não encontrado")
-        return _payroll_out(await db.payroll_profiles.find_one({"id": profile_id}, {"_id": 0}))
+        return p
+
+    @api_router.get("/finance/payroll/profiles/{profile_id}/open-entries")
+    async def profile_open_entries(profile_id: str, current_user: dict = Depends(admin_only)):
+        """Contas de folha em aberto do mês atual em diante (a tela pergunta antes de atualizar)."""
+        await get_profile(profile_id)
+        rows = [e async for e in db.expenses.find(
+            {"payroll_profile_id": profile_id, "data_vencimento": {"$gte": current_month_start()},
+             "data_pagamento": None, "cancelada": {"$ne": True}},
+            {"_id": 0, "data_vencimento": 1, "valor_cents": 1})]
+        return {"quantidade": len(rows), "total": fc.money(sum(r["valor_cents"] for r in rows)),
+                "meses": sorted({r["data_vencimento"][:7] for r in rows})}
+
+    @api_router.post("/finance/payroll/profiles/{profile_id}/deactivate")
+    async def deactivate_profile(profile_id: str, data: DeactivateIn, current_user: dict = Depends(admin_only)):
+        """Desativa sem apagar: não entra mais na geração do mês. Opcional: cancela as contas em aberto."""
+        p = await get_profile(profile_id)
+        if not p.get("ativo"):
+            raise HTTPException(status_code=409, detail="Funcionário já está desativado")
+        await db.payroll_profiles.update_one({"id": profile_id}, {"$set": {
+            "ativo": False, "desativado_por": who(current_user), "desativado_em": utc_now(),
+            "desativacao_motivo": data.motivo}})
+        await audit("payroll_profile", profile_id, "desativar", current_user,
+                    [{"campo": "ativo", "antes": True, "depois": False}], data.motivo)
+        recalc = None
+        if data.cancelar_contas_em_aberto:
+            recalc = await recalc_payroll({**p, "ativo": False}, current_user, f"Funcionário desativado: {data.motivo}")
+        return {**_payroll_out(await get_profile(profile_id)), "recalculo": recalc}
+
+    @api_router.post("/finance/payroll/profiles/{profile_id}/activate")
+    async def activate_profile(profile_id: str, current_user: dict = Depends(admin_only)):
+        """Reativa e devolve as contas canceladas automaticamente na desativação (só as em aberto)."""
+        p = await get_profile(profile_id)
+        if p.get("ativo"):
+            raise HTTPException(status_code=409, detail="Funcionário já está ativo")
+        await db.payroll_profiles.update_one({"id": profile_id}, {"$set": {
+            "ativo": True, "reativado_por": who(current_user), "reativado_em": utc_now()}})
+        await audit("payroll_profile", profile_id, "reativar", current_user,
+                    [{"campo": "ativo", "antes": False, "depois": True}])
+        recalc = await recalc_payroll({**p, "ativo": True}, current_user, "Funcionário reativado")
+        return {**_payroll_out(await get_profile(profile_id)), "recalculo": recalc}
 
     async def credit_outstanding(employee_credit_id: str, month: str) -> int:
         """Saldo em aberto do crédito de funcionário até o mês (só leitura, sem baixa)."""
@@ -530,15 +814,7 @@ def register_finance_module(api_router, server_module):
                     created["recorrentes"] += 1
         async for p in db.payroll_profiles.find({"ativo": True}, {"_id": 0}):
             for e in fc.payroll_entries(p, month):
-                label = {"salario": "Salário", "vale": "Vale", "diaria": "Diária"}[e["tipo"]]
-                doc = {"id": str(uuid.uuid4()), "descricao": f"{label} - {p['nome']}",
-                       "categoria": "extras_freelancer" if p["tipo"] == "diaria" else "folha",
-                       "fornecedor": p["nome"], "valor_cents": e["valor_cents"],
-                       "data_competencia": e["data"].isoformat(), "data_vencimento": e["data"].isoformat(),
-                       "data_pagamento": None, "forma_pagamento": None, "numero_nota": None, "observacao": None,
-                       "recorrente": None, "is_modelo": False, "cancelada": False, "comprovantes": [],
-                       "payroll_profile_id": p["id"], "folha_tipo": e["tipo"],
-                       "criado_por": author, "criado_em": now, "gerado_automaticamente": True}
+                doc = payroll_expense_doc(p, e, author, now)
                 if await upsert_generated(e["chave"], doc):
                     created["folha"] += 1
         sync = await sync_receivables_impl(current_user)
@@ -557,6 +833,7 @@ def register_finance_module(api_router, server_module):
             day = fc.local_day(o.get("closed_at")) or fc.today_local()
             doc = {"id": str(uuid.uuid4()), "origem": origin, "valor_cents": gross,
                    "valor_liquido_estimado_cents": gross - fee,
+                   "taxa_pct": float(cfg["taxa_plataforma_pct"].get(origin, 0)) if origin in fc.PLATFORMS else 0.0,
                    "data_prevista": (day + timedelta(days=int(cfg["prazo_repasse_dias"].get(origin, 7)))).isoformat(),
                    "data_venda": day.isoformat(), "data_recebida": None, "valor_recebido_cents": None,
                    "order_id": o["id"], "referencia": f"pedido {o['id']}",
@@ -578,7 +855,7 @@ def register_finance_module(api_router, server_module):
         c = _money_cents(data.valor)
         doc = {"id": str(uuid.uuid4()), "origem": data.origem, "valor_cents": c, "valor_liquido_estimado_cents": c,
                "data_prevista": data.data_prevista, "data_recebida": None, "valor_recebido_cents": None,
-               "order_id": None, "referencia": data.referencia,
+               "taxa_pct": 0.0, "order_id": None, "referencia": data.referencia,
                "criado_por": who(current_user), "criado_em": utc_now()}
         await db.receivables.insert_one(dict(doc))
         return _receivable_out(doc)
@@ -600,6 +877,54 @@ def register_finance_module(api_router, server_module):
                 raise HTTPException(status_code=422, detail="Origem inválida")
             q["origem"] = origem
         return await page(db.receivables, q, [("data_prevista", 1), ("id", 1)], skip, limit, _receivable_out)
+
+    @api_router.patch("/finance/receivables/{receivable_id}")
+    async def edit_receivable(receivable_id: str, data: ReceivableEdit, current_user: dict = Depends(admin_only)):
+        """Edita valor, data prevista e taxa (%) enquanto não houver baixa. A taxa editada vale no
+        relatório de vendas até a baixa com o valor real."""
+        r = await db.receivables.find_one({"id": receivable_id}, {"_id": 0})
+        if not r:
+            raise HTTPException(status_code=404, detail="Recebível não encontrado")
+        if r.get("data_recebida"):
+            raise HTTPException(status_code=409, detail="Recebível já baixado não pode ser editado")
+        sent = data.model_dump(exclude_unset=True)
+        if any(sent.get(k) is None for k in sent):
+            raise HTTPException(status_code=422, detail="Informe valores, não vazios")
+        valor = _money_cents(sent["valor"]) if "valor" in sent else int(r.get("valor_cents", 0))
+        if "taxa_pct" in sent:
+            pct = float(sent["taxa_pct"])
+        elif r.get("taxa_pct") is not None:
+            pct = float(r["taxa_pct"])
+        else:  # recebível antigo, sem taxa gravada: deduz pela estimativa
+            base = int(r.get("valor_cents", 0)) or 1
+            pct = round((base - int(r.get("valor_liquido_estimado_cents", base))) / base * 100, 4)
+        upd = {"valor_cents": valor, "valor_liquido_estimado_cents": valor - fc.pct_of(valor, pct),
+               "data_prevista": sent.get("data_prevista", r.get("data_prevista")), "taxa_pct": pct}
+        if "taxa_pct" in sent:
+            upd["taxa_pct_editada"] = True
+        mudancas = audit_changes(r, upd, RECEIVABLE_AUDIT_FIELDS)
+        if mudancas:
+            res = await db.receivables.update_one(
+                {"id": receivable_id, "data_recebida": None},
+                {"$set": {**upd, "atualizado_por": who(current_user), "atualizado_em": utc_now()}})
+            if res.matched_count != 1:
+                raise HTTPException(status_code=409, detail="Recebível já baixado não pode ser editado")
+            await audit("receivable", receivable_id, "editar", current_user, mudancas)
+        return _receivable_out(await db.receivables.find_one({"id": receivable_id}, {"_id": 0}))
+
+    # ================================================================ histórico
+    @api_router.get("/finance/audit")
+    async def list_audit(entidade: Optional[Literal["expense", "payroll_profile", "receivable"]] = None,
+                         entidade_id: Optional[str] = Query(default=None, max_length=64),
+                         skip: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=PAGE_MAX),
+                         current_user: dict = Depends(admin_only)):
+        """Histórico de alterações do Financeiro, mais recente primeiro."""
+        q: dict = {}
+        if entidade:
+            q["entidade"] = entidade
+        if entidade_id:
+            q["entidade_id"] = entidade_id
+        return await page(db.finance_audit, q, [("em", -1), ("id", 1)], skip, limit, lambda x: x)
 
     @api_router.post("/finance/receivables/{receivable_id}/receive")
     async def receive(receivable_id: str, data: ReceivableReceive, current_user: dict = Depends(admin_only)):

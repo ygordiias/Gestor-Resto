@@ -233,7 +233,7 @@ def test_cash_projection_route_with_10pct_and_delivery(db):
     call("POST", f"/api/finance/expenses/{paid['id']}/pay", token=tok("admin"), body={"data_pagamento": "2026-12-10"})
     _, canc = call("POST", "/api/finance/expenses", token=tok("admin"),
                    body={**EXPENSE, "valor": 9999, "data_vencimento": "2026-12-10"})
-    call("POST", f"/api/finance/expenses/{canc['id']}/cancel", token=tok("admin"))
+    call("POST", f"/api/finance/expenses/{canc['id']}/cancel", token=tok("admin"), body={"motivo": "lançado errado"})
     call("POST", "/api/finance/expenses", token=tok("admin"),
          body={**EXPENSE, "valor": 9999, "recorrente": {"frequencia": "mensal", "dia": 1}})
     call("POST", "/api/finance/receivables", token=tok("admin"),
