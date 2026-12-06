@@ -42,7 +42,7 @@ function normalize(value) {
 }
 
 function belongsToGrill(item) {
-  if (item.type !== 'food') return false;
+  if (item.type !== 'food' || item.counter_item) return false; // balcão não vai para a churrasqueira
 
   const name = normalize(item.product_name);
 

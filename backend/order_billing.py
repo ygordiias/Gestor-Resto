@@ -136,12 +136,17 @@ def line_courtesy_cents(item: dict) -> int:
     return cents(item.get("courtesy_original_price")) * qty(item)
 
 
+def fee_base_cents(items) -> int:
+    """Base dos 10%: itens de balcão (counter_item) não pagam taxa de serviço."""
+    return sum(line_cents(i) for i in items if not i.get("counter_item"))
+
+
 def totals(order: dict) -> dict:
     """Campos de total recalculados, prontos para `$set`."""
     items = active_items(order)
     subtotal = sum(line_cents(i) for i in items)
     pct = service_fee_pct(order)
-    fee = fee_cents(subtotal, pct)
+    fee = fee_cents(fee_base_cents(items), pct)
     delivery = cents(order.get("delivery_fee"))
     order_discount = cents(order.get("discount"))  # desconto do pedido inteiro (NostFood)
     total = max(0, subtotal + fee + delivery - order_discount)
@@ -425,6 +430,7 @@ def items_share_cents(order: dict, selections) -> tuple:
             raise BillingError("Quantidade deve ser maior que zero")
         wanted[sel["item_id"]] = wanted.get(sel["item_id"], 0) + n
     base = 0
+    fee_base = 0  # itens de balcão não pagam os 10%
     chosen = []
     for item_id, n in wanted.items():
         item = order["items"][find_index(order, item_id)]
@@ -436,8 +442,10 @@ def items_share_cents(order: dict, selections) -> tuple:
         if n > free:
             raise BillingError(f"{item.get('product_name') or 'Item'}: só {free} unidade(s) sem pagamento")
         base += cents(item.get("unit_price")) * n
+        if not item.get("counter_item"):
+            fee_base += cents(item.get("unit_price")) * n
         chosen.append({"item_id": item_id, "quantity": n, "product_name": item.get("product_name")})
-    return base + fee_cents(base, service_fee_pct(order)), chosen
+    return base + fee_cents(fee_base, service_fee_pct(order)), chosen
 
 
 def mark_items_paid(order: dict, chosen, sign: int = 1) -> None:

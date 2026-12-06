@@ -251,6 +251,9 @@ class ProductBase(BaseModel):
     type: OrderItemType
     is_available: bool = True
     preparation_time: int = 10  # minutes
+    # Item de balcão (água, trufa...): entregue na hora, não vai para Cozinha,
+    # Bar nem Churrasqueira e não paga os 10% (order_billing.fee_base_cents).
+    counter_item: bool = False
 
 class Product(ProductBase):
     model_config = ConfigDict(extra="ignore")
@@ -296,6 +299,7 @@ class OrderItemBase(BaseModel):
     is_courtesy: bool = False  # Item em cortesia — preço zero, mas consome estoque
     courtesy_reason: Optional[str] = None
     stock_deducted: bool = False  # Idempotência: garante que a baixa não seja duplicada
+    counter_item: bool = False  # Definido pelo cadastro do produto (_apply_counter_flags)
 
 class OrderItem(OrderItemBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -945,6 +949,24 @@ async def get_order(order_id: str):
         raise HTTPException(status_code=404, detail="Order not found")
     return order
 
+async def _apply_counter_flags(items: list) -> None:
+    """Marca os itens de balcão pelo cadastro do produto, nunca pelo que veio na requisição.
+
+    Item de balcão já nasce entregue: não aparece nas telas de preparo e não
+    paga os 10% (order_billing.fee_base_cents). A baixa de estoque continua
+    no fechamento, como nos demais itens.
+    """
+    ids = list({i.get("product_id") for i in items if i.get("product_id")})
+    flagged = set()
+    if ids:
+        async for product in db.products.find({"id": {"$in": ids}, "counter_item": True}, {"_id": 0, "id": 1}):
+            flagged.add(product["id"])
+    for item in items:
+        item["counter_item"] = item.get("product_id") in flagged
+        if item["counter_item"] and item.get("status") in (None, "pending"):
+            item["status"] = "delivered"
+
+
 async def _apply_launch_promotions(items: list, channel) -> None:
     """Promoção gerencial no LANÇAMENTO (promotions.py): o item guarda o preço cheio,
     o preço com desconto e o nome da promoção. channel=None (NostFood/iFood/99): nada."""
@@ -964,6 +986,107 @@ async def _apply_launch_promotions(items: list, channel) -> None:
         best = promotions.best_for(active, products[pid], billing.cents(item.get("unit_price")), channel, moment)
         if best:
             promotions.apply_to_item(item, *best)
+
+
+async def _append_items(order: dict, items: list, extra_set: Optional[dict] = None) -> dict:
+    """Acrescenta itens a um pedido aberto e recalcula os totais.
+
+    Gravação condicionada à versão da cobrança: se um pagamento parcial,
+    desconto ou fechamento entrou no meio, relê a comanda e tenta de novo.
+    """
+    for _attempt in range(3):
+        order["items"].extend(items)
+        # Itens cancelados não somam; 10% só no salão e fora do balcão (order_billing.totals).
+        update_set = {"items": order["items"], **billing.totals(order), **(extra_set or {})}
+        saved = await db.orders.update_one(
+            {"id": order["id"], "is_closed": False, "billing_version": order.get("billing_version")},
+            {"$set": update_set, "$inc": {"billing_version": 1}}
+        )
+        if saved.matched_count == 1:
+            break
+        order = await db.orders.find_one({"id": order["id"], "is_closed": False})
+        if not order:
+            raise HTTPException(status_code=409, detail="A comanda foi fechada enquanto o pedido era lançado")
+    else:
+        raise HTTPException(status_code=409, detail="A comanda está sendo alterada no caixa; tente lançar de novo")
+    return await db.orders.find_one({"id": order["id"]}, {"_id": 0})
+
+
+class CashierItem(BaseModel):
+    product_id: str
+    quantity: int = Field(ge=1, le=99)
+    notes: Optional[str] = Field(default=None, max_length=200)
+
+
+class CashierItems(BaseModel):
+    items: List[CashierItem] = Field(min_length=1, max_length=50)
+
+
+async def _items_from_catalog(data: CashierItems, user: dict) -> list:
+    """Monta itens a partir do cadastro (nome, preço e tipo do servidor, nunca da tela)."""
+    ids = list({i.product_id for i in data.items})
+    products = {p["id"]: p for p in await db.products.find({"id": {"$in": ids}}, {"_id": 0}).to_list(length=None)}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    items = []
+    for wanted in data.items:
+        product = products.get(wanted.product_id)
+        if not product or product.get("is_available") is False:
+            raise HTTPException(status_code=422, detail="Produto não encontrado ou indisponível")
+        item = OrderItem(product_id=product["id"], product_name=product["name"], quantity=wanted.quantity,
+                         unit_price=float(product["price"]), type=product.get("type", "food"),
+                         notes=(wanted.notes or "").strip() or None).model_dump()
+        item["created_at"] = now_iso
+        item["added_by"] = {"id": user.get("id"), "name": user.get("name"), "role": user.get("role")}
+        items.append(item)
+    await validate_stock(items)
+    return items
+
+
+@api_router.post("/orders/{order_id}/items")
+async def cashier_add_items(order_id: str, data: CashierItems,
+                            current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+    """Caixa lança itens numa mesa/comanda aberta ou numa venda de balcão.
+
+    Itens comuns vão para as telas de preparo; itens de balcão já nascem entregues.
+    """
+    order = await _load_open_order(order_id)
+    if order.get("source") == "online" or order.get("external_source"):
+        raise HTTPException(status_code=409, detail="Pedido online: os itens vêm da plataforma")
+    items = await _items_from_catalog(data, current_user)
+    await _apply_launch_promotions(items, promotions.order_channel(order))
+    await _apply_counter_flags(items)
+    updated = await _append_items(order, items)
+    await emit_order_updates(items)
+    await emit_staff('order_updated', {"order_id": order_id})
+    return updated
+
+
+@api_router.post("/orders/counter")
+async def create_counter_sale(data: CashierItems,
+                              current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+    """Venda avulsa de balcão: sem mesa e sem comanda, sem 10%, com Nº do pedido.
+
+    O caixa fecha na hora pelo fluxo normal de pagamento (close_order).
+    """
+    await _open_register_or_409()
+    items = await _items_from_catalog(data, current_user)
+    order = Order(table_id="", table_number=0, items=[]).model_dump()
+    order.update({
+        "table_id": None, "table_number": None,
+        "order_type": "counter", "service_fee_percentage": 0,
+        "created_at": order["created_at"].isoformat(),
+        "items": items, "billing_version": 0,
+        "created_by": {"id": current_user.get("id"), "name": current_user.get("name")},
+    })
+    await _apply_launch_promotions(order["items"], promotions.order_channel(order))
+    await _apply_counter_flags(order["items"])
+    order.update(billing.totals(order))
+    order.update(await order_numbers.assign(db))
+    await db.orders.insert_one(order)
+    order.pop("_id", None)
+    await emit_order_updates(order["items"])
+    await emit_staff('order_updated', {"order_id": order["id"]})
+    return order
 
 
 @api_router.post("/orders", response_model=dict)
@@ -1002,31 +1125,14 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
         for item in items:
             item["created_at"] = item["created_at"].isoformat()
         await _apply_launch_promotions(items, promotions.order_channel(existing_order))
+        await _apply_counter_flags(items)
 
-        # Gravação condicionada à versão da cobrança: se um pagamento parcial,
-        # desconto ou fechamento entrou no meio, relê a comanda e tenta de novo.
-        for _attempt in range(3):
-            existing_order["items"].extend(items)
-            # Itens cancelados não somam; 10% só no salão (order_billing.totals).
-            update_set = {"items": existing_order["items"], **billing.totals(existing_order)}
-            # Preserva waiter se pedido ainda nao tem
-            if not existing_order.get("waiter_id") and order_data.waiter_id:
-                update_set["waiter_id"] = order_data.waiter_id
-                update_set["waiter_name"] = order_data.waiter_name
-            saved = await db.orders.update_one(
-                {"id": existing_order["id"], "is_closed": False,
-                 "billing_version": existing_order.get("billing_version")},
-                {"$set": update_set, "$inc": {"billing_version": 1}}
-            )
-            if saved.matched_count == 1:
-                break
-            existing_order = await db.orders.find_one({"id": existing_order["id"], "is_closed": False})
-            if not existing_order:
-                raise HTTPException(status_code=409, detail="A comanda foi fechada enquanto o pedido era lançado")
-        else:
-            raise HTTPException(status_code=409, detail="A comanda está sendo alterada no caixa; tente lançar de novo")
-        updated_order = await db.orders.find_one({"id": existing_order["id"]}, {"_id": 0})
-        
+        extra = {}
+        # Preserva waiter se pedido ainda nao tem
+        if not existing_order.get("waiter_id") and order_data.waiter_id:
+            extra = {"waiter_id": order_data.waiter_id, "waiter_name": order_data.waiter_name}
+        updated_order = await _append_items(existing_order, items, extra)
+
         # Emit events for kitchen and bar
         await emit_order_updates(items)
         return updated_order
@@ -1055,6 +1161,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
     for item in order_dict["items"]:
         item["created_at"] = item["created_at"].isoformat()
     await _apply_launch_promotions(order_dict["items"], promotions.order_channel(order_dict))
+    await _apply_counter_flags(order_dict["items"])
     order_dict.update(billing.totals(order_dict))
     order_dict["billing_version"] = 0
 
@@ -1105,6 +1212,7 @@ async def create_online_order(
         items_out.append(oi)
     # Promoção só no "Outro" (balcão); iFood/99 têm o preço da plataforma.
     await _apply_launch_promotions(items_out, promotions.order_channel({"source": "online", "platform": platform}))
+    await _apply_counter_flags(items_out)
 
     subtotal = sum(i["unit_price"] * i["quantity"] for i in items_out)
 
@@ -1155,6 +1263,7 @@ async def create_online_order(
     return {k: v for k, v in order_dict.items() if k != "_id"}
 
 async def emit_order_updates(items):
+    items = [i for i in items if not i.get("counter_item")]  # balcão não vai para os KDS
     food_items = [i for i in items if i.get("type") == OrderItemType.FOOD.value]
     drink_items = [i for i in items if i.get("type") == OrderItemType.DRINK.value]
     
@@ -4339,6 +4448,7 @@ async def create_public_order(order_data: PublicOrderCreate):
         })
     # Cardápio próprio: promoção do canal "cardapio" sobre o preço do cadastro.
     await _apply_launch_promotions(order_items, "cardapio")
+    await _apply_counter_flags(order_items)
 
     subtotal = sum(i["unit_price"] * i["quantity"] for i in order_items)
 

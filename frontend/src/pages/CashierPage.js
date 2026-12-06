@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Layout from '../components/Layout';
 import FinancialModulesPanel from '../components/FinancialModulesPanel';
+import CashierItemsDialog from '../components/CashierItemsDialog';
 import PlatformTotals, { hasPlatformBreakdown } from '../components/PlatformTotals';
 import AddObservationDialog from '../components/AddObservationDialog';
 import {
@@ -665,6 +666,8 @@ export default function CashierPage() {
   const [courtesyItem, setCourtesyItem] = useState(null);
   const [discountItem, setDiscountItem] = useState(null);
   const [partialOpen, setPartialOpen] = useState(false);
+  // Fase 3: caixa lança itens ('add') ou abre venda avulsa de balcão ('counter').
+  const [itemsMode, setItemsMode] = useState(null);
   const isMountedRef = useRef(true);
 
   // Encontra o pedido selecionado de forma memoizada
@@ -1268,6 +1271,16 @@ export default function CashierPage() {
         data-testid="cashier-page"
       >
         <FinancialModulesPanel />
+        <CashierItemsDialog
+          open={itemsMode === 'counter'}
+          mode="counter"
+          onOpenChange={open => { if (!open) setItemsMode(null); }}
+          onDone={async created => {
+            // Venda de balcão: já abre a cobrança da venda criada.
+            await fetchData();
+            selectOrder(created);
+          }}
+        />
 
         {/* CABEÇALHO OPERACIONAL DO CAIXA */}
         {/* Informações financeiras ocultas dos clientes */}
@@ -1307,6 +1320,17 @@ export default function CashierPage() {
                     Comandas Abertas
                   </CardTitle>
 
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setItemsMode('counter')}
+                    disabled={!register}
+                    title={register ? '' : 'Abra o caixa para vender no balcão'}
+                    data-testid="counter-sale-btn"
+                  >
+                    <Plus className="h-4 w-4 mr-1" />
+                    Venda de balcão
+                  </Button>
                   <Button
                     size="sm"
                     variant="default"
@@ -1509,6 +1533,19 @@ export default function CashierPage() {
                   )}
 
                   <PartialPaymentsList order={selectedOrder} isAdmin={isAdmin} onChanged={refreshBilling} />
+                  {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      disabled={closingOrder}
+                      onClick={() => setItemsMode('add')}
+                      data-testid="cashier-add-items-btn"
+                    >
+                      <Plus className="h-4 w-4 mr-2" />
+                      Adicionar itens
+                    </Button>
+                  )}
                   {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && amountDue > 0 && (
                     <Button
                       variant="outline"
@@ -1522,6 +1559,13 @@ export default function CashierPage() {
                       Receber parte da conta
                     </Button>
                   )}
+                  <CashierItemsDialog
+                    open={itemsMode === 'add'}
+                    mode="add"
+                    order={selectedOrder}
+                    onOpenChange={open => { if (!open) setItemsMode(null); }}
+                    onDone={refreshBilling}
+                  />
                   <PartialPaymentDialog
                     order={selectedOrder}
                     open={partialOpen}
