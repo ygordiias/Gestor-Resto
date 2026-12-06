@@ -29,6 +29,7 @@ import kds_cancel
 import order_billing as billing
 import order_observations
 import physical_tabs
+import order_moves
 import db_indexes
 import order_numbers
 import kiosk_sessions
@@ -1824,6 +1825,132 @@ async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, cu
     logger.info(f"[ESTORNO] pedido={order_id} parcial={partial_id} valor={billing.brl(amount)} "
                 f"por={current_user.get('name')} autorizado_por={admin.get('name')} — {reason}")
     return {"order": updated, "reversed": entry}
+
+
+# ==================== JUNTAR COMANDAS E MESAS (Fase 3.4) ====================
+
+class OrderMerge(BaseModel):
+    target_order_id: str
+
+
+class TableMove(BaseModel):
+    to_table_id: str
+
+
+async def _refresh_after_move(table_ids) -> None:
+    for table_id in {t for t in table_ids if t}:
+        await refresh_table_after_order(table_id)
+    open_orders = await list_open_orders()
+    await emit_orders('kitchen_update', open_orders)
+    await emit_orders('bar_update', open_orders)
+    await emit_staff('tables_updated', await get_tables())
+
+
+async def _merge_orders(source_id: str, target_id: str, user: dict) -> dict:
+    """Junta a comanda de origem na de destino, numa transação (order_moves.merge).
+
+    Itens e pagamentos parciais vão para o destino marcando de onde vieram; os
+    pagamentos em db.payments passam a apontar para o destino. A origem sai de
+    `orders` e fica arquivada em `merged_orders`.
+    """
+    source = await db.orders.find_one({"id": source_id}, {"_id": 0})
+    target = await db.orders.find_one({"id": target_id}, {"_id": 0})
+    if not source or not target:
+        raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    try:
+        order_moves.check_mergeable(source, target)
+    except billing.BillingError as exc:
+        raise _billing_http(exc)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    merged = order_moves.merge(source, target, user, now_iso)
+    fields = ["items", "partial_payments", "paid_amount", "merged_orders", "waiter_id", "waiter_name",
+              *billing.totals(merged).keys()]
+    set_fields = {k: merged[k] for k in fields if k in merged}
+    try:
+        async with await client.start_session() as session:
+            async with session.start_transaction():
+                saved = await db.orders.update_one(
+                    {"id": target_id, "is_closed": False, "billing_version": target.get("billing_version")},
+                    {"$set": set_fields, "$unset": {"split_plan": ""}, "$inc": {"billing_version": 1}},
+                    session=session)
+                if saved.matched_count != 1:
+                    raise _OrderAlreadyClosed()
+                removed = await db.orders.delete_one(
+                    {"id": source_id, "is_closed": False, "billing_version": source.get("billing_version")},
+                    session=session)
+                if removed.deleted_count != 1:
+                    raise _OrderAlreadyClosed()
+                await db.merged_orders.insert_one({
+                    **source, "merged_into": target_id, "merged_into_number": target.get("order_number"),
+                    "merged_at": now_iso, "merged_by_id": user.get("id"), "merged_by_name": user.get("name"),
+                }, session=session)
+                moved = {"$set": {"order_id": target_id, "moved_from_order_id": source_id}}
+                await db.payments.update_many({"order_id": source_id}, moved, session=session)
+                await db.payment_reversals.update_many({"order_id": source_id}, moved, session=session)
+    except _OrderAlreadyClosed:
+        raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
+    except PyMongoError as exc:
+        logger.error("[merge_orders] falha na transação (%s); nada foi gravado", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Falha ao juntar. Nada foi gravado; tente novamente.")
+    await release_physical_tab(source)
+    logger.info(f"[JUNTAR] {order_moves.label(source)} -> {order_moves.label(target)} por={user.get('name')}")
+    return await db.orders.find_one({"id": target_id}, {"_id": 0})
+
+
+@api_router.post("/orders/{order_id}/merge")
+async def merge_order(order_id: str, data: OrderMerge, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Junta esta comanda em outra (caixa e admin). Vale o Nº da comanda de destino."""
+    source = await db.orders.find_one({"id": order_id}, {"_id": 0, "table_id": 1})
+    updated = await _merge_orders(order_id, data.target_order_id, current_user)
+    await _refresh_after_move([(source or {}).get("table_id"), updated.get("table_id")])
+    await emit_orders('order_updated', updated)
+    return updated
+
+
+async def _move_table(table_id: str, data: TableMove, user: dict, *, merge_tables: bool) -> dict:
+    if table_id == data.to_table_id:
+        raise HTTPException(status_code=400, detail="Escolha outra mesa")
+    src = await db.tables.find_one({"id": table_id}, {"_id": 0})
+    dst = await db.tables.find_one({"id": data.to_table_id}, {"_id": 0})
+    if not src or not dst:
+        raise HTTPException(status_code=404, detail="Mesa não encontrada")
+    if dst.get("status") == "cleaning":
+        raise HTTPException(status_code=409, detail=f"Mesa {dst['number']} em limpeza")
+    src_orders = await db.orders.find({"table_id": table_id, "is_closed": False}, {"_id": 0}).to_list(None)
+    dst_orders = await db.orders.find({"table_id": dst["id"], "is_closed": False}, {"_id": 0}).to_list(None)
+    try:
+        plan = order_moves.table_move_plan(src_orders, dst_orders, merge_tables=merge_tables)
+    except billing.BillingError as exc:
+        raise _billing_http(exc)
+    history = {"from_table": src["number"], "to_table": dst["number"],
+               "kind": "merge" if dst_orders else "transfer",
+               "at": datetime.now(timezone.utc).isoformat(),
+               "by_id": user.get("id"), "by_name": user.get("name")}
+    if plan["move"]:
+        await db.orders.update_many(
+            {"id": {"$in": plan["move"]}, "is_closed": False},
+            {"$set": {"table_id": dst["id"], "table_number": dst["number"]}, "$push": {"table_moves": history}})
+        await db.physical_tabs.update_many(
+            {"active_order_id": {"$in": plan["move"]}}, {"$set": {"table_id": dst["id"]}})
+    for source_id, target_id in plan["merge"]:
+        await _merge_orders(source_id, target_id, user)
+    await _refresh_after_move([table_id, dst["id"]])
+    logger.info(f"[MESA] {history['kind']} mesa {src['number']} -> {dst['number']} por={user.get('name')}")
+    return {"from_table": src["number"], "to_table": dst["number"], "kind": history["kind"],
+            "moved": len(plan["move"]), "merged": len(plan["merge"])}
+
+
+@api_router.post("/tables/{table_id}/transfer")
+async def transfer_table(table_id: str, data: TableMove,
+                         current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER, UserRole.WAITER]))):
+    """Cliente mudou de lugar: tudo da mesa vai para uma mesa LIVRE (caixa, admin e garçom)."""
+    return await _move_table(table_id, data, current_user, merge_tables=False)
+
+
+@api_router.post("/tables/{table_id}/merge")
+async def merge_table(table_id: str, data: TableMove, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Junta a mesa em outra ocupada (caixa e admin). Comandas físicas continuam separadas."""
+    return await _move_table(table_id, data, current_user, merge_tables=True)
 
 
 @api_router.patch("/orders/{order_id}/item/{item_id}/cancel")

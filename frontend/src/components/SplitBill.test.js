@@ -11,10 +11,12 @@ jest.mock('./ui/dialog', () => ({
   Dialog: ({ open, children }) => (open ? <div>{children}</div> : null),
   DialogContent: ({ children, ...p }) => <div {...p}>{children}</div>,
   DialogHeader: ({ children }) => <div>{children}</div>,
+  DialogFooter: ({ children }) => <div>{children}</div>,
   DialogTitle: ({ children }) => <h2>{children}</h2>,
   DialogDescription: ({ children }) => <p>{children}</p>,
 }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
+jest.mock('../lib/orderIdentity', () => ({ orderTitle: o => `Pedido ${o?.id}` }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -77,4 +79,25 @@ test('calculadora pelo teclado e "usar este valor"', () => {
   expect(document.querySelector('[data-testid="calc-result"]').textContent).toBe('86,4');
   act(() => document.querySelector('[data-testid="calc-use"]').click());
   expect(onUse).toHaveBeenCalledWith(86.4);
+});
+
+test('juntar: só comandas do salão abertas e diferentes da atual', () => {
+  const { mergeCandidates } = require('./MoveDialogs');
+  const atual = { id: 'a' };
+  const lista = [atual, { id: 'b' }, { id: 'c', source: 'online' }, { id: 'd', external_source: 'nostfood' },
+    { id: 'e', is_closed: true }, { id: 'f', delivery_type: 'delivery' }, { id: 'g', order_type: 'counter' }];
+  expect(mergeCandidates(lista, atual).map(o => o.id)).toEqual(['b', 'g']);
+});
+
+test('mesas: livres para transferir; ocupadas só para quem pode juntar', () => {
+  const { TableMoveDialog } = require('./MoveDialogs');
+  const tables = [{ id: 't1', number: 1, status: 'occupied' }, { id: 't2', number: 2, status: 'available' },
+    { id: 't3', number: 3, status: 'occupied' }, { id: 't4', number: 4, status: 'cleaning' }];
+  act(() => root.render(<TableMoveDialog open table={tables[0]} tables={tables} canMerge={false} onOpenChange={jest.fn()} />));
+  expect(document.querySelector('[data-testid="move-target-2"]')).not.toBeNull();
+  expect(document.querySelector('[data-testid="move-target-3"]')).toBeNull();
+  expect(document.querySelector('[data-testid="move-target-4"]')).toBeNull();
+  act(() => root.render(<TableMoveDialog open table={tables[0]} tables={tables} canMerge onOpenChange={jest.fn()} />));
+  act(() => document.querySelector('[data-testid="move-target-3"]').click());
+  expect(document.querySelector('[data-testid="table-move-submit"]').textContent).toBe('Juntar na mesa 3');
 });

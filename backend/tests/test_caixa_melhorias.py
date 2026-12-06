@@ -297,3 +297,123 @@ def test_dividir_permissoes_e_limites(db):
     assert as_user(GARCOM, "POST", "/api/orders/o-1/split", {"people": 2})[0] == 403
     assert caixa("POST", "/api/orders/o-1/split", {"people": 1})[0] == 422
     assert caixa("DELETE", "/api/orders/o-1/split")[0] == 200
+
+
+# =====================================================================
+# 3.4 Juntar comandas, juntar e transferir mesas
+# =====================================================================
+
+def tabs(db, *pairs):
+    for number, order_id in pairs:
+        db.physical_tabs.docs.append({"number": number, "active_order_id": order_id, "table_id": None})
+
+
+def test_juntar_comandas_leva_itens_e_pagamentos(db):
+    a = salon_order("o-a", table="t-1", table_number=1, tab=210, number=7,
+                    items=[item("a1", "p-burger", "X-Burger", 1, 30.0)])
+    b = salon_order("o-b", table="t-1", table_number=1, tab=211, number=9,
+                    items=[item("b1", "p-chopp", "Chopp", 2, 12.0, "drink")])
+    db.orders.docs += [a, b]
+    tabs(db, (210, "o-a"), (211, "o-b"))
+    # A comanda de origem tem um parcial em Pix.
+    assert caixa("POST", "/api/orders/o-a/partial-payments",
+                 {"amount": 10.0, "payments": [{"method": "pix", "amount": 10.0}]})[0] == 200
+    status, data = caixa("POST", "/api/orders/o-a/merge", {"target_order_id": "o-b"})
+    assert status == 200, data
+    assert data["order_number"] == 9 and data["tab_number"] == 211
+    assert [i["id"] for i in data["items"]] == ["b1", "a1"]
+    assert data["items"][1]["moved_from"]["tab_number"] == 210
+    assert (data["subtotal"], data["service_fee"], data["total"]) == (54.0, 5.4, 59.4)
+    assert data["paid_amount"] == 10.0
+    assert data["partial_payments"][0]["moved_from"]["order_number"] == 7
+    assert data["merged_orders"][0]["merged_by_name"] == "Caixa Ana"
+    # A origem sai de orders (fora de vendas e relatórios) e fica arquivada.
+    assert [o["id"] for o in db.orders.docs] == ["o-b"]
+    assert db.merged_orders.docs[0]["merged_into"] == "o-b"
+    assert all(p["order_id"] == "o-b" and p["moved_from_order_id"] == "o-a" for p in db.payments.docs)
+    # Comanda física 210 liberada; 211 continua.
+    assert {t["number"]: t["active_order_id"] for t in db.physical_tabs.docs} == {210: None, 211: "o-b"}
+    # Fecha pelo que falta.
+    assert caixa("POST", "/api/orders/o-b/close", {"payments": [{"method": "cash", "amount": 49.4}]})[0] == 200
+
+
+def test_juntar_com_taxas_diferentes_bloqueia(db):
+    db.orders.docs += [salon_order("o-a", tab=210, fee=10), salon_order("o-b", tab=211, fee=0)]
+    status, data = caixa("POST", "/api/orders/o-a/merge", {"target_order_id": "o-b"})
+    assert status == 409
+    assert "Taxas diferentes" in data["detail"] and "com 10%" in data["detail"] and "sem taxa" in data["detail"]
+    assert len(db.orders.docs) == 2
+
+
+def test_juntar_permissoes_e_casos_invalidos(db):
+    db.orders.docs += [salon_order("o-a", tab=210), salon_order("o-b", tab=211)]
+    body = {"target_order_id": "o-b"}
+    assert as_user(GARCOM, "POST", "/api/orders/o-a/merge", body)[0] == 403
+    assert caixa("POST", "/api/orders/o-a/merge", {"target_order_id": "o-a"})[0] == 400
+    assert caixa("POST", "/api/orders/o-a/merge", {"target_order_id": "nao-existe"})[0] == 404
+    online = salon_order("o-on")
+    online.update({"source": "online", "platform": "ifood", "service_fee_percentage": 0})
+    db.orders.docs.append(online)
+    assert caixa("POST", "/api/orders/o-on/merge", body)[0] == 409
+
+
+def test_juntar_desfaz_a_divisao_do_destino(db):
+    db.orders.docs += [salon_order("o-a", tab=210), salon_order("o-b", tab=211)]
+    caixa("POST", "/api/orders/o-b/split", {"people": 2})
+    _, data = caixa("POST", "/api/orders/o-a/merge", {"target_order_id": "o-b"})
+    assert "split_plan" not in data
+
+
+def test_transferir_mesa_para_mesa_livre_garcom_pode(db):
+    db.orders.docs += [salon_order("o-a", table="t-1", table_number=1, tab=210),
+                       salon_order("o-b", table="t-1", table_number=1, tab=211)]
+    tabs(db, (210, "o-a"), (211, "o-b"))
+    status, data = as_user(GARCOM, "POST", "/api/tables/t-1/transfer", {"to_table_id": "t-4"})
+    assert status == 200, data
+    assert data == {"from_table": 1, "to_table": 4, "kind": "transfer", "moved": 2, "merged": 0}
+    assert {(o["table_id"], o["table_number"]) for o in db.orders.docs} == {("t-4", 4)}
+    assert db.orders.docs[0]["table_moves"][0]["by_name"] == "Garçom Leo"
+    assert all(t["table_id"] == "t-4" for t in db.physical_tabs.docs)
+    mesas = {t["id"]: t["status"] for t in db.tables.docs}
+    assert mesas["t-1"] == "available" and mesas["t-4"] == "occupied"
+
+
+def test_transferir_para_mesa_ocupada_pede_juntar(db):
+    db.orders.docs += [salon_order("o-a", table="t-1", table_number=1), salon_order("o-b", table="t-2", table_number=2)]
+    status, data = caixa("POST", "/api/tables/t-1/transfer", {"to_table_id": "t-2"})
+    assert status == 409 and "Juntar mesas" in data["detail"]
+
+
+def test_juntar_mesas_sem_comanda_junta_os_pedidos(db):
+    db.orders.docs += [salon_order("o-a", table="t-1", table_number=1, number=3),
+                       salon_order("o-b", table="t-2", table_number=2, number=5)]
+    assert as_user(GARCOM, "POST", "/api/tables/t-1/merge", {"to_table_id": "t-2"})[0] == 403
+    status, data = caixa("POST", "/api/tables/t-1/merge", {"to_table_id": "t-2"})
+    assert status == 200, data
+    assert data["kind"] == "merge" and data["merged"] == 1
+    assert [o["id"] for o in db.orders.docs] == ["o-b"]
+    assert order(db, "o-b")["order_number"] == 5 and len(order(db, "o-b")["items"]) == 2
+    mesas = {t["id"]: t["status"] for t in db.tables.docs}
+    assert mesas["t-1"] == "available" and mesas["t-2"] == "occupied"
+
+
+def test_juntar_mesas_com_comandas_mantem_comandas_separadas(db):
+    db.orders.docs += [salon_order("o-a", table="t-1", table_number=1, tab=210),
+                       salon_order("o-b", table="t-2", table_number=2, tab=211)]
+    status, data = caixa("POST", "/api/tables/t-1/merge", {"to_table_id": "t-2"})
+    assert status == 200 and data["moved"] == 1 and data["merged"] == 0
+    assert {o["id"]: o["table_number"] for o in db.orders.docs} == {"o-a": 2, "o-b": 2}
+
+
+def test_nao_mistura_comanda_fisica_com_pedido_sem_comanda(db):
+    db.orders.docs += [salon_order("o-a", table="t-1", table_number=1, tab=210),
+                       salon_order("o-b", table="t-2", table_number=2)]
+    status, data = caixa("POST", "/api/tables/t-1/merge", {"to_table_id": "t-2"})
+    assert status == 409 and "comandas físicas" in data["detail"]
+
+
+def test_mesa_em_limpeza_e_mesa_vazia(db):
+    db.orders.docs.append(salon_order("o-a", table="t-1", table_number=1))
+    db.tables.docs[2]["status"] = "cleaning"
+    assert caixa("POST", "/api/tables/t-1/transfer", {"to_table_id": "t-3"})[0] == 409
+    assert caixa("POST", "/api/tables/t-5/transfer", {"to_table_id": "t-6"})[0] == 409

@@ -4,6 +4,7 @@ import FinancialModulesPanel from '../components/FinancialModulesPanel';
 import CashierItemsDialog from '../components/CashierItemsDialog';
 import SplitBill from '../components/SplitBill';
 import Calculator from '../components/Calculator';
+import { MergeOrderDialog, TableMoveDialog } from '../components/MoveDialogs';
 import { changeFor } from '../lib/cashierTools';
 import PlatformTotals, { hasPlatformBreakdown } from '../components/PlatformTotals';
 import AddObservationDialog from '../components/AddObservationDialog';
@@ -672,6 +673,7 @@ export default function CashierPage() {
   // Fase 3: caixa lança itens ('add') ou abre venda avulsa de balcão ('counter').
   const [itemsMode, setItemsMode] = useState(null);
   const [calcOpen, setCalcOpen] = useState(false);
+  const [moveMode, setMoveMode] = useState(null); // 'merge' (comanda) | 'table'
   const [cashReceived, setCashReceived] = useState('');
   const isMountedRef = useRef(true);
 
@@ -1586,6 +1588,33 @@ export default function CashierPage() {
                       Adicionar itens
                     </Button>
                   )}
+                  {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button variant="outline" size="sm" disabled={closingOrder}
+                        onClick={() => setMoveMode('merge')} data-testid="merge-order-btn">
+                        Juntar comanda
+                      </Button>
+                      <Button variant="outline" size="sm" disabled={closingOrder || !selectedOrder.table_id}
+                        onClick={() => setMoveMode('table')} data-testid="move-table-btn">
+                        Transferir / juntar mesa
+                      </Button>
+                    </div>
+                  )}
+                  <MergeOrderDialog
+                    open={moveMode === 'merge'}
+                    onOpenChange={open => { if (!open) setMoveMode(null); }}
+                    order={selectedOrder}
+                    orders={orders}
+                    onDone={async merged => { await fetchData(); selectOrder(merged); }}
+                  />
+                  <TableMoveDialog
+                    open={moveMode === 'table'}
+                    onOpenChange={open => { if (!open) setMoveMode(null); }}
+                    table={tables.find(t => t.id === selectedOrder.table_id)}
+                    tables={tables}
+                    canMerge
+                    onDone={() => refreshBilling()}
+                  />
                   {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && amountDue > 0 && (
                     <Button
                       variant="outline"
