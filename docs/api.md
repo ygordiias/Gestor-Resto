@@ -98,6 +98,8 @@ Não existe cadastro público.
 | POST | `/api/tabs/range` | admin | Cadastra comandas de `start` a `end` dentro da faixa (só as que faltam) |
 | GET | `/api/tables/{id}/tabs` | logado | Pedidos abertos da mesa que têm comanda física |
 | POST | `/api/tables/{id}/tabs` | logado | Vincula a comanda `{tab_number}` à mesa e cria o pedido vazio. 409 se a comanda já estiver em uso |
+| POST | `/api/tables/{id}/transfer` | caixa, admin, garçom | `{to_table_id}`. Leva todas as comandas da mesa para uma mesa livre |
+| POST | `/api/tables/{id}/merge` | caixa | `{to_table_id}`. Junta a mesa numa mesa ocupada (comandas físicas continuam separadas) |
 
 ## Pedidos
 
@@ -112,7 +114,11 @@ Não existe cadastro público.
 | PATCH | `/api/orders/{id}/item/{item_id}/courtesy` | caixa | `{is_courtesy, reason, quantity?}`. Cortesia de `quantity` unidades (divide a linha); desmarcar devolve o preço guardado |
 | PATCH | `/api/orders/{id}/item/{item_id}/discount` | caixa | `{type: percent\|value, value, reason, quantity?, admin_email?, admin_password?}`. Desconto por item; acima de 10% só admin. Pode devolver `warning` (não acumula com promoção) |
 | DELETE | `/api/orders/{id}/item/{item_id}/discount` | caixa | Tira o desconto manual do item |
-| POST | `/api/orders/{id}/partial-payments` | caixa | `{payments, amount}` ou `{payments, items: [{item_id, quantity}]}`. Recebe parte da conta; devolve `order`, `partial_payment`, `change` e `remaining` |
+| POST | `/api/orders/{id}/partial-payments` | caixa | `{payments, amount}`, `{payments, items: [{item_id, quantity}]}` ou `{payments, split_part}`. Recebe parte da conta; devolve `order`, `partial_payment`, `change` e `remaining` |
+| POST | `/api/orders/{id}/items` | caixa | `{items: [{product_id, quantity, notes?}]}`. Caixa lança itens numa mesa ou comanda (preço do cadastro) |
+| POST | `/api/orders/counter` | caixa | `{items: [...]}`. Venda avulsa de balcão, sem mesa, sem 10%, com Nº do pedido |
+| POST / DELETE | `/api/orders/{id}/split` | caixa | `{people}` (2 a 50). Divide o que falta pagar em partes iguais / desfaz |
+| POST | `/api/orders/{id}/merge` | caixa | `{target_order_id}`. Junta esta comanda em outra (itens e pagamentos vão junto) |
 | POST | `/api/orders/{id}/partial-payments/{pid}/reverse` | admin ou senha admin | `{reason, admin_email?, admin_password?}`. Estorna um pagamento parcial |
 | PATCH | `/api/orders/{id}/item/{item_id}/cancel` | senha admin | `{quantity, reason, admin_email, admin_password, restore_stock}`. Cancela total ou parcial |
 | PATCH | `/api/orders/{id}/cancel` | senha admin | `{reason, admin_email, admin_password}`. Cancela a comanda inteira e libera mesa e comanda |

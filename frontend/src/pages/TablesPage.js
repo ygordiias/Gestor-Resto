@@ -20,8 +20,10 @@ import {
   CheckCircle,
   Plus,
   Trash2,
-  Search
+  Search,
+  ArrowRightLeft
 } from 'lucide-react';
+import { TableMoveDialog } from '../components/MoveDialogs';
 
 export default function TablesPage() {
   const [tables, setTables] = useState([]);
@@ -30,6 +32,8 @@ export default function TablesPage() {
   const [selectedTable, setSelectedTable] = useState(null);
   const [showActionDialog, setShowActionDialog] = useState(false);
   const [showAddDialog, setShowAddDialog] = useState(false);
+  // Fase 3.4: transferir mesa (garçom, caixa e admin); juntar só caixa e admin.
+  const [moveTable, setMoveTable] = useState(null);
   const [saving, setSaving] = useState(false);
 
   // Busca rápida pelo número da mesa
@@ -431,6 +435,17 @@ export default function TablesPage() {
                 data-testid={`table-${table.number}`}
               >
 
+                {table.status === 'occupied' && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setMoveTable(table); }}
+                    className="absolute -top-2 -left-2 z-10 p-1 rounded-full bg-primary text-primary-foreground hover:opacity-90 shadow-md"
+                    title={`Transferir mesa ${table.number}`}
+                    data-testid={`move-table-${table.number}`}
+                  >
+                    <ArrowRightLeft className="h-3 w-3" />
+                  </button>
+                )}
+
                 {canManage && table.status === 'available' && (
                   <button
                     onClick={(e) => handleDeleteTable(table, e)}
@@ -672,6 +687,15 @@ export default function TablesPage() {
         </Dialog>
 
         {/* Dialog de Ações da Mesa */}
+        <TableMoveDialog
+          open={!!moveTable}
+          onOpenChange={(open) => { if (!open) setMoveTable(null); }}
+          table={moveTable}
+          tables={tables}
+          canMerge={['admin', 'superadmin', 'cashier'].includes(user?.role)}
+          onDone={() => fetchData()}
+        />
+
         <Dialog
           open={showActionDialog}
           onOpenChange={setShowActionDialog}

@@ -29,6 +29,7 @@ import kds_cancel
 import order_billing as billing
 import order_observations
 import physical_tabs
+import order_moves
 import db_indexes
 import order_numbers
 import kiosk_sessions
@@ -251,6 +252,9 @@ class ProductBase(BaseModel):
     type: OrderItemType
     is_available: bool = True
     preparation_time: int = 10  # minutes
+    # Item de balcão (água, trufa...): entregue na hora, não vai para Cozinha,
+    # Bar nem Churrasqueira e não paga os 10% (order_billing.fee_base_cents).
+    counter_item: bool = False
 
 class Product(ProductBase):
     model_config = ConfigDict(extra="ignore")
@@ -296,6 +300,7 @@ class OrderItemBase(BaseModel):
     is_courtesy: bool = False  # Item em cortesia — preço zero, mas consome estoque
     courtesy_reason: Optional[str] = None
     stock_deducted: bool = False  # Idempotência: garante que a baixa não seja duplicada
+    counter_item: bool = False  # Definido pelo cadastro do produto (_apply_counter_flags)
 
 class OrderItem(OrderItemBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -945,6 +950,24 @@ async def get_order(order_id: str):
         raise HTTPException(status_code=404, detail="Order not found")
     return order
 
+async def _apply_counter_flags(items: list) -> None:
+    """Marca os itens de balcão pelo cadastro do produto, nunca pelo que veio na requisição.
+
+    Item de balcão já nasce entregue: não aparece nas telas de preparo e não
+    paga os 10% (order_billing.fee_base_cents). A baixa de estoque continua
+    no fechamento, como nos demais itens.
+    """
+    ids = list({i.get("product_id") for i in items if i.get("product_id")})
+    flagged = set()
+    if ids:
+        async for product in db.products.find({"id": {"$in": ids}, "counter_item": True}, {"_id": 0, "id": 1}):
+            flagged.add(product["id"])
+    for item in items:
+        item["counter_item"] = item.get("product_id") in flagged
+        if item["counter_item"] and item.get("status") in (None, "pending"):
+            item["status"] = "delivered"
+
+
 async def _apply_launch_promotions(items: list, channel) -> None:
     """Promoção gerencial no LANÇAMENTO (promotions.py): o item guarda o preço cheio,
     o preço com desconto e o nome da promoção. channel=None (NostFood/iFood/99): nada."""
@@ -964,6 +987,107 @@ async def _apply_launch_promotions(items: list, channel) -> None:
         best = promotions.best_for(active, products[pid], billing.cents(item.get("unit_price")), channel, moment)
         if best:
             promotions.apply_to_item(item, *best)
+
+
+async def _append_items(order: dict, items: list, extra_set: Optional[dict] = None) -> dict:
+    """Acrescenta itens a um pedido aberto e recalcula os totais.
+
+    Gravação condicionada à versão da cobrança: se um pagamento parcial,
+    desconto ou fechamento entrou no meio, relê a comanda e tenta de novo.
+    """
+    for _attempt in range(3):
+        order["items"].extend(items)
+        # Itens cancelados não somam; 10% só no salão e fora do balcão (order_billing.totals).
+        update_set = {"items": order["items"], **billing.totals(order), **(extra_set or {})}
+        saved = await db.orders.update_one(
+            {"id": order["id"], "is_closed": False, "billing_version": order.get("billing_version")},
+            {"$set": update_set, "$inc": {"billing_version": 1}}
+        )
+        if saved.matched_count == 1:
+            break
+        order = await db.orders.find_one({"id": order["id"], "is_closed": False})
+        if not order:
+            raise HTTPException(status_code=409, detail="A comanda foi fechada enquanto o pedido era lançado")
+    else:
+        raise HTTPException(status_code=409, detail="A comanda está sendo alterada no caixa; tente lançar de novo")
+    return await db.orders.find_one({"id": order["id"]}, {"_id": 0})
+
+
+class CashierItem(BaseModel):
+    product_id: str
+    quantity: int = Field(ge=1, le=99)
+    notes: Optional[str] = Field(default=None, max_length=200)
+
+
+class CashierItems(BaseModel):
+    items: List[CashierItem] = Field(min_length=1, max_length=50)
+
+
+async def _items_from_catalog(data: CashierItems, user: dict) -> list:
+    """Monta itens a partir do cadastro (nome, preço e tipo do servidor, nunca da tela)."""
+    ids = list({i.product_id for i in data.items})
+    products = {p["id"]: p for p in await db.products.find({"id": {"$in": ids}}, {"_id": 0}).to_list(length=None)}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    items = []
+    for wanted in data.items:
+        product = products.get(wanted.product_id)
+        if not product or product.get("is_available") is False:
+            raise HTTPException(status_code=422, detail="Produto não encontrado ou indisponível")
+        item = OrderItem(product_id=product["id"], product_name=product["name"], quantity=wanted.quantity,
+                         unit_price=float(product["price"]), type=product.get("type", "food"),
+                         notes=(wanted.notes or "").strip() or None).model_dump()
+        item["created_at"] = now_iso
+        item["added_by"] = {"id": user.get("id"), "name": user.get("name"), "role": user.get("role")}
+        items.append(item)
+    await validate_stock(items)
+    return items
+
+
+@api_router.post("/orders/{order_id}/items")
+async def cashier_add_items(order_id: str, data: CashierItems,
+                            current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+    """Caixa lança itens numa mesa/comanda aberta ou numa venda de balcão.
+
+    Itens comuns vão para as telas de preparo; itens de balcão já nascem entregues.
+    """
+    order = await _load_open_order(order_id)
+    if order.get("source") == "online" or order.get("external_source"):
+        raise HTTPException(status_code=409, detail="Pedido online: os itens vêm da plataforma")
+    items = await _items_from_catalog(data, current_user)
+    await _apply_launch_promotions(items, promotions.order_channel(order))
+    await _apply_counter_flags(items)
+    updated = await _append_items(order, items)
+    await emit_order_updates(items)
+    await emit_staff('order_updated', {"order_id": order_id})
+    return updated
+
+
+@api_router.post("/orders/counter")
+async def create_counter_sale(data: CashierItems,
+                              current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+    """Venda avulsa de balcão: sem mesa e sem comanda, sem 10%, com Nº do pedido.
+
+    O caixa fecha na hora pelo fluxo normal de pagamento (close_order).
+    """
+    await _open_register_or_409()
+    items = await _items_from_catalog(data, current_user)
+    order = Order(table_id="", table_number=0, items=[]).model_dump()
+    order.update({
+        "table_id": None, "table_number": None,
+        "order_type": "counter", "service_fee_percentage": 0,
+        "created_at": order["created_at"].isoformat(),
+        "items": items, "billing_version": 0,
+        "created_by": {"id": current_user.get("id"), "name": current_user.get("name")},
+    })
+    await _apply_launch_promotions(order["items"], promotions.order_channel(order))
+    await _apply_counter_flags(order["items"])
+    order.update(billing.totals(order))
+    order.update(await order_numbers.assign(db))
+    await db.orders.insert_one(order)
+    order.pop("_id", None)
+    await emit_order_updates(order["items"])
+    await emit_staff('order_updated', {"order_id": order["id"]})
+    return order
 
 
 @api_router.post("/orders", response_model=dict)
@@ -1002,31 +1126,14 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
         for item in items:
             item["created_at"] = item["created_at"].isoformat()
         await _apply_launch_promotions(items, promotions.order_channel(existing_order))
+        await _apply_counter_flags(items)
 
-        # Gravação condicionada à versão da cobrança: se um pagamento parcial,
-        # desconto ou fechamento entrou no meio, relê a comanda e tenta de novo.
-        for _attempt in range(3):
-            existing_order["items"].extend(items)
-            # Itens cancelados não somam; 10% só no salão (order_billing.totals).
-            update_set = {"items": existing_order["items"], **billing.totals(existing_order)}
-            # Preserva waiter se pedido ainda nao tem
-            if not existing_order.get("waiter_id") and order_data.waiter_id:
-                update_set["waiter_id"] = order_data.waiter_id
-                update_set["waiter_name"] = order_data.waiter_name
-            saved = await db.orders.update_one(
-                {"id": existing_order["id"], "is_closed": False,
-                 "billing_version": existing_order.get("billing_version")},
-                {"$set": update_set, "$inc": {"billing_version": 1}}
-            )
-            if saved.matched_count == 1:
-                break
-            existing_order = await db.orders.find_one({"id": existing_order["id"], "is_closed": False})
-            if not existing_order:
-                raise HTTPException(status_code=409, detail="A comanda foi fechada enquanto o pedido era lançado")
-        else:
-            raise HTTPException(status_code=409, detail="A comanda está sendo alterada no caixa; tente lançar de novo")
-        updated_order = await db.orders.find_one({"id": existing_order["id"]}, {"_id": 0})
-        
+        extra = {}
+        # Preserva waiter se pedido ainda nao tem
+        if not existing_order.get("waiter_id") and order_data.waiter_id:
+            extra = {"waiter_id": order_data.waiter_id, "waiter_name": order_data.waiter_name}
+        updated_order = await _append_items(existing_order, items, extra)
+
         # Emit events for kitchen and bar
         await emit_order_updates(items)
         return updated_order
@@ -1055,6 +1162,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
     for item in order_dict["items"]:
         item["created_at"] = item["created_at"].isoformat()
     await _apply_launch_promotions(order_dict["items"], promotions.order_channel(order_dict))
+    await _apply_counter_flags(order_dict["items"])
     order_dict.update(billing.totals(order_dict))
     order_dict["billing_version"] = 0
 
@@ -1105,6 +1213,7 @@ async def create_online_order(
         items_out.append(oi)
     # Promoção só no "Outro" (balcão); iFood/99 têm o preço da plataforma.
     await _apply_launch_promotions(items_out, promotions.order_channel({"source": "online", "platform": platform}))
+    await _apply_counter_flags(items_out)
 
     subtotal = sum(i["unit_price"] * i["quantity"] for i in items_out)
 
@@ -1155,6 +1264,7 @@ async def create_online_order(
     return {k: v for k, v in order_dict.items() if k != "_id"}
 
 async def emit_order_updates(items):
+    items = [i for i in items if not i.get("counter_item")]  # balcão não vai para os KDS
     food_items = [i for i in items if i.get("type") == OrderItemType.FOOD.value]
     drink_items = [i for i in items if i.get("type") == OrderItemType.DRINK.value]
     
@@ -1501,8 +1611,22 @@ async def create_partial_payment(order_id: str, data: dict, current_user: dict =
     if remaining <= 0:
         raise HTTPException(status_code=409, detail="Não há valor a pagar nesta comanda")
     chosen = []
+    split_part = data.get("split_part")
+    plan = order.get("split_plan")
     try:
-        if data.get("items"):
+        if split_part is not None:
+            # Uma parte da conta dividida em N (POST /orders/{id}/split).
+            if isinstance(split_part, bool) or not isinstance(split_part, int):
+                raise billing.BillingError("Parte inválida")
+            if not billing.split_is_current(order):
+                raise billing.BillingError("A conta mudou depois da divisão: divida de novo", 409)
+            part = next((p for p in plan["parts"] if p["index"] == split_part), None)
+            if not part:
+                raise billing.BillingError("Parte não encontrada", 404)
+            if part.get("status") == "paid":
+                raise billing.BillingError(f"A parte {split_part} já foi paga", 409)
+            target = billing.cents(part["amount"])
+        elif data.get("items"):
             target, chosen = billing.items_share_cents(order, data.get("items"))
             billing.mark_items_paid(order, chosen)
             all_paid = all(billing.paid_qty(i) >= billing.qty(i) for i in billing.active_items(order)
@@ -1542,14 +1666,20 @@ async def create_partial_payment(order_id: str, data: dict, current_user: dict =
         "created_by_name": current_user.get("name"),
         "status": "active",
     }
+    order_set = {"items": order["items"], "paid_amount": billing.money(billing.paid_cents(order) + target)}
+    if split_part is not None:
+        entry["split_part"] = split_part
+        for p in plan["parts"]:
+            if p["index"] == split_part:
+                p.update({"status": "paid", "partial_id": partial_id, "paid_at": now_iso})
+        order_set["split_plan"] = plan
     try:
         async with await client.start_session() as session:
             async with session.start_transaction():
                 register = await _open_register_or_409(session=session)
                 saved = await db.orders.update_one(
                     {"id": order_id, "is_closed": False, "billing_version": order.get("billing_version")},
-                    {"$set": {"items": order["items"],
-                              "paid_amount": billing.money(billing.paid_cents(order) + target)},
+                    {"$set": order_set,
                      "$push": {"partial_payments": {**entry, "register_id": register["id"]}},
                      "$inc": {"billing_version": 1}},
                     session=session,
@@ -1582,6 +1712,51 @@ async def create_partial_payment(order_id: str, data: dict, current_user: dict =
             "remaining": billing.money(billing.remaining_cents(updated))}
 
 
+class SplitRequest(BaseModel):
+    people: int = Field(ge=2, le=billing.MAX_SPLIT_PEOPLE)
+
+
+@api_router.post("/orders/{order_id}/split")
+async def split_bill(order_id: str, data: SplitRequest, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Divide o que falta pagar em N partes iguais (centavo que sobra na 1ª).
+
+    Cada parte é paga em POST /partial-payments com {split_part, payments}
+    (uma ou mais formas). Dividir de novo substitui as partes ainda não pagas.
+    """
+    order = await _load_open_order(order_id)
+    try:
+        billing.ensure_salon_billing(order)
+        remaining = billing.remaining_cents(order)
+        if remaining <= 0:
+            raise billing.BillingError("Não há valor a pagar nesta comanda", 409)
+        amounts = billing.split_parts(remaining, data.people)
+    except billing.BillingError as exc:
+        raise _billing_http(exc)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    plan = {"people": data.people, "base": billing.money(remaining),
+            "created_at": now_iso, "created_by_name": current_user.get("name"),
+            "parts": [{"index": i + 1, "amount": billing.money(a), "status": "open"}
+                      for i, a in enumerate(amounts)]}
+    saved = await db.orders.update_one(
+        {"id": order_id, "is_closed": False, "billing_version": order.get("billing_version")},
+        {"$set": {"split_plan": plan}, "$inc": {"billing_version": 1}})
+    if saved.matched_count != 1:
+        raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_orders('order_updated', updated)
+    return updated
+
+
+@api_router.delete("/orders/{order_id}/split")
+async def cancel_split(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Desfaz a divisão. Partes já pagas continuam como pagamentos parciais."""
+    order = await _load_open_order(order_id)
+    await db.orders.update_one({"id": order_id, "is_closed": False}, {"$unset": {"split_plan": ""}})
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_orders('order_updated', updated)
+    return updated
+
+
 @api_router.post("/orders/{order_id}/partial-payments/{partial_id}/reverse")
 async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
     """Estorno de pagamento parcial: só admin (logado ou com credenciais), com motivo,
@@ -1601,6 +1776,14 @@ async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, cu
     amount = billing.cents(entry.get("amount"))
     billing.mark_items_paid(order, entry.get("items"), sign=-1)
     now_iso = datetime.now(timezone.utc).isoformat()
+    plan = order.get("split_plan")
+    reversal_set = {}
+    if plan and entry.get("split_part") is not None:
+        # A parte volta a ficar "a pagar" na divisão.
+        for p in plan.get("parts", []):
+            if p.get("partial_id") == partial_id:
+                p.update({"status": "open", "partial_id": None, "paid_at": None})
+        reversal_set["split_plan"] = plan
     entry.update({"status": "reversed", "reversed_at": now_iso, "reversal_reason": reason,
                   "reversed_by_id": admin.get("id"), "reversed_by_name": admin.get("name"),
                   "reversed_by_cashier_id": current_user.get("id"),
@@ -1611,7 +1794,8 @@ async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, cu
                 saved = await db.orders.update_one(
                     {"id": order_id, "is_closed": False, "billing_version": order.get("billing_version")},
                     {"$set": {"items": order["items"], "partial_payments": partials,
-                              "paid_amount": billing.money(max(0, billing.paid_cents(order) - amount))},
+                              "paid_amount": billing.money(max(0, billing.paid_cents(order) - amount)),
+                              **reversal_set},
                      "$inc": {"billing_version": 1}},
                     session=session,
                 )
@@ -1641,6 +1825,132 @@ async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, cu
     logger.info(f"[ESTORNO] pedido={order_id} parcial={partial_id} valor={billing.brl(amount)} "
                 f"por={current_user.get('name')} autorizado_por={admin.get('name')} — {reason}")
     return {"order": updated, "reversed": entry}
+
+
+# ==================== JUNTAR COMANDAS E MESAS (Fase 3.4) ====================
+
+class OrderMerge(BaseModel):
+    target_order_id: str
+
+
+class TableMove(BaseModel):
+    to_table_id: str
+
+
+async def _refresh_after_move(table_ids) -> None:
+    for table_id in {t for t in table_ids if t}:
+        await refresh_table_after_order(table_id)
+    open_orders = await list_open_orders()
+    await emit_orders('kitchen_update', open_orders)
+    await emit_orders('bar_update', open_orders)
+    await emit_staff('tables_updated', await get_tables())
+
+
+async def _merge_orders(source_id: str, target_id: str, user: dict) -> dict:
+    """Junta a comanda de origem na de destino, numa transação (order_moves.merge).
+
+    Itens e pagamentos parciais vão para o destino marcando de onde vieram; os
+    pagamentos em db.payments passam a apontar para o destino. A origem sai de
+    `orders` e fica arquivada em `merged_orders`.
+    """
+    source = await db.orders.find_one({"id": source_id}, {"_id": 0})
+    target = await db.orders.find_one({"id": target_id}, {"_id": 0})
+    if not source or not target:
+        raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    try:
+        order_moves.check_mergeable(source, target)
+    except billing.BillingError as exc:
+        raise _billing_http(exc)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    merged = order_moves.merge(source, target, user, now_iso)
+    fields = ["items", "partial_payments", "paid_amount", "merged_orders", "waiter_id", "waiter_name",
+              *billing.totals(merged).keys()]
+    set_fields = {k: merged[k] for k in fields if k in merged}
+    try:
+        async with await client.start_session() as session:
+            async with session.start_transaction():
+                saved = await db.orders.update_one(
+                    {"id": target_id, "is_closed": False, "billing_version": target.get("billing_version")},
+                    {"$set": set_fields, "$unset": {"split_plan": ""}, "$inc": {"billing_version": 1}},
+                    session=session)
+                if saved.matched_count != 1:
+                    raise _OrderAlreadyClosed()
+                removed = await db.orders.delete_one(
+                    {"id": source_id, "is_closed": False, "billing_version": source.get("billing_version")},
+                    session=session)
+                if removed.deleted_count != 1:
+                    raise _OrderAlreadyClosed()
+                await db.merged_orders.insert_one({
+                    **source, "merged_into": target_id, "merged_into_number": target.get("order_number"),
+                    "merged_at": now_iso, "merged_by_id": user.get("id"), "merged_by_name": user.get("name"),
+                }, session=session)
+                moved = {"$set": {"order_id": target_id, "moved_from_order_id": source_id}}
+                await db.payments.update_many({"order_id": source_id}, moved, session=session)
+                await db.payment_reversals.update_many({"order_id": source_id}, moved, session=session)
+    except _OrderAlreadyClosed:
+        raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
+    except PyMongoError as exc:
+        logger.error("[merge_orders] falha na transação (%s); nada foi gravado", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Falha ao juntar. Nada foi gravado; tente novamente.")
+    await release_physical_tab(source)
+    logger.info(f"[JUNTAR] {order_moves.label(source)} -> {order_moves.label(target)} por={user.get('name')}")
+    return await db.orders.find_one({"id": target_id}, {"_id": 0})
+
+
+@api_router.post("/orders/{order_id}/merge")
+async def merge_order(order_id: str, data: OrderMerge, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Junta esta comanda em outra (caixa e admin). Vale o Nº da comanda de destino."""
+    source = await db.orders.find_one({"id": order_id}, {"_id": 0, "table_id": 1})
+    updated = await _merge_orders(order_id, data.target_order_id, current_user)
+    await _refresh_after_move([(source or {}).get("table_id"), updated.get("table_id")])
+    await emit_orders('order_updated', updated)
+    return updated
+
+
+async def _move_table(table_id: str, data: TableMove, user: dict, *, merge_tables: bool) -> dict:
+    if table_id == data.to_table_id:
+        raise HTTPException(status_code=400, detail="Escolha outra mesa")
+    src = await db.tables.find_one({"id": table_id}, {"_id": 0})
+    dst = await db.tables.find_one({"id": data.to_table_id}, {"_id": 0})
+    if not src or not dst:
+        raise HTTPException(status_code=404, detail="Mesa não encontrada")
+    if dst.get("status") == "cleaning":
+        raise HTTPException(status_code=409, detail=f"Mesa {dst['number']} em limpeza")
+    src_orders = await db.orders.find({"table_id": table_id, "is_closed": False}, {"_id": 0}).to_list(None)
+    dst_orders = await db.orders.find({"table_id": dst["id"], "is_closed": False}, {"_id": 0}).to_list(None)
+    try:
+        plan = order_moves.table_move_plan(src_orders, dst_orders, merge_tables=merge_tables)
+    except billing.BillingError as exc:
+        raise _billing_http(exc)
+    history = {"from_table": src["number"], "to_table": dst["number"],
+               "kind": "merge" if dst_orders else "transfer",
+               "at": datetime.now(timezone.utc).isoformat(),
+               "by_id": user.get("id"), "by_name": user.get("name")}
+    if plan["move"]:
+        await db.orders.update_many(
+            {"id": {"$in": plan["move"]}, "is_closed": False},
+            {"$set": {"table_id": dst["id"], "table_number": dst["number"]}, "$push": {"table_moves": history}})
+        await db.physical_tabs.update_many(
+            {"active_order_id": {"$in": plan["move"]}}, {"$set": {"table_id": dst["id"]}})
+    for source_id, target_id in plan["merge"]:
+        await _merge_orders(source_id, target_id, user)
+    await _refresh_after_move([table_id, dst["id"]])
+    logger.info(f"[MESA] {history['kind']} mesa {src['number']} -> {dst['number']} por={user.get('name')}")
+    return {"from_table": src["number"], "to_table": dst["number"], "kind": history["kind"],
+            "moved": len(plan["move"]), "merged": len(plan["merge"])}
+
+
+@api_router.post("/tables/{table_id}/transfer")
+async def transfer_table(table_id: str, data: TableMove,
+                         current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER, UserRole.WAITER]))):
+    """Cliente mudou de lugar: tudo da mesa vai para uma mesa LIVRE (caixa, admin e garçom)."""
+    return await _move_table(table_id, data, current_user, merge_tables=False)
+
+
+@api_router.post("/tables/{table_id}/merge")
+async def merge_table(table_id: str, data: TableMove, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Junta a mesa em outra ocupada (caixa e admin). Comandas físicas continuam separadas."""
+    return await _move_table(table_id, data, current_user, merge_tables=True)
 
 
 @api_router.patch("/orders/{order_id}/item/{item_id}/cancel")
@@ -4339,6 +4649,7 @@ async def create_public_order(order_data: PublicOrderCreate):
         })
     # Cardápio próprio: promoção do canal "cardapio" sobre o preço do cadastro.
     await _apply_launch_promotions(order_items, "cardapio")
+    await _apply_counter_flags(order_items)
 
     subtotal = sum(i["unit_price"] * i["quantity"] for i in order_items)
 

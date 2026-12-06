@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Layout from '../components/Layout';
 import FinancialModulesPanel from '../components/FinancialModulesPanel';
+import CashierItemsDialog from '../components/CashierItemsDialog';
+import SplitBill from '../components/SplitBill';
+import Calculator from '../components/Calculator';
+import { MergeOrderDialog, TableMoveDialog } from '../components/MoveDialogs';
+import { changeFor } from '../lib/cashierTools';
 import PlatformTotals, { hasPlatformBreakdown } from '../components/PlatformTotals';
 import AddObservationDialog from '../components/AddObservationDialog';
 import {
@@ -665,6 +670,11 @@ export default function CashierPage() {
   const [courtesyItem, setCourtesyItem] = useState(null);
   const [discountItem, setDiscountItem] = useState(null);
   const [partialOpen, setPartialOpen] = useState(false);
+  // Fase 3: caixa lança itens ('add') ou abre venda avulsa de balcão ('counter').
+  const [itemsMode, setItemsMode] = useState(null);
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [moveMode, setMoveMode] = useState(null); // 'merge' (comanda) | 'table'
+  const [cashReceived, setCashReceived] = useState('');
   const isMountedRef = useRef(true);
 
   // Encontra o pedido selecionado de forma memoizada
@@ -936,6 +946,31 @@ export default function CashierPage() {
     setSelectedOrderId(order.id);
     setPayments([{ id: Date.now(), method: 'cash', amount: orderSummary(order).remaining }]);
   }, []);
+
+  useEffect(() => { setCashReceived(''); }, [selectedOrderId]);
+
+  // F2 abre a calculadora do caixa (Fase 3.3).
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        setCalcOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const applyCalculatorValue = useCallback((value) => {
+    if (selectedOrderId) {
+      setPayments(prev => (prev.length
+        ? prev.map((p, i) => (i === 0 ? { ...p, amount: value } : p))
+        : [{ id: Date.now(), method: 'cash', amount: value }]));
+      toast.success(`Valor ${formatCurrency(value)} colocado no 1º pagamento`);
+    } else {
+      toast.info(`Resultado: ${formatCurrency(value)} (selecione uma comanda para usar no pagamento)`);
+    }
+  }, [selectedOrderId]);
 
   // Depois de mexer na cobrança (cortesia, desconto, parcial, estorno): recarrega e
   // ajusta o pagamento padrão para o novo "Falta pagar".
@@ -1268,6 +1303,17 @@ export default function CashierPage() {
         data-testid="cashier-page"
       >
         <FinancialModulesPanel />
+        <Calculator open={calcOpen} onOpenChange={setCalcOpen} onUse={applyCalculatorValue} />
+        <CashierItemsDialog
+          open={itemsMode === 'counter'}
+          mode="counter"
+          onOpenChange={open => { if (!open) setItemsMode(null); }}
+          onDone={async created => {
+            // Venda de balcão: já abre a cobrança da venda criada.
+            await fetchData();
+            selectOrder(created);
+          }}
+        />
 
         {/* CABEÇALHO OPERACIONAL DO CAIXA */}
         {/* Informações financeiras ocultas dos clientes */}
@@ -1307,6 +1353,26 @@ export default function CashierPage() {
                     Comandas Abertas
                   </CardTitle>
 
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setCalcOpen(true)}
+                    title="Atalho: F2"
+                    data-testid="calculator-btn"
+                  >
+                    Calculadora (F2)
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setItemsMode('counter')}
+                    disabled={!register}
+                    title={register ? '' : 'Abra o caixa para vender no balcão'}
+                    data-testid="counter-sale-btn"
+                  >
+                    <Plus className="h-4 w-4 mr-1" />
+                    Venda de balcão
+                  </Button>
                   <Button
                     size="sm"
                     variant="default"
@@ -1509,6 +1575,46 @@ export default function CashierPage() {
                   )}
 
                   <PartialPaymentsList order={selectedOrder} isAdmin={isAdmin} onChanged={refreshBilling} />
+                  {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      disabled={closingOrder}
+                      onClick={() => setItemsMode('add')}
+                      data-testid="cashier-add-items-btn"
+                    >
+                      <Plus className="h-4 w-4 mr-2" />
+                      Adicionar itens
+                    </Button>
+                  )}
+                  {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button variant="outline" size="sm" disabled={closingOrder}
+                        onClick={() => setMoveMode('merge')} data-testid="merge-order-btn">
+                        Juntar comanda
+                      </Button>
+                      <Button variant="outline" size="sm" disabled={closingOrder || !selectedOrder.table_id}
+                        onClick={() => setMoveMode('table')} data-testid="move-table-btn">
+                        Transferir / juntar mesa
+                      </Button>
+                    </div>
+                  )}
+                  <MergeOrderDialog
+                    open={moveMode === 'merge'}
+                    onOpenChange={open => { if (!open) setMoveMode(null); }}
+                    order={selectedOrder}
+                    orders={orders}
+                    onDone={async merged => { await fetchData(); selectOrder(merged); }}
+                  />
+                  <TableMoveDialog
+                    open={moveMode === 'table'}
+                    onOpenChange={open => { if (!open) setMoveMode(null); }}
+                    table={tables.find(t => t.id === selectedOrder.table_id)}
+                    tables={tables}
+                    canMerge
+                    onDone={() => refreshBilling()}
+                  />
                   {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && amountDue > 0 && (
                     <Button
                       variant="outline"
@@ -1522,6 +1628,24 @@ export default function CashierPage() {
                       Receber parte da conta
                     </Button>
                   )}
+                  {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && amountDue > 0 && (
+                    <SplitBill
+                      order={selectedOrder}
+                      register={register}
+                      onChanged={refreshBilling}
+                      onUseLastPart={(amount) => {
+                        setPayments([{ id: Date.now(), method: 'cash', amount }]);
+                        toast.info('Última parte no pagamento: escolha a forma e feche a conta');
+                      }}
+                    />
+                  )}
+                  <CashierItemsDialog
+                    open={itemsMode === 'add'}
+                    mode="add"
+                    order={selectedOrder}
+                    onOpenChange={open => { if (!open) setItemsMode(null); }}
+                    onDone={refreshBilling}
+                  />
                   <PartialPaymentDialog
                     order={selectedOrder}
                     open={partialOpen}
@@ -1654,6 +1778,26 @@ export default function CashierPage() {
                     </span>
                   </div>
 
+                  {payments.some(p => p.method === 'cash' && Number(p.amount) > 0) && (() => {
+                    const cashDue = payments.filter(p => p.method === 'cash').reduce((t, p) => t + Number(p.amount || 0), 0);
+                    const change = changeFor(cashReceived, cashDue);
+                    return (
+                      <div className="flex items-center gap-2 text-sm" data-testid="cash-received">
+                        <span className="shrink-0">Recebido em dinheiro</span>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={cashReceived}
+                          onChange={(e) => setCashReceived(e.target.value)}
+                          data-testid="cash-received-input"
+                        />
+                        {change !== null && (
+                          <strong className="shrink-0" data-testid="cash-received-change">Troco: {formatCurrency(change)}</strong>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {getTotalPayments > amountDue + 0.001 && (
                     <div className="flex justify-between text-base sm:text-lg bg-muted p-2 rounded">
                       <span>Troco:</span>

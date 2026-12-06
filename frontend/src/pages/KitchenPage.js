@@ -45,7 +45,8 @@ import {
 } from '../components/KdsNotices';
 
 const STATION = 'kitchen';
-const isKitchenItem = (item) => item.type === 'food';
+// Itens de balcão (counter_item) nunca aparecem nas telas de preparo.
+const isKitchenItem = (item) => item.type === 'food' && !item.counter_item;
 
 const STAGES = [
   {
@@ -169,7 +170,7 @@ export default function KitchenPage() {
     incoming.forEach(order => {
       (order.items || []).forEach(item => {
         if (
-          item.type === 'food' &&
+          isKitchenItem(item) &&
           item.status === 'pending'
         ) {
           next.add(`${order.id}:${item.id}`);
@@ -268,7 +269,7 @@ export default function KitchenPage() {
         order,
         items: (order.items || []).filter(
           item =>
-            item.type === 'food' &&
+            isKitchenItem(item) &&
             item.status === stage.status
         ),
       }))

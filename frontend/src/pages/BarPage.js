@@ -44,7 +44,8 @@ import {
 } from '../components/KdsNotices';
 
 const STATION = 'bar';
-const isBarItem = (item) => item.type === 'drink';
+// Itens de balcão (counter_item) nunca aparecem nas telas de preparo.
+const isBarItem = (item) => item.type === 'drink' && !item.counter_item;
 const LATE_SECONDS = { salon: 30 * 60, delivery: 45 * 60 };
 
 function isLate(order, now) {
@@ -85,7 +86,7 @@ export default function BarPage() {
         total +
         (order.items || []).filter(
           item =>
-            item.type === 'drink' &&
+            isBarItem(item) &&
             item.status === 'pending'
         ).length,
       0
@@ -170,7 +171,7 @@ export default function BarPage() {
     (order.items || [])
       .filter(
         item =>
-          item.type === 'drink' &&
+          isBarItem(item) &&
           item.status !== 'delivered'
       )
       .map(item => ({
