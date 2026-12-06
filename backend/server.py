@@ -1610,8 +1610,22 @@ async def create_partial_payment(order_id: str, data: dict, current_user: dict =
     if remaining <= 0:
         raise HTTPException(status_code=409, detail="Não há valor a pagar nesta comanda")
     chosen = []
+    split_part = data.get("split_part")
+    plan = order.get("split_plan")
     try:
-        if data.get("items"):
+        if split_part is not None:
+            # Uma parte da conta dividida em N (POST /orders/{id}/split).
+            if isinstance(split_part, bool) or not isinstance(split_part, int):
+                raise billing.BillingError("Parte inválida")
+            if not billing.split_is_current(order):
+                raise billing.BillingError("A conta mudou depois da divisão: divida de novo", 409)
+            part = next((p for p in plan["parts"] if p["index"] == split_part), None)
+            if not part:
+                raise billing.BillingError("Parte não encontrada", 404)
+            if part.get("status") == "paid":
+                raise billing.BillingError(f"A parte {split_part} já foi paga", 409)
+            target = billing.cents(part["amount"])
+        elif data.get("items"):
             target, chosen = billing.items_share_cents(order, data.get("items"))
             billing.mark_items_paid(order, chosen)
             all_paid = all(billing.paid_qty(i) >= billing.qty(i) for i in billing.active_items(order)
@@ -1651,14 +1665,20 @@ async def create_partial_payment(order_id: str, data: dict, current_user: dict =
         "created_by_name": current_user.get("name"),
         "status": "active",
     }
+    order_set = {"items": order["items"], "paid_amount": billing.money(billing.paid_cents(order) + target)}
+    if split_part is not None:
+        entry["split_part"] = split_part
+        for p in plan["parts"]:
+            if p["index"] == split_part:
+                p.update({"status": "paid", "partial_id": partial_id, "paid_at": now_iso})
+        order_set["split_plan"] = plan
     try:
         async with await client.start_session() as session:
             async with session.start_transaction():
                 register = await _open_register_or_409(session=session)
                 saved = await db.orders.update_one(
                     {"id": order_id, "is_closed": False, "billing_version": order.get("billing_version")},
-                    {"$set": {"items": order["items"],
-                              "paid_amount": billing.money(billing.paid_cents(order) + target)},
+                    {"$set": order_set,
                      "$push": {"partial_payments": {**entry, "register_id": register["id"]}},
                      "$inc": {"billing_version": 1}},
                     session=session,
@@ -1691,6 +1711,51 @@ async def create_partial_payment(order_id: str, data: dict, current_user: dict =
             "remaining": billing.money(billing.remaining_cents(updated))}
 
 
+class SplitRequest(BaseModel):
+    people: int = Field(ge=2, le=billing.MAX_SPLIT_PEOPLE)
+
+
+@api_router.post("/orders/{order_id}/split")
+async def split_bill(order_id: str, data: SplitRequest, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Divide o que falta pagar em N partes iguais (centavo que sobra na 1ª).
+
+    Cada parte é paga em POST /partial-payments com {split_part, payments}
+    (uma ou mais formas). Dividir de novo substitui as partes ainda não pagas.
+    """
+    order = await _load_open_order(order_id)
+    try:
+        billing.ensure_salon_billing(order)
+        remaining = billing.remaining_cents(order)
+        if remaining <= 0:
+            raise billing.BillingError("Não há valor a pagar nesta comanda", 409)
+        amounts = billing.split_parts(remaining, data.people)
+    except billing.BillingError as exc:
+        raise _billing_http(exc)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    plan = {"people": data.people, "base": billing.money(remaining),
+            "created_at": now_iso, "created_by_name": current_user.get("name"),
+            "parts": [{"index": i + 1, "amount": billing.money(a), "status": "open"}
+                      for i, a in enumerate(amounts)]}
+    saved = await db.orders.update_one(
+        {"id": order_id, "is_closed": False, "billing_version": order.get("billing_version")},
+        {"$set": {"split_plan": plan}, "$inc": {"billing_version": 1}})
+    if saved.matched_count != 1:
+        raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_orders('order_updated', updated)
+    return updated
+
+
+@api_router.delete("/orders/{order_id}/split")
+async def cancel_split(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Desfaz a divisão. Partes já pagas continuam como pagamentos parciais."""
+    order = await _load_open_order(order_id)
+    await db.orders.update_one({"id": order_id, "is_closed": False}, {"$unset": {"split_plan": ""}})
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_orders('order_updated', updated)
+    return updated
+
+
 @api_router.post("/orders/{order_id}/partial-payments/{partial_id}/reverse")
 async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
     """Estorno de pagamento parcial: só admin (logado ou com credenciais), com motivo,
@@ -1710,6 +1775,14 @@ async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, cu
     amount = billing.cents(entry.get("amount"))
     billing.mark_items_paid(order, entry.get("items"), sign=-1)
     now_iso = datetime.now(timezone.utc).isoformat()
+    plan = order.get("split_plan")
+    reversal_set = {}
+    if plan and entry.get("split_part") is not None:
+        # A parte volta a ficar "a pagar" na divisão.
+        for p in plan.get("parts", []):
+            if p.get("partial_id") == partial_id:
+                p.update({"status": "open", "partial_id": None, "paid_at": None})
+        reversal_set["split_plan"] = plan
     entry.update({"status": "reversed", "reversed_at": now_iso, "reversal_reason": reason,
                   "reversed_by_id": admin.get("id"), "reversed_by_name": admin.get("name"),
                   "reversed_by_cashier_id": current_user.get("id"),
@@ -1720,7 +1793,8 @@ async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, cu
                 saved = await db.orders.update_one(
                     {"id": order_id, "is_closed": False, "billing_version": order.get("billing_version")},
                     {"$set": {"items": order["items"], "partial_payments": partials,
-                              "paid_amount": billing.money(max(0, billing.paid_cents(order) - amount))},
+                              "paid_amount": billing.money(max(0, billing.paid_cents(order) - amount)),
+                              **reversal_set},
                      "$inc": {"billing_version": 1}},
                     session=session,
                 )

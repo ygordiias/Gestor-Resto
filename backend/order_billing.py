@@ -474,3 +474,31 @@ def settle_change(normalized: list, target_cents: int) -> tuple:
             p["change_cents"] = p.get("change_cents", 0) + used
             left -= used
     return [p for p in lines if p["amount_cents"] > 0], change
+
+
+# ------------------------------------------------- dividir em N pessoas
+MAX_SPLIT_PEOPLE = 50
+
+
+def split_parts(total_cents: int, people) -> list:
+    """Divide em partes iguais; o centavo que sobra vai para a 1ª parte.
+
+    100,01 em 3 → [3335, 3333, 3333]. Soma sempre exatamente o total.
+    """
+    n = parse_quantity(people, 0)
+    if n < 2 or n > MAX_SPLIT_PEOPLE:
+        raise BillingError(f"Divida entre 2 e {MAX_SPLIT_PEOPLE} pessoas")
+    if total_cents < n:
+        raise BillingError("Valor pequeno demais para dividir entre tantas pessoas")
+    base, rest = divmod(total_cents, n)
+    return [base + rest] + [base] * (n - 1)
+
+
+def split_unpaid_cents(plan: dict) -> int:
+    return sum(cents(p["amount"]) for p in (plan or {}).get("parts", []) if p.get("status") != "paid")
+
+
+def split_is_current(order: dict) -> bool:
+    """A divisão ainda vale: o que falta das partes é exatamente o que falta pagar."""
+    plan = order.get("split_plan")
+    return bool(plan) and split_unpaid_cents(plan) == remaining_cents(order)

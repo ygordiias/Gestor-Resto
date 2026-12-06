@@ -195,3 +195,105 @@ def test_venda_avulsa_exige_caixa_aberto(db):
     status, data = caixa("POST", "/api/orders/counter", {"items": [{"product_id": "p-agua", "quantity": 1}]})
     assert status == 409 and "Abra o caixa" in data["detail"]
     assert not db.orders.docs
+
+
+# =====================================================================
+# 3.2 Dividir a conta em N pessoas
+# =====================================================================
+
+@pytest.mark.parametrize("total, n, parts", [
+    (10001, 3, [3335, 3333, 3333]),   # centavo que sobra vai para a 1ª parte
+    (1000, 3, [334, 333, 333]),
+    (1000, 4, [250, 250, 250, 250]),
+    (2, 2, [1, 1]),
+])
+def test_split_parts(total, n, parts):
+    assert billing.split_parts(total, n) == parts and sum(parts) == total
+
+
+@pytest.mark.parametrize("total, n", [(1, 2), (1000, 1), (1000, 51)])
+def test_split_parts_invalido(total, n):
+    with pytest.raises(billing.BillingError):
+        billing.split_parts(total, n)
+
+
+def conta_de(db, total_items):
+    """Comanda cujo total (com 10%) fica exato: itens somando `total_items`."""
+    db.orders.docs.append(salon_order("o-1", tab=210, items=[item("a", "p-burger", "X-Burger", 1, total_items)]))
+
+
+def test_dividir_em_3_e_pagar_cada_parte_com_formas_misturadas(db):
+    conta_de(db, 90.92)  # 90,92 + 9,09 = 100,01
+    status, data = caixa("POST", "/api/orders/o-1/split", {"people": 3})
+    assert status == 200, data
+    assert [p["amount"] for p in data["split_plan"]["parts"]] == [33.35, 33.33, 33.33]
+    # Parte 1: metade Pix, metade dinheiro com troco.
+    status, res = caixa("POST", "/api/orders/o-1/partial-payments", {
+        "split_part": 1, "payments": [{"method": "pix", "amount": 13.35}, {"method": "cash", "amount": 50.0}]})
+    assert status == 200, res
+    assert res["change"] == 30.0 and res["remaining"] == 66.66
+    assert {p["method"] for p in db.payments.docs} == {"pix", "cash"}
+    # Parte 3 antes da 2: vale qualquer ordem.
+    assert caixa("POST", "/api/orders/o-1/partial-payments", {
+        "split_part": 3, "payments": [{"method": "credit", "amount": 33.33}]})[0] == 200
+    o = order(db, "o-1")
+    assert [p["status"] for p in o["split_plan"]["parts"]] == ["paid", "open", "paid"]
+    assert o["partial_payments"][0]["split_part"] == 1
+    # A última parte fecha a conta pelo fechamento normal.
+    status, _ = caixa("POST", "/api/orders/o-1/close", {"payments": [{"method": "debit", "amount": 33.33}]})
+    assert status == 200
+    assert order(db, "o-1")["is_closed"] is True
+
+
+def test_parte_ja_paga_e_valor_da_parte_fixo(db):
+    conta_de(db, 90.92)
+    caixa("POST", "/api/orders/o-1/split", {"people": 3})
+    body = {"split_part": 2, "payments": [{"method": "pix", "amount": 33.33}]}
+    assert caixa("POST", "/api/orders/o-1/partial-payments", body)[0] == 200
+    status, data = caixa("POST", "/api/orders/o-1/partial-payments", body)
+    assert status == 409 and "já foi paga" in data["detail"]
+    # Pagamento menor que a parte é recusado (não cobre a parte).
+    status, _ = caixa("POST", "/api/orders/o-1/partial-payments",
+                      {"split_part": 1, "payments": [{"method": "pix", "amount": 10.0}]})
+    assert status == 422
+    assert order(db, "o-1")["split_plan"]["parts"][0]["status"] == "open"
+
+
+def test_conta_mudou_depois_da_divisao(db):
+    conta_de(db, 90.92)
+    caixa("POST", "/api/orders/o-1/split", {"people": 2})
+    caixa("POST", "/api/orders/o-1/items", {"items": [{"product_id": "p-chopp", "quantity": 1}]})
+    status, data = caixa("POST", "/api/orders/o-1/partial-payments",
+                         {"split_part": 1, "payments": [{"method": "pix", "amount": 50.01}]})
+    assert status == 409 and "divida de novo" in data["detail"]
+    # Dividir de novo usa o que falta agora (100,01 + 13,20).
+    _, data = caixa("POST", "/api/orders/o-1/split", {"people": 2})
+    assert [p["amount"] for p in data["split_plan"]["parts"]] == [56.61, 56.60]
+
+
+def test_estorno_devolve_a_parte(db, monkeypatch):
+    conta_de(db, 90.92)
+    caixa("POST", "/api/orders/o-1/split", {"people": 2})
+    _, res = caixa("POST", "/api/orders/o-1/partial-payments",
+                   {"split_part": 1, "payments": [{"method": "pix", "amount": 50.01}]})
+    pid = res["partial_payment"]["id"]
+    status, _ = as_user(ADMIN, "POST", f"/api/orders/o-1/partial-payments/{pid}/reverse", {"reason": "pix errado"})
+    assert status == 200
+    o = order(db, "o-1")
+    assert o["split_plan"]["parts"][0]["status"] == "open" and o["paid_amount"] == 0
+    assert caixa("POST", "/api/orders/o-1/partial-payments",
+                 {"split_part": 1, "payments": [{"method": "cash", "amount": 50.01}]})[0] == 200
+
+
+def test_dividir_o_que_falta_depois_de_parcial(db):
+    conta_de(db, 90.92)
+    caixa("POST", "/api/orders/o-1/partial-payments", {"amount": 40.01, "payments": [{"method": "pix", "amount": 40.01}]})
+    _, data = caixa("POST", "/api/orders/o-1/split", {"people": 4})
+    assert [p["amount"] for p in data["split_plan"]["parts"]] == [15.0, 15.0, 15.0, 15.0]
+
+
+def test_dividir_permissoes_e_limites(db):
+    conta_de(db, 90.92)
+    assert as_user(GARCOM, "POST", "/api/orders/o-1/split", {"people": 2})[0] == 403
+    assert caixa("POST", "/api/orders/o-1/split", {"people": 1})[0] == 422
+    assert caixa("DELETE", "/api/orders/o-1/split")[0] == 200
