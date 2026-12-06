@@ -522,10 +522,25 @@ ${row('Troco considerado', report.total_change)}
 
       <div class="line"></div>
 
+      ${Number(report.employee_receipts?.total || 0) ? `
+      <table>
+        <tr class="strong"><td>RECEBIMENTOS DE FUNCIONÁRIOS</td><td></td></tr>
+        ${row('Dinheiro', report.employee_receipts.cash)}
+        ${row('Pix', report.employee_receipts.pix)}
+        ${row('Cartão', report.employee_receipts.card)}
+        ${row('Total', report.employee_receipts.total)}
+      </table>
+      <p>Quitação de consumo de funcionários: não é venda.</p>
+      <p>Só o dinheiro entra na gaveta.</p>
+
+      <div class="line"></div>
+      ` : ''}
+
       <table>
         ${row('Fundo inicial', report.initial_amount)}
         ${row('Reforços', report.deposits)}
         ${row('Sangrias', report.withdrawals)}
+        ${Number(report.employee_receipts?.cash || 0) ? row('Recebimentos de funcionários (dinheiro)', report.employee_receipts.cash) : ''}
         <tr class="strong">
           <td>ESPERADO NA GAVETA</td>
           <td class="right">${amount(report.expected_cash)}</td>
@@ -1980,6 +1995,13 @@ export default function CashierPage() {
           {preparedClosing && (
             <div className="space-y-3 text-sm">
               <p><strong>Vendas presenciais:</strong> {formatCurrency(preparedClosing.total_sales)}</p>
+              {Number(preparedClosing.employee_receipts?.total || 0) > 0 && (
+                <p><strong>Recebimentos de funcionários (fora das vendas):</strong>{' '}
+                  Dinheiro {formatCurrency(preparedClosing.employee_receipts.cash)} ·
+                  Pix {formatCurrency(preparedClosing.employee_receipts.pix)} ·
+                  Cartão {formatCurrency(preparedClosing.employee_receipts.card)}
+                </p>
+              )}
               <p><strong>Dinheiro esperado na gaveta:</strong> {formatCurrency(preparedClosing.expected_cash)}</p>
               <p><strong>Comandas presenciais abertas:</strong> {preparedClosing.open_orders}</p>
               <label className="flex items-start gap-2 cursor-pointer rounded border p-3">

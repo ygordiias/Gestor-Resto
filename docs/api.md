@@ -174,17 +174,23 @@ Formas de pagamento aceitas: `cash`, `pix`, `credit`, `debit`, `voucher` e `card
 | POST | `/api/invoices` | caixa | Registra nota `{order_id, customer_name, customer_cpf}` com status `mock` (não há emissor fiscal) |
 | GET | `/api/invoices/history` | caixa | Histórico paginado com filtros, **sem** o CPF |
 
-## Crédito de funcionários
+## Consumo de funcionários
+
+Regras em `docs/regras-de-negocio.md` (Consumo de funcionários). Datas `start`/`end` são do dia de operação (AAAA-MM-DD); sem elas, do dia 1º do mês até hoje.
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
-| GET | `/api/employee-credit/employees` | caixa | Funcionários com limite, uso, pago, em aberto e atrasado do mês |
+| GET | `/api/employee-credit/overview?start=&end=` | caixa | Todos os funcionários: limite, usado e disponível do mês, em aberto, aviso de prazo, bloqueio e totais do período |
+| GET | `/api/employee-credit/employees` | caixa | O mesmo que `overview` sem período (compatibilidade) |
+| GET | `/api/employee-credit/employees/{id}/statement?start=&end=` | caixa | Extrato do período: saldo anterior, lançamentos com saldo corrido e totais |
+| POST | `/api/employee-credit/purchases` | caixa | Lança consumo `{employee_id, request_id, items, exception?: {reason, admin_email?, admin_password?}}`. Bloqueio: 409 com `detail = {code: limit\|overdue\|exception_cap\|inactive, message, limit, used, available, attempt, exception_room, can_exception}` |
+| POST | `/api/employee-credit/employees/{id}/settlements` | caixa (folha: admin) | Quitação `{request_id, amount, method: cash\|pix\|card\|payroll, note}` |
 | POST | `/api/employee-credit/employees` | admin | Cadastra `{name, monthly_limit, discount_pct}` |
 | PUT | `/api/employee-credit/employees/{id}` | admin | Altera limite, desconto e ativo |
-| GET | `/api/employee-credit/employees/{id}/statement?month=AAAA-MM` | admin | Extrato do mês |
-| POST | `/api/employee-credit/purchases` | caixa | Lança consumo `{employee_id, request_id, items}` (idempotente pelo `request_id`) |
-| POST | `/api/employee-credit/employees/{id}/settlements` | admin | Acerto manual `{request_id, month, amount, note}` |
 | POST | `/api/employee-credit/employees/{id}/void-purchase` | admin | Estorna um consumo `{request_id, purchase_id, note}` |
+| GET / PUT | `/api/employee-credit/settings` | caixa lê, admin altera | `{settle_day, exception_cap}` |
+
+O fechamento do caixa (`/api/cash-register/preview` e `/close`) traz `employee_receipts: {cash, pix, card, total}`; `expected_cash` inclui só `cash`.
 
 ## Tarefas operacionais
 
