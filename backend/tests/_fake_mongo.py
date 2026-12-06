@@ -2,7 +2,7 @@
 
 Cobre só o que o Gestor usa nos fluxos testados: find/find_one com filtros
 simples ($ne, $in, $gte, $lte, $exists, $type, $or), insert, update ($set,
-$inc, $push, $addToSet, upsert), delete, count_documents e índices únicos
+$inc, $push, $pull, $addToSet, upsert), delete, count_documents e índices únicos
 (inclusive parciais).
 """
 import copy
@@ -12,7 +12,13 @@ from pymongo.errors import DuplicateKeyError
 
 def _get(doc, dotted):
     cur = doc
-    for part in dotted.split("."):
+    parts = dotted.split(".")
+    for i, part in enumerate(parts):
+        if isinstance(cur, list) and not part.isdigit():
+            # "transactions.id" numa lista: os valores de cada elemento, como no MongoDB.
+            rest = ".".join(parts[i:])
+            found = [_get(x, rest) for x in cur if isinstance(x, dict)]
+            return [x for x in found if x is not _MISSING]
         if not isinstance(cur, dict) or part not in cur:
             return _MISSING
         cur = cur[part]
@@ -31,7 +37,7 @@ def _cond(value, cond):
         for op, arg in cond.items():
             present = value is not _MISSING
             v = value if present else None
-            if op == "$ne" and v == arg:
+            if op == "$ne" and (v == arg or (isinstance(v, list) and arg in v)):
                 return False
             if op == "$in" and v not in arg:
                 return False
@@ -176,6 +182,9 @@ class Collection:
                     doc[k] = doc.get(k, 0) + v
                 elif op == "$push":
                     doc.setdefault(k, []).append(copy.deepcopy(v))
+                elif op == "$pull":
+                    # Só a forma usada no Gestor: {"lista": {"campo": valor}}.
+                    doc[k] = [x for x in doc.get(k, []) if not (isinstance(x, dict) and match(x, v))]
                 elif op == "$addToSet":
                     lst = doc.setdefault(k, [])
                     if v not in lst:

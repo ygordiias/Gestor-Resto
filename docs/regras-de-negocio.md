@@ -236,15 +236,18 @@ Fonte: `server.py` (`_compute_recipe_cost`, `get_product_cmv`, `cmv_report`).
 - Produto sem receita aparece com custo zero e margem de 100%.
 - `GET /api/reports/profit` não usa o CMV: estima custo fixo de 35% das vendas.
 
-## Crédito de funcionários
+## Consumo de funcionários
 
-Fonte: `financial_modules.py`.
+Fonte: `employee_credit.py`. Tela: Caixa › "Consumo de funcionários".
 
-- Consumo a prazo, fora da gaveta. Não é pagamento do caixa nem comanda do salão, **não** baixa estoque e não vai para cozinha ou bar (V1).
-- Cada funcionário tem limite mensal e desconto percentual. O mês segue o horário de São Paulo.
-- Consumo acima do limite é recusado. Saldo em aberto de mês anterior bloqueia novos consumos até o acerto.
-- O acerto é manual, com observação obrigatória. O sistema **não** desconta do salário.
-- Estorno de consumo preserva o histórico. Lançamentos são idempotentes pelo `request_id` (duplo clique não lança duas vezes).
+- Consumo de funcionário **não é venda**: não entra em vendas, nos 10% nem no faturamento, não baixa estoque e não vai para cozinha ou bar.
+- Cada funcionário tem limite mensal e desconto percentual. O mês é o do **dia de operação** (virada às 05:00, igual ao Nº do pedido): um consumo à 01:00 do dia 1º conta no mês anterior.
+- **Saldo do mês anterior:** há prazo até o dia 10 do mês seguinte (configurável na aba Cadastro, de 1 a 28). Dentro do prazo a tela só avisa: "saldo de novembro/2026 em aberto: R$ X, quitar até dia 10". A partir do dia seguinte ao prazo, com saldo em aberto, consumo novo é bloqueado. Saldo de dois meses atrás está sempre vencido.
+- **Bloqueio por limite:** a mensagem mostra limite, usado, disponível e o valor do consumo.
+- **Exceção:** consumo acima do limite ou com saldo vencido passa com liberação de um admin: o admin logado libera direto; o caixa digita na hora e-mail e senha de um admin, sem trocar de usuário. Motivo obrigatório. Teto: R$ 50,00 acima do limite no mês, por funcionário (configurável). Acima disso, só aumentando o limite no cadastro. O extrato mostra quem liberou e o motivo.
+- **Quitação:** dinheiro, Pix e cartão (caixa ou admin, com caixa aberto) e desconto em folha (só admin). Quita os meses mais antigos primeiro; parcial vale. Dinheiro, Pix e cartão aparecem no fechamento do caixa em "Recebimentos de funcionários", separados por forma; só o dinheiro entra no esperado da gaveta. Desconto em folha não entra no caixa. O sistema **não** desconta do salário: o registro só anota o que foi descontado.
+- **Consulta:** caixa e admin veem a visão geral de todos e o extrato de cada um, por período, com saldo corrido, impressão e CSV. Cadastro, limite, desconto, estorno e regras só o admin altera.
+- Estorno de consumo preserva o histórico. Consumo e quitação são idempotentes pelo `request_id` (duplo clique não lança duas vezes).
 
 ## Pedidos online pelo cardápio público
 
