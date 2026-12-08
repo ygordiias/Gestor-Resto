@@ -107,6 +107,11 @@ async def startup_validate_db():
             f"Comandas físicas {tab_min} a {tab_max} verificadas. "
             f"Novos cadastros: {created_tabs}"
         )
+        # Bot: avisa no log os lanches do cardápio sem referência (não impede o início).
+        try:
+            await bot_verificar_referencias(db)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[BOT] conferência das referências falhou (%s)", type(exc).__name__)
 
         # Superadmin inicial: só via variáveis de ambiente e só se não existir
         # nenhum superadmin. Nunca derruba o servidor (ver bootstrap.py).
@@ -5125,6 +5130,10 @@ register_operational_routes(
     require_role,
     UserRole
 )
+
+# Atendente virtual do EMAÚS (Fase 5): rotas de teste em /api/bot (só admin)
+from bot.rotas import register_bot_routes, verificar_referencias as bot_verificar_referencias
+register_bot_routes(api_router, lambda: db, require_role, UserRole)
 
 # Integração NostFood (iFood/99): rotas em /api/integrations/nostfood
 nostfood.register(api_router, app, sys.modules[__name__])

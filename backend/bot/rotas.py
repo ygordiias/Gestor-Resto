@@ -1,0 +1,161 @@
+"""Rotas do bot (só admin), em /api/bot. Sem ligação com o WhatsApp por enquanto.
+
+- POST /bot/conversar  conversa de teste pelo Gestor
+- GET  /bot/config     link da loja, categorias que contam como lanche, IA
+- PUT  /bot/config
+- GET  /bot/status     lanches do cardápio sem referência no bot e referências
+                       ainda não revisadas
+"""
+import hashlib
+import logging
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import List, Literal, Optional
+
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field
+
+import order_numbers
+from . import cerebro, ia, nomes
+
+logger = logging.getLogger("bot")
+
+CONFIG_ID = "bot"
+# Categorias marcadas na 1ª vez (antes de o admin salvar): hambúrgueres e
+# especiais (peixe, frango, vegano), que também têm nome bíblico.
+_CATEGORIA_LANCHE_PADRAO = re.compile(r"hamb|burger|lanche|especia|artesana|vegan|peixe|frango|tilapia")
+
+
+class BotConversa(BaseModel):
+    mensagem: str = Field(min_length=1, max_length=1000)
+    nome: Optional[str] = Field(default=None, max_length=80)
+    telefone: Optional[str] = Field(default=None, max_length=30)
+    tratamento: Optional[Literal["irmao", "irma"]] = None
+
+
+class BotConfig(BaseModel):
+    link_loja: Optional[str] = Field(default=None, max_length=300)
+    categorias_lanche: List[str] = Field(default_factory=list)
+    ia_ativa: bool = False
+
+
+async def ler_config(db) -> dict:
+    salvo = await db.settings.find_one({"_id": CONFIG_ID}, {"_id": 0}) or {}
+    categorias = await db.categories.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(None)
+    marcadas = salvo.get("categorias_lanche")
+    if marcadas is None:
+        marcadas = [c["id"] for c in categorias if _CATEGORIA_LANCHE_PADRAO.search(nomes.normalizar(c.get("name")))]
+    return {"link_loja": salvo.get("link_loja") or None, "categorias_lanche": marcadas,
+            "ia_ativa": bool(salvo.get("ia_ativa")), "categorias": categorias,
+            "padrao": salvo.get("categorias_lanche") is None}
+
+
+async def carregar_contexto(db, config: dict) -> cerebro.Contexto:
+    produtos = await db.products.find(
+        {}, {"_id": 0, "id": 1, "name": 1, "description": 1, "price": 1, "is_available": 1,
+             "type": 1, "category_id": 1, "deleted": 1}).to_list(None)  # deleted: o Contexto separa
+    publica = await db.settings.find_one({"_id": "public_config"}, {"_id": 0}) or {}
+    return cerebro.Contexto(produtos=produtos, categorias_lanche=set(config["categorias_lanche"]),
+                            horario=publica.get("hours") or None, aberto=publica.get("open"),
+                            link_loja=config["link_loja"])
+
+
+def comparar_cardapio(ctx: cerebro.Contexto) -> dict:
+    """Lanches do cardápio sem referência e referências que não estão no cardápio."""
+    lanches = [p for p in ctx.produtos if p.get("category_id") in ctx.categorias_lanche and p.get("name")]
+    sem_referencia = sorted({p["name"] for p in lanches if not nomes.referencia_de(p["name"])})
+    fora = sorted(r["nome"] for r in nomes.referencias()
+                  if not any(nomes.nomes_iguais(p["name"], r["nome"]) for p in lanches))
+    nao_revisadas = [r["nome"] for r in nomes.referencias() if not r.get("revisado")]
+    return {"lanches_sem_referencia": sem_referencia, "referencias_fora_do_cardapio": fora,
+            "referencias_nao_revisadas": nao_revisadas}
+
+
+async def verificar_referencias(db) -> dict:
+    """Usado no início do servidor e na tela: registra aviso no log."""
+    resultado = comparar_cardapio(await carregar_contexto(db, await ler_config(db)))
+    if resultado["lanches_sem_referencia"]:
+        logger.warning("[BOT] lanches do cardápio sem referência no bot: %s",
+                       ", ".join(resultado["lanches_sem_referencia"]))
+    return resultado
+
+
+def _telefone_hash(telefone: Optional[str]) -> Optional[str]:
+    digitos = re.sub(r"\D", "", telefone or "")
+    return hashlib.sha256(digitos.encode()).hexdigest() if digitos else None
+
+
+async def _primeira_do_dia(db, telefone: Optional[str]) -> bool:
+    """1ª mensagem do dia de operação (vira às 05:00) deste telefone."""
+    chave = _telefone_hash(telefone)
+    if not chave:
+        return False
+    dia = order_numbers.business_date(datetime.now(timezone.utc), await order_numbers.start_hour(db))
+    antes = await db.bot_sessoes.find_one({"telefone_hash": chave}, {"_id": 0, "dia": 1})
+    if antes and antes.get("dia") == dia:
+        return False
+    await db.bot_sessoes.update_one({"telefone_hash": chave}, {"$set": {"dia": dia}}, upsert=True)
+    return True
+
+
+async def atender(db, mensagem: str, cliente: Optional[dict] = None) -> dict:
+    """Ponto de entrada do bot (a rota de teste hoje; o WhatsApp na 5B)."""
+    config = await ler_config(db)
+    ctx = await carregar_contexto(db, config)
+    saudar = await _primeira_do_dia(db, (cliente or {}).get("telefone"))
+    resposta = cerebro.responder(mensagem, ctx, cliente, saudar)
+    resposta["ia"] = False
+    if resposta["intencao"] == "fora_do_escopo":
+        texto = await ia.responder(mensagem, ctx, config["ia_ativa"])
+        if texto:
+            resposta.update(texto=texto, ia=True)
+    return resposta
+
+
+def register_bot_routes(api_router, get_db, require_role, UserRole):
+    admin = require_role([UserRole.ADMIN])
+
+    @api_router.post("/bot/conversar")
+    async def bot_conversar(data: BotConversa, current_user: dict = Depends(admin)):
+        db = get_db()
+        cliente = {"nome": data.nome, "telefone": data.telefone, "tratamento": data.tratamento}
+        resposta = await atender(db, data.mensagem, cliente)
+        # Histórico do teste, sem telefone nem nome do cliente.
+        texto_salvo = resposta["texto"]
+        primeiro_nome = (data.nome or "").strip().split(" ")[0]
+        if primeiro_nome:
+            texto_salvo = texto_salvo.replace(primeiro_nome, "{nome}")
+        await db.bot_conversas.insert_one({
+            "id": str(uuid.uuid4()), "at": datetime.now(timezone.utc).isoformat(),
+            "mensagem": data.mensagem, "resposta": texto_salvo, "intencao": resposta["intencao"],
+            "lanche": resposta["lanche"], "ia": resposta["ia"], "por_id": current_user.get("id"),
+            "por_nome": current_user.get("name"), "origem": "teste_admin",
+        })
+        return resposta
+
+    @api_router.get("/bot/config")
+    async def bot_ler_config(current_user: dict = Depends(admin)):
+        config = await ler_config(get_db())
+        config["ia"] = {"chave_configurada": ia.chave_configurada(), "modelo": ia.modelo()}
+        return config
+
+    @api_router.put("/bot/config")
+    async def bot_salvar_config(data: BotConfig, current_user: dict = Depends(admin)):
+        db = get_db()
+        link = (data.link_loja or "").strip() or None
+        if link and not re.match(r"^https?://\S+$", link):
+            raise HTTPException(status_code=422, detail="Link da loja deve começar com http:// ou https://")
+        existentes = {c["id"] for c in await db.categories.find({}, {"_id": 0, "id": 1}).to_list(None)}
+        desconhecidas = [c for c in data.categorias_lanche if c not in existentes]
+        if desconhecidas:
+            raise HTTPException(status_code=422, detail="Categoria não encontrada")
+        await db.settings.update_one({"_id": CONFIG_ID}, {"$set": {
+            "link_loja": link, "categorias_lanche": list(dict.fromkeys(data.categorias_lanche)),
+            "ia_ativa": data.ia_ativa, "updated_at": datetime.now(timezone.utc).isoformat(),
+            "updated_by": current_user.get("name")}}, upsert=True)
+        return await bot_ler_config(current_user)
+
+    @api_router.get("/bot/status")
+    async def bot_status(current_user: dict = Depends(admin)):
+        return await verificar_referencias(get_db())

@@ -1,0 +1,78 @@
+# Atendente virtual do EMAÚS (bot)
+
+Fonte: `backend/bot/`. Fase 5. **Ainda não está ligado ao WhatsApp**: hoje o admin conversa com ele pela tela **Bot EMAÚS** do Gestor. A ligação com o WhatsApp oficial é a fase 5B.
+
+Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), que fica fora deste repositório.
+
+## Arquivos
+
+| Arquivo | O que é |
+|---|---|
+| `persona_emaus.md` | Personalidade e regras do atendimento. Serve de instrução para a IA quando ela for ligada. |
+| `referencias_cardapio.json` | Origem do nome de cada lanche: `nome`, `origem_do_nome`, `referencia`, `resumo`, `gancho`, `revisado`. `referencia: null` = o nome não vem da Bíblia (Keto). |
+| `nomes.py` | Lista fixa dos lanches, normalização e busca do nome na mensagem. |
+| `cerebro.py` | `responder(mensagem, contexto, cliente, saudar)`: regras fixas, sem banco e sem IA. |
+| `ia.py` | Conversa geral pela API do Claude, **desligada por padrão**. |
+| `rotas.py` | Rotas `/api/bot/*` (só admin), leitura do banco e a conferência das referências. |
+
+## Regras
+
+- **Origem do nome do lanche sempre pelo JSON, nunca por IA.** A 1ª frase responde a origem com o resumo e a referência (ex.: "O lanche Jonas leva o nome do profeta Jonas (Jonas 1–3): profeta que..."). Só depois oferece ingredientes ou link. Nessa resposta não vai saudação antes.
+- Perguntas de origem reconhecidas: "por que chama", "pq chama", "de onde vem o nome", "quem foi", "o que significa", "é da bíblia", "explica o nome", "origem", "história".
+- **"O jonas é de quê?" é pergunta de ingrediente**, assim como "o que vem no", "ingredientes" e "feito de". A resposta usa a descrição do produto no Gestor e nunca a origem do nome.
+- **Nomes:** compara sem acento, sem maiúsculas e ignorando parênteses ("Noé (vegano)" = "Noé").
+  - Erro de uma letra só vale para nomes com 6 letras ou mais (sansao, gideao, moises, matheus).
+  - Os nomes curtos precisam bater exatos, para "estar" não virar Ester nem "amanhã" virar Maná.
+  - Só "Salomão" responde as duas versões, Rei e Príncipe.
+- **Casos especiais da origem do nome:**
+  - **Keto:** "é a nossa opção low carb, e o nome não vem da Bíblia".
+  - **Lanche que não existe:** "não encontrei um lanche chamado X" e oferece o cardápio.
+  - **Lanche do cardápio sem referência:** "ainda não tenho a história do nome", sem inventar.
+  - **`revisado: false`:** responde normalmente e grava o aviso `[BOT] referência ainda não revisada pelo dono: X` no log.
+- **Dados do Gestor:** preço, ingredientes, disponibilidade e horário vêm sempre do banco: `products`, e o horário de `settings.public_config` (`hours`, `open`).
+  - Sem descrição, sem horário ou com produto indisponível, o bot diz que vai confirmar com a equipe, ou que o item está indisponível.
+- **Saudação:** "Paz do Senhor, {nome}! 🙏" na 1ª mensagem do dia daquele telefone (o dia vira às 05:00) ou quando o cliente cumprimenta.
+  - "irmão/irmã" só aparece com o campo `tratamento` preenchido.
+- **Atendente humano:** reclamação, cancelamento, reembolso, alergia, item errado ou atrasado, pedido de atendente. A resposta vem com `encaminhar_humano: true`.
+- **Cartão:** nunca pede nem aceita dados de cartão.
+- **Bebidas:** 0% álcool, apresentadas como diferencial.
+- **Batata de bonificação:** só em pedidos diretos (site/WhatsApp).
+- **Link da loja:** configurável na tela. Vazio, o bot diz "Pode pedir pelo nosso site." sem link.
+- **Produto excluído** (exclusão lógica, campo `deleted` da PR #18): para o bot ele não existe. Some do cardápio, preço, recomendação, ingredientes, bebidas, do texto enviado à IA e do quadro "Lanches sem referência", e passa a contar como "fora do cardápio". Perguntar a origem do nome dele dá "Não encontrei esse lanche no nosso cardápio", sem repetir o nome. Se outro produto ativo tiver o mesmo nome, vale o ativo.
+- **Fora das regras:** "Posso te mandar o cardápio ou chamar um atendente da casa". Com a IA ligada, essa é a única intenção que vai para o Claude.
+
+## Categorias que contam como lanche
+
+São editáveis na tela. Enquanto o admin não salvar, vêm marcadas as categorias com "hamb", "burger", "lanche", "especia", "artesana", "vegan", "peixe", "frango" ou "tilapia" no nome (hambúrgueres e especiais).
+
+Elas definem:
+- o quadro **"Lanches sem referência no bot"**;
+- a lista do cardápio que o bot manda;
+- quais lanches ele reconhece além da lista fixa.
+
+No início do servidor, os lanches dessas categorias sem referência vão para o log como aviso.
+
+## IA (Claude): desligada por padrão
+
+Ela só é usada se existirem as duas coisas:
+1. `ANTHROPIC_API_KEY` no `.env` do backend;
+2. **IA ligada** na tela.
+
+Para ligar, também é preciso instalar o SDK no backend (`pip install anthropic`). Ele não está no `requirements.txt` de propósito, para não mudar o deploy enquanto a IA estiver desligada.
+
+- **Modelo:** `BOT_CLAUDE_MODEL`, com padrão `claude-opus-5-5` e esforço `low`.
+- **Instrução para a IA:** a persona mais os dados do Gestor (cardápio e horário).
+- **Recusa do modelo:** o pedido usa a reserva automática da API (`fallbacks: "default"`).
+- **Qualquer erro, recusa ou falta do SDK:** o bot responde pela regra.
+
+## Dados guardados
+
+| Coleção | O que guarda |
+|---|---|
+| `bot_conversas` | Histórico das conversas de teste: mensagem, resposta, intenção, lanche e quem testou. **Não guarda** o telefone nem o nome do cliente; na resposta, o nome vira `{nome}`. |
+| `bot_sessoes` | Hash SHA-256 do telefone e o dia da última saudação. |
+| `settings._id = "bot"` | `link_loja`, `categorias_lanche` e `ia_ativa`. |
+
+## Revisar as referências
+
+Cada entrada começa com `revisado: false`. Depois de conferir a referência bíblica, mude para `true` no `referencias_cardapio.json`. A tela mostra quais faltam.

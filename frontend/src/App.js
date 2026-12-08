@@ -22,6 +22,7 @@ import TechnicalSheetsPage from './pages/TechnicalSheetsPage';
 import TechnicalSheetFormPage from './pages/TechnicalSheetFormPage';
 import TechnicalSheetViewPage from './pages/TechnicalSheetViewPage';
 import CMVReportPage from './pages/CMVReportPage';
+import BotPage from './pages/BotPage';
 import FinanceiroPage from './pages/FinanceiroPage';
 import ProductionPage from './pages/ProductionPage';
 import ClienteApp from './cliente/ClienteApp';
@@ -241,6 +242,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedRoles={['admin']}>
             <CMVReportPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/bot"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <BotPage />
           </ProtectedRoute>
         }
       />
