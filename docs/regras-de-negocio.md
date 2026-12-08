@@ -214,16 +214,25 @@ Itens cancelados antes da baixa nunca têm baixa.
 ### Como a baixa é calculada
 
 - Produto **com receita** (`recipes`): baixa de cada ingrediente, quantidade da receita × quantidade vendida, somando ingredientes repetidos. Todos os saldos são conferidos antes; se faltar algum, nenhum é baixado.
+- **Unidade do ingrediente** (opcional: g, kg, ml, L, un): a quantidade é convertida para a unidade do insumo (150 g num insumo em kg baixa 0,15). Sem unidade (receitas antigas), vale a unidade do insumo, como antes. A receita só é salva com unidade compatível com o insumo. A mesma conversão vale no custo e na devolução.
 - Produto **sem receita**, mas com item de estoque ligado por `product_id`: baixa do próprio item.
 - Produto sem receita e sem estoque: nada acontece.
+- Item de estoque **excluído** não recebe baixa nem devolução e não gera alerta.
 
-### Saldo insuficiente (estado atual na `main`)
+### Saldo insuficiente: nunca bloqueia
 
-- Ao **lançar** o pedido, `validate_stock` recusa (400) se o item de estoque ligado direto ao produto estiver zerado ou com menos que o pedido. Produtos controlados só por receita não são conferidos nesse momento.
-- No **KDS**, marcar `delivered` com ingrediente faltando devolve erro 400 e o status não muda.
-- No **fechamento da comanda**, a falta de saldo só gera aviso no log: a comanda fecha, mas o item fica sem baixa e sem registro visível.
+- Falta de saldo **nunca impede** venda, pedido, entrega no KDS ou fechamento. A baixa acontece mesmo assim e o estoque pode ficar **negativo**.
+- Ao **lançar** (garçom, caixa, venda de balcão, pedido online manual), `validate_stock` só confere e devolve avisos em `stock_warnings` na resposta, somando o consumo de todos os itens (receita e estoque próprio). As telas mostram o aviso; o pedido do site só registra no log.
+- Item de estoque com saldo negativo aparece na tela de Estoque no quadro **"Saldo negativo"** e com selo no cartão.
+- Insumo inexistente na receita fica sem baixa (só aquele insumo) e aparece como "receita incompleta" no CMV.
+- Pedidos NostFood: a falta de saldo também baixa e deixa negativo; `stock_pending` fica só para item sem ligação ou erro inesperado.
 
-**Decisão já tomada (PR #5, `fix/estoque-cmv`, ainda não integrado):** a falta de saldo **nunca bloqueia** a baixa; o estoque pode ficar negativo e a falha é registrada e mostrada na tela de Estoque. O aviso ao lançar só avisa. A conversão de unidade só vale quando a receita informa a unidade. As respostas de CMV mantêm o formato e só ganham campos novos. Fica para depois: o mesmo problema de unidade nas receitas de produção.
+### Exclusão lógica (cardápio e estoque)
+
+- Só admin e superadmin (pelo token). Motivo obrigatório. Nada é apagado: o documento ganha `deleted`, `deleted_reason`, `deleted_by`, `deleted_at` e uma entrada em `deletion_history`; restaurar acrescenta outra entrada.
+- Produto excluído some do cardápio, do PDV, do site/bot (`/public/cardapio`), das vendas pelo caixa, do consumo de funcionários e do CMV. Pedidos antigos guardam nome e preço, então os relatórios não mudam.
+- Insumo usado em receita mostra quais produtos o usam e pede confirmação. Excluído, ele sai das listas e alertas e deixa de receber baixa; as receitas continuam com o último custo dele e aparecem como "receita incompleta: <insumo> (excluído)".
+- Custo unitário do estoque tem até 4 casas (R$ 0,0420 por grama).
 
 ### Alertas
 
@@ -240,15 +249,19 @@ Itens cancelados antes da baixa nunca têm baixa.
 
 Fonte: `server.py` (`_compute_recipe_cost`, `get_product_cmv`, `cmv_report`).
 
-- **Custo do produto** = soma de (quantidade do ingrediente na receita × `unit_cost` do item de estoque).
-- **Lucro** = preço de venda − custo. **Margem** = lucro ÷ preço × 100.
-- `GET /api/cmv/report` lista todos os produtos com `has_recipe`.
-- Na `main` não há conversão de unidade: a quantidade da receita precisa estar na **mesma unidade** do item de estoque (ex.: estoque em kg, receita em kg).
+Regras puras em `cmv.py`.
+
+- **Origem do custo**, nesta ordem: (1) receita (`recipes`) com ingredientes; (2) senão, o item de estoque próprio do produto (`stock.product_id`), se tiver `unit_cost` > 0; (3) senão, o custo manual do cadastro (`products.cost`) > 0. O relatório mostra a origem (`receita`, `estoque`, `manual`).
+- **Custo da receita** = soma de (quantidade convertida para a unidade do insumo × `unit_cost`).
+- **Receita incompleta:** ingrediente com insumo excluído (mantém o último custo, nome com "(excluído)"), inexistente, com custo 0 ou unidade incompatível (esses três entram com custo 0) e aparece em `incomplete_ingredients` com o nome. Receita cujo total dá 0 fica "sem custo".
+- **Sem custo:** `cost`, lucro e margens vêm `null` ("—" na tela) e o produto fica fora de CMV médio, margem média e mais lucrativo. Os cards mostram "X de N com custo". Não existe mais "margem 100%" para quem não tem custo.
+- **Margem por canal** (Salão, Web/WhatsApp, 99, iFood) = preço − taxa da plataforma configurada no Financeiro − custo, em R$ e % do preço. Os 10% de serviço ficam de fora.
+- `GET /api/recipes/unit-check` lista receitas antigas com quantidade suspeita (ex.: 150 sem unidade num insumo em kg). Nada é corrigido automaticamente.
 - A **ficha técnica** (`technical_sheets`, modo de montagem) é separada da **receita de custo** (`recipes`). Só a receita entra no CMV e na baixa.
 
 **Pontos de atenção:**
-- Produto sem receita aparece com custo zero e margem de 100%.
 - `GET /api/reports/profit` não usa o CMV: estima custo fixo de 35% das vendas.
+- O custo por item dos pedidos NostFood (`nostfood_integration._item_unit_cost`) ainda usa só receita e custo manual (sem o item de estoque próprio).
 
 ## Consumo de funcionários
 

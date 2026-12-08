@@ -20,6 +20,7 @@ import {
   preBillLineExtras,
 } from '../components/CashierBilling';
 import { orderSummary } from '../lib/billing';
+import { stockWarningsText } from '../lib/cmv';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
@@ -1229,6 +1230,8 @@ export default function CashierPage() {
         items: payloadItems,
       });
       toast.success(`Pedido online criado: ${res.data.platform.toUpperCase()} #${res.data.external_order_number}`);
+      const stockWarning = stockWarningsText(res);
+      if (stockWarning) toast.warning(stockWarning, { duration: 8000 });
       setOnlineDialogOpen(false);
       await fetchData();
     } catch (e) {

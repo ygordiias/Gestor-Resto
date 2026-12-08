@@ -453,7 +453,7 @@ def register_employee_credit_routes(api_router, db, require_role, UserRole, auth
         discount = Decimal(str(employee.get("discount_pct", 0)))
         for pid, qty in aggregated.items():
             product = by_id.get(pid)
-            if not product or product.get("is_available") is False:
+            if not product or product.get("is_available") is False or product.get("deleted"):
                 raise HTTPException(status_code=422, detail="Produto não encontrado ou indisponível")
             unit_cents = cents(product["price"])
             line_cents = int((Decimal(unit_cents * qty) * (Decimal("100") - discount) / Decimal("100"))

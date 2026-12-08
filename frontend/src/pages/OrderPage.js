@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import api, { productsAPI, categoriesAPI, ordersAPI, tablesAPI, promotionsAPI } from '../lib/api';
 import { cn, formatCurrency, getStatusLabel, getStatusColor } from '../lib/utils';
 import { bestPromoFor, hasPromo, promoLabel } from '../lib/billing';
+import { stockWarningsText } from '../lib/cmv';
 import { useAuth } from '../contexts/AuthContext';
 import socketService, { playNotificationSound } from '../lib/socket';
 import { toast } from 'sonner';
@@ -290,9 +291,12 @@ export default function OrderPage() {
       };
 
       // Comandas físicas precisam de confirmação real do servidor; nunca enfileirar offline.
-      if (selectedTab !== 'traditional') await api.post('/orders', orderData);
-      else await ordersAPI.create(orderData);
+      const res = selectedTab !== 'traditional'
+        ? await api.post('/orders', orderData)
+        : await ordersAPI.create(orderData);
       toast.success('Pedido enviado com sucesso!');
+      const stockWarning = stockWarningsText(res);
+      if (stockWarning) toast.warning(stockWarning, { duration: 8000 });
       setCart([]);
       await fetchTableOrders();
     } catch (error) {

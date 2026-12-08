@@ -16,7 +16,7 @@ import json
 import hashlib
 import math
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 from typing import List, Optional
 import uuid
 from datetime import datetime, timezone, timedelta
@@ -35,6 +35,7 @@ import order_numbers
 import kiosk_sessions
 import promotions
 import sobre
+import cmv
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -270,7 +271,12 @@ class StockItemBase(BaseModel):
     unit: StockUnit
     min_quantity: float = 5
     max_quantity: float = 100
-    unit_cost: float = 0  # CMV: custo unitario do item de estoque (R$ por unidade de medida)
+    unit_cost: float = 0  # CMV: custo unitario do item de estoque (R$ por unidade de medida, 4 casas)
+
+    @field_validator("unit_cost")
+    @classmethod
+    def _unit_cost_4_casas(cls, v):
+        return cmv.round_unit_cost(v)
 
 class StockItem(StockItemBase):
     model_config = ConfigDict(extra="ignore")
@@ -674,11 +680,71 @@ async def delete_category(category_id: str, current_user: dict = Depends(require
     await db.categories.delete_one({"id": category_id})
     return {"message": "Category deleted"}
 
+# ==================== EXCLUSÃO LÓGICA (cardápio e estoque) ====================
+# Nada é apagado do banco: o documento ganha deleted=True, motivo, autor e data,
+# e cada exclusão/restauração entra em deletion_history. Pedidos antigos guardam
+# nome e preço do item, então os relatórios continuam iguais.
+NOT_DELETED = {"deleted": {"$ne": True}}
+DELETION_FIELDS = {"deleted", "deleted_at", "deleted_by", "deleted_reason", "deletion_history"}
+
+
+class DeletionRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+    confirm: bool = False  # estoque: confirma a exclusão de insumo usado em receita
+
+
+class RestoreRequest(BaseModel):
+    reason: Optional[str] = Field(default=None, max_length=300)
+
+
+def _actor(user: dict) -> dict:
+    return {"id": user.get("id"), "name": user.get("name"), "role": user.get("role")}
+
+
+async def _soft_delete(collection, doc_id: str, reason: str, user: dict) -> dict:
+    now = datetime.now(timezone.utc).isoformat()
+    entry = {"action": "excluido", "reason": reason.strip(), "by": _actor(user), "at": now}
+    result = await collection.update_one(
+        {"id": doc_id, **NOT_DELETED},
+        {"$set": {"deleted": True, "deleted_at": now, "deleted_by": entry["by"], "deleted_reason": entry["reason"]},
+         "$push": {"deletion_history": entry}})
+    if result.matched_count == 0:
+        if await collection.find_one({"id": doc_id}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=409, detail="Já está excluído")
+        raise HTTPException(status_code=404, detail="Não encontrado")
+    return await collection.find_one({"id": doc_id}, {"_id": 0})
+
+
+async def _restore(collection, doc_id: str, reason: Optional[str], user: dict) -> dict:
+    now = datetime.now(timezone.utc).isoformat()
+    entry = {"action": "restaurado", "reason": (reason or "").strip() or None, "by": _actor(user), "at": now}
+    result = await collection.update_one(
+        {"id": doc_id, "deleted": True},
+        {"$set": {"deleted": False, "deleted_at": None, "deleted_by": None, "deleted_reason": None},
+         "$push": {"deletion_history": entry}})
+    if result.matched_count == 0:
+        if await collection.find_one({"id": doc_id}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=409, detail="Não está excluído")
+        raise HTTPException(status_code=404, detail="Não encontrado")
+    return await collection.find_one({"id": doc_id}, {"_id": 0})
+
+
+def _sellable(product: Optional[dict]) -> bool:
+    """Produto pode ser vendido: existe, está disponível e não foi excluído."""
+    return bool(product) and product.get("is_available") is not False and not product.get("deleted")
+
+
 # ==================== PRODUCT ROUTES ====================
 @api_router.get("/products", response_model=List[dict], dependencies=[Depends(require_role(STAFF_ROLES))])
 async def get_products():
-    products = await db.products.find({}, {"_id": 0}).to_list(500)
+    products = await db.products.find(NOT_DELETED, {"_id": 0}).to_list(500)
     return products
+
+@api_router.get("/products/deleted", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+async def get_deleted_products():
+    """Produtos excluídos (com motivo, autor, data e histórico), para restaurar."""
+    products = await db.products.find({"deleted": True}, {"_id": 0}).to_list(1000)
+    return sorted(products, key=lambda p: p.get("deleted_at") or "", reverse=True)
 
 @api_router.get("/products/{product_id}", dependencies=[Depends(require_role(STAFF_ROLES))])
 async def get_product(product_id: str):
@@ -697,13 +763,31 @@ async def create_product(product_data: ProductBase, current_user: dict = Depends
 
 @api_router.put("/products/{product_id}")
 async def update_product(product_id: str, product_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
-    await db.products.update_one({"id": product_id}, {"$set": product_data})
+    # Exclusão e restauração só pelas rotas próprias (motivo, autor e histórico).
+    product_data = {k: v for k, v in product_data.items() if k not in DELETION_FIELDS and k not in ("id", "_id")}
+    if "cost" in product_data:
+        try:
+            product_data["cost"] = round(float(product_data["cost"] or 0), 2)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Custo inválido")
+        if product_data["cost"] < 0:
+            raise HTTPException(status_code=422, detail="Custo não pode ser negativo")
+    if product_data:
+        await db.products.update_one({"id": product_id}, {"$set": product_data})
     return {"message": "Product updated"}
 
 @api_router.delete("/products/{product_id}")
-async def delete_product(product_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
-    await db.products.delete_one({"id": product_id})
-    return {"message": "Product deleted"}
+async def delete_product(product_id: str, data: DeletionRequest, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Exclusão lógica: some do cardápio, PDV, site e listas; continua nos relatórios antigos."""
+    product = await _soft_delete(db.products, product_id, data.reason, current_user)
+    logger.info("[CARDAPIO] Produto %s excluído por %s: %s", product_id, current_user.get("name"), data.reason)
+    return {"message": "Produto excluído", "product": product}
+
+@api_router.post("/products/{product_id}/restore")
+async def restore_product(product_id: str, data: RestoreRequest, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    product = await _restore(db.products, product_id, data.reason, current_user)
+    logger.info("[CARDAPIO] Produto %s restaurado por %s", product_id, current_user.get("name"))
+    return {"message": "Produto restaurado", "product": product}
 
 # ==================== TABLE ROUTES ====================
 @api_router.get("/tables", response_model=List[dict], dependencies=[Depends(require_role(STAFF_ROLES))])
@@ -1023,15 +1107,18 @@ class CashierItems(BaseModel):
     items: List[CashierItem] = Field(min_length=1, max_length=50)
 
 
-async def _items_from_catalog(data: CashierItems, user: dict) -> list:
-    """Monta itens a partir do cadastro (nome, preço e tipo do servidor, nunca da tela)."""
+async def _items_from_catalog(data: CashierItems, user: dict) -> tuple:
+    """Monta itens a partir do cadastro (nome, preço e tipo do servidor, nunca da tela).
+
+    Devolve (itens, avisos de estoque). Falta de saldo só avisa.
+    """
     ids = list({i.product_id for i in data.items})
     products = {p["id"]: p for p in await db.products.find({"id": {"$in": ids}}, {"_id": 0}).to_list(length=None)}
     now_iso = datetime.now(timezone.utc).isoformat()
     items = []
     for wanted in data.items:
         product = products.get(wanted.product_id)
-        if not product or product.get("is_available") is False:
+        if not _sellable(product):
             raise HTTPException(status_code=422, detail="Produto não encontrado ou indisponível")
         item = OrderItem(product_id=product["id"], product_name=product["name"], quantity=wanted.quantity,
                          unit_price=float(product["price"]), type=product.get("type", "food"),
@@ -1039,8 +1126,7 @@ async def _items_from_catalog(data: CashierItems, user: dict) -> list:
         item["created_at"] = now_iso
         item["added_by"] = {"id": user.get("id"), "name": user.get("name"), "role": user.get("role")}
         items.append(item)
-    await validate_stock(items)
-    return items
+    return items, (await validate_stock(items)) or []
 
 
 @api_router.post("/orders/{order_id}/items")
@@ -1053,13 +1139,13 @@ async def cashier_add_items(order_id: str, data: CashierItems,
     order = await _load_open_order(order_id)
     if order.get("source") == "online" or order.get("external_source"):
         raise HTTPException(status_code=409, detail="Pedido online: os itens vêm da plataforma")
-    items = await _items_from_catalog(data, current_user)
+    items, stock_warnings = await _items_from_catalog(data, current_user)
     await _apply_launch_promotions(items, promotions.order_channel(order))
     await _apply_counter_flags(items)
     updated = await _append_items(order, items)
     await emit_order_updates(items)
     await emit_staff('order_updated', {"order_id": order_id})
-    return updated
+    return {**updated, "stock_warnings": stock_warnings}
 
 
 @api_router.post("/orders/counter")
@@ -1070,7 +1156,7 @@ async def create_counter_sale(data: CashierItems,
     O caixa fecha na hora pelo fluxo normal de pagamento (close_order).
     """
     await _open_register_or_409()
-    items = await _items_from_catalog(data, current_user)
+    items, stock_warnings = await _items_from_catalog(data, current_user)
     order = Order(table_id="", table_number=0, items=[]).model_dump()
     order.update({
         "table_id": None, "table_number": None,
@@ -1087,7 +1173,7 @@ async def create_counter_sale(data: CashierItems,
     order.pop("_id", None)
     await emit_order_updates(order["items"])
     await emit_staff('order_updated', {"order_id": order["id"]})
-    return order
+    return {**order, "stock_warnings": stock_warnings}
 
 
 @api_router.post("/orders", response_model=dict)
@@ -1096,8 +1182,8 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
     if current_user and current_user.get("role") in ("waiter", "admin", "superadmin"):
         order_data.waiter_id = current_user.get("id")
         order_data.waiter_name = current_user.get("name")
-    # Validar estoque antes de criar pedido
-    await validate_stock(order_data.items)
+    # Confere o saldo: falta de estoque só avisa (stock_warnings), nunca bloqueia
+    stock_warnings = (await validate_stock(order_data.items)) or []
     
     # Pedidos com comanda física nunca são mesclados com outra comanda.
     if order_data.tab_number is not None:
@@ -1136,7 +1222,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
 
         # Emit events for kitchen and bar
         await emit_order_updates(items)
-        return updated_order
+        return {**updated_order, "stock_warnings": stock_warnings}
     
     # Create new traditional order only if table has no active physical tabs.
     if order_data.tab_number is None:
@@ -1178,7 +1264,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
     await emit_order_updates(order_dict["items"])
     await emit_staff('tables_updated', await get_tables())
     
-    return {k: v for k, v in order_dict.items() if k != "_id"}
+    return {**{k: v for k, v in order_dict.items() if k != "_id"}, "stock_warnings": stock_warnings}
 
 @api_router.post("/orders/online", response_model=dict)
 async def create_online_order(
@@ -1202,8 +1288,8 @@ async def create_online_order(
     if not order_data.items:
         raise HTTPException(status_code=400, detail="Pedido deve ter pelo menos 1 item")
 
-    # Reusa validador de estoque existente
-    await validate_stock(order_data.items)
+    # Confere o saldo: falta de estoque só avisa (stock_warnings), nunca bloqueia
+    stock_warnings = (await validate_stock(order_data.items)) or []
 
     # Monta itens no mesmo formato dos pedidos normais
     items_out = []
@@ -1261,7 +1347,7 @@ async def create_online_order(
         "items_count": len(items_out),
     })
 
-    return {k: v for k, v in order_dict.items() if k != "_id"}
+    return {**{k: v for k, v in order_dict.items() if k != "_id"}, "stock_warnings": stock_warnings}
 
 async def emit_order_updates(items):
     items = [i for i in items if not i.get("counter_item")]  # balcão não vai para os KDS
@@ -1315,7 +1401,7 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
     
     # Emitir atualização de estoque em tempo real
     if new_status == "delivered" and previous_status != "delivered":
-        stock_list = await db.stock.find({}, {"_id": 0}).to_list(500)
+        stock_list = await db.stock.find(NOT_DELETED, {"_id": 0}).to_list(500)
         await emit_admins('stock_updated', stock_list)
     
     return {"message": "Item status updated"}
@@ -2111,7 +2197,7 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
     if kds_notice:
         await emit_staff('kds_cancelled', {"order_id": order_id})
     if stock_restored:
-        stock_list = await db.stock.find({}, {"_id": 0}).to_list(500)
+        stock_list = await db.stock.find(NOT_DELETED, {"_id": 0}).to_list(500)
         await emit_admins('stock_updated', stock_list)
 
     logger.info(
@@ -2540,7 +2626,7 @@ async def check_stock_alert(stock_item_id: str):
             {"_id": 0}
         )
 
-    if not stock_item:
+    if not stock_item or stock_item.get("deleted"):
         return
 
     quantity = float(stock_item.get("quantity", 0) or 0)
@@ -2578,64 +2664,107 @@ async def check_stock_alert(stock_item_id: str):
             "message": msg
         })
 
-async def validate_stock(items):
-    """Valida estoque disponível para todos os itens antes de criar pedido."""
-    errors = []
-    for item in items:
-        pid = item.product_id if hasattr(item, 'product_id') else item["product_id"]
-        qty = item.quantity if hasattr(item, 'quantity') else item["quantity"]
-        pname = item.product_name if hasattr(item, 'product_name') else item.get("product_name", pid)
+async def validate_stock(items) -> List[str]:
+    """Confere o saldo ao LANÇAR o pedido. Nunca bloqueia: só devolve avisos.
 
-        stock_item = await db.stock.find_one({"product_id": pid}, {"_id": 0})
+    Falta de saldo não impede venda, pedido nem fechamento: a baixa acontece
+    mesmo assim e o estoque pode ficar negativo (aparece no Estoque com alerta).
+    Soma o consumo de todos os itens (receita e estoque próprio do produto).
+    """
+    try:
+        need, names = {}, {}
+        for item in items:
+            pid = item.product_id if hasattr(item, 'product_id') else item["product_id"]
+            qty = float(item.quantity if hasattr(item, 'quantity') else item["quantity"])
+            pname = item.product_name if hasattr(item, 'product_name') else item.get("product_name", pid)
+            recipe = await db.recipes.find_one({"product_id": pid}, {"_id": 0})
+            if recipe and recipe.get("ingredients"):
+                needed, rnames, _missing = await _recipe_needs(recipe, qty)
+                for sid, q in needed.items():
+                    need[sid] = need.get(sid, 0) + q
+                    names[sid] = rnames[sid]
+                continue
+            stock_item = await db.stock.find_one({"product_id": pid, **NOT_DELETED}, {"_id": 0})
+            if stock_item:
+                need[stock_item["id"]] = need.get(stock_item["id"], 0) + qty
+                names[stock_item["id"]] = pname
+        warnings = []
+        for sid, q in need.items():
+            stock_item = await db.stock.find_one({"id": sid}, {"_id": 0})
+            available = float((stock_item or {}).get("quantity", 0) or 0)
+            if available < q:
+                warnings.append(f"{names[sid]}: precisa de {q:g}, saldo {available:g} (o estoque vai ficar negativo)")
+        return warnings
+    except Exception:
+        logger.exception("[STOCK] falha ao conferir saldo no lançamento; pedido segue sem aviso")
+        return []
+
+async def _stock_item_name(stock_item: dict) -> str:
+    """Nome do item de estoque: stock.name (matéria-prima) ou o nome do produto vinculado."""
+    name = stock_item.get("name") or ""
+    if not name and stock_item.get("product_id"):
+        prod = await db.products.find_one({"id": stock_item.get("product_id")}, {"_id": 0})
+        name = prod["name"] if prod else ""
+    return name or stock_item.get("id", "")
+
+
+async def _recipe_needs(recipe: dict, multiplier: float):
+    """Quanto a receita consome de cada insumo, na unidade do insumo.
+
+    Devolve (needed {stock_item_id: qtd}, names {id: nome}, missing [ids sem item]).
+    Ingrediente com unidade (g, kg, ml, L, un) é convertido para a unidade do
+    insumo; sem unidade, a quantidade vale como está (receitas antigas).
+    Insumo excluído (exclusão lógica) não recebe baixa nem devolução.
+    """
+    needed, names, missing = {}, {}, []
+    for ing in recipe.get("ingredients", []):
+        sid = ing.get("stock_item_id")
+        base_qty = float(ing.get("quantity", 0) or 0)
+        if not sid or base_qty <= 0:
+            continue
+        stock_item = await db.stock.find_one({"id": sid}, {"_id": 0})
         if not stock_item:
-            continue  # Produto sem controle de estoque — permite
-        if stock_item["quantity"] == 0:
-            errors.append(f"'{pname}' sem estoque")
-        elif qty > stock_item["quantity"]:
-            errors.append(f"'{pname}': solicitado {qty}, disponível {stock_item['quantity']}")
-    if errors:
-        raise HTTPException(status_code=400, detail="Estoque insuficiente: " + "; ".join(errors))
+            if sid not in missing:
+                missing.append(sid)
+            continue
+        if stock_item.get("deleted"):
+            continue
+        try:
+            per_unit = cmv.to_stock_qty(base_qty, ing.get("unit"), stock_item.get("unit"))
+        except cmv.UnitError as exc:
+            # A receita é validada ao salvar; só cai aqui se a unidade do insumo mudou depois.
+            logger.warning("[CMV] receita %s, insumo %s: %s; usando a quantidade sem conversão",
+                           recipe.get("id"), sid, exc)
+            per_unit = base_qty
+        needed[sid] = needed.get(sid, 0) + per_unit * multiplier
+        names[sid] = await _stock_item_name(stock_item)
+    return needed, names, missing
+
 
 async def deduct_stock(product_id: str, quantity: int, order_code: str = ""):
     """Baixa automatica de estoque baseada em Receita Tecnica (CMV).
     Comportamento:
-      1) Se o produto possui receita tecnica -> abate cada ingrediente do estoque.
-      2) Caso contrario -> fallback para o comportamento legado (abate o proprio produto).
-    Valida saldo ANTES de descontar (transacional logico). Levanta HTTPException 400 se faltar.
+      1) Se o produto possui receita tecnica -> abate cada ingrediente do estoque
+         (convertendo a unidade quando o ingrediente informa "unit").
+      2) Caso contrario -> fallback legado (abate o proprio produto).
+    NUNCA bloqueia por falta de saldo: a baixa acontece e o estoque pode ficar
+    negativo (alerta de saldo negativo na tela de Estoque). Insumo inexistente
+    na receita fica sem baixa e aparece como "receita incompleta" no CMV.
     """
     # 1) Tenta usar a receita tecnica
     recipe = await db.recipes.find_one({"product_id": product_id}, {"_id": 0})
     if recipe and recipe.get("ingredients"):
-        # Calcula total necessario por stock_item_id (consolida duplicatas)
-        needed = {}
-        names = {}
-        for ing in recipe["ingredients"]:
-            sid = ing.get("stock_item_id")
-            qty = float(ing.get("quantity", 0) or 0) * float(quantity)
-            if not sid or qty <= 0:
-                continue
-            needed[sid] = needed.get(sid, 0) + qty
-
-        # Valida saldo de TODOS os ingredientes antes de descontar
-        shortages = []
+        # Total necessario por stock_item_id, ja na unidade do insumo (consolida duplicatas)
+        needed, names, missing = await _recipe_needs(recipe, float(quantity))
+        for sid in missing:
+            logger.warning(f"[CMV] Pedido {order_code or '-'} produto={product_id}: ingrediente {sid} "
+                           "nao encontrado no estoque - sem baixa desse insumo")
         for sid, need_qty in needed.items():
             stock_item = await db.stock.find_one({"id": sid}, {"_id": 0})
-            if not stock_item:
-                shortages.append(f"ingrediente nao encontrado no estoque (id {sid})")
-                continue
-            # Resolve nome: prioriza stock.name (matéria-prima independente), senão pega de products
-            name = stock_item.get("name") or ""
-            if not name and stock_item.get("product_id"):
-                prod = await db.products.find_one({"id": stock_item.get("product_id")}, {"_id": 0})
-                name = prod["name"] if prod else sid
-            if not name:
-                name = sid
-            names[sid] = name
             available = float(stock_item.get("quantity", 0) or 0)
             if available < need_qty:
-                shortages.append(f"{name}: solicitado {need_qty}, disponivel {available}")
-        if shortages:
-            raise HTTPException(status_code=400, detail="Estoque insuficiente: " + "; ".join(shortages))
+                logger.warning(f"[CMV] Pedido {order_code or '-'}: {names[sid]} sem saldo "
+                               f"(precisa {need_qty:g}, tem {available:g}); baixa feita, saldo fica negativo")
 
         # Realiza a baixa
         log_lines = []
@@ -2655,16 +2784,14 @@ async def deduct_stock(product_id: str, quantity: int, order_code: str = ""):
         return
 
     # 2) Fallback legado: abate o proprio produto se houver entrada de estoque para ele
-    stock_item = await db.stock.find_one({"product_id": product_id}, {"_id": 0})
+    stock_item = await db.stock.find_one({"product_id": product_id, **NOT_DELETED}, {"_id": 0})
     if not stock_item:
-        return  # Produto sem controle de estoque - ignora
+        return  # Produto sem controle de estoque (ou item excluído) - ignora
     if float(stock_item.get("quantity", 0) or 0) < quantity:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Estoque insuficiente para '{product_id}'. Disponivel: {stock_item['quantity']}, Solicitado: {quantity}"
-        )
+        logger.warning(f"[STOCK] Pedido {order_code or '-'} produto={product_id}: sem saldo "
+                       f"(tem {stock_item.get('quantity')}, precisa {quantity}); baixa feita, saldo fica negativo")
     await db.stock.update_one(
-        {"product_id": product_id},
+        {"id": stock_item["id"]},
         {
             "$inc": {"quantity": -quantity},
             "$set": {"last_updated": datetime.now(timezone.utc).isoformat()}
@@ -2686,24 +2813,14 @@ async def restore_stock(product_id: str, quantity: int, order_code: str = ""):
         return
     qty_num = float(quantity)
 
-    # 1) Devolucao via receita tecnica
+    # 1) Devolucao via receita tecnica (mesma conversao de unidades da baixa)
     recipe = await db.recipes.find_one({"product_id": product_id}, {"_id": 0})
     if recipe and recipe.get("ingredients"):
-        needed = {}
-        names = {}
-        for ing in recipe["ingredients"]:
-            sid = ing.get("stock_item_id")
-            qty = float(ing.get("quantity", 0) or 0) * qty_num
-            if not sid or qty <= 0:
-                continue
-            needed[sid] = needed.get(sid, 0) + qty
+        needed, names, missing = await _recipe_needs(recipe, qty_num)
+        for sid in missing:
+            logger.warning(f"[STOCK-RESTORE] ingrediente {sid} nao encontrado - ignorado")
         log_lines = []
         for sid, add_qty in needed.items():
-            stock_item = await db.stock.find_one({"id": sid}, {"_id": 0})
-            if not stock_item:
-                logger.warning(f"[STOCK-RESTORE] ingrediente {sid} nao encontrado - ignorado")
-                continue
-            names[sid] = stock_item.get("name") or sid
             await db.stock.update_one(
                 {"id": sid},
                 {
@@ -2717,11 +2834,11 @@ async def restore_stock(product_id: str, quantity: int, order_code: str = ""):
         return
 
     # 2) Fallback legado: soma no proprio produto se houver entrada de estoque
-    stock_item = await db.stock.find_one({"product_id": product_id}, {"_id": 0})
+    stock_item = await db.stock.find_one({"product_id": product_id, **NOT_DELETED}, {"_id": 0})
     if not stock_item:
-        return  # sem controle de estoque - no-op
+        return  # sem controle de estoque (ou item excluído) - no-op
     await db.stock.update_one(
-        {"product_id": product_id},
+        {"id": stock_item["id"]},
         {
             "$inc": {"quantity": qty_num},
             "$set": {"last_updated": datetime.now(timezone.utc).isoformat()}
@@ -2732,7 +2849,7 @@ async def restore_stock(product_id: str, quantity: int, order_code: str = ""):
 
 @api_router.get("/stock", response_model=List[dict], dependencies=[Depends(require_role([UserRole.ADMIN]))])
 async def get_stock(stock_type: Optional[str] = None):
-    query = {}
+    query = dict(NOT_DELETED)
     if stock_type:
         query["stock_type"] = stock_type
     stock = await db.stock.find(query, {"_id": 0}).to_list(500)
@@ -2751,14 +2868,76 @@ async def create_stock_item(stock_data: StockItemBase, current_user: dict = Depe
 
 @api_router.put("/stock/{stock_id}")
 async def update_stock(stock_id: str, stock_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    # Exclusão e restauração só pelas rotas próprias (motivo, autor e histórico).
+    stock_data = {k: v for k, v in stock_data.items() if k not in DELETION_FIELDS and k not in ("id", "_id")}
+    if "unit_cost" in stock_data:
+        try:
+            stock_data["unit_cost"] = cmv.round_unit_cost(stock_data["unit_cost"])
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Custo unitário inválido")
     stock_data["last_updated"] = datetime.now(timezone.utc).isoformat()
     await db.stock.update_one({"id": stock_id}, {"$set": stock_data})
     return {"message": "Stock updated"}
 
+
+async def _stock_usage(stock_id: str) -> dict:
+    """Produtos (não excluídos) que usam o insumo na receita ou têm o item como estoque próprio."""
+    recipe_products, own_products = [], []
+    async for recipe in db.recipes.find({"ingredients.stock_item_id": stock_id}, {"_id": 0}):
+        product = await db.products.find_one({"id": recipe.get("product_id")}, {"_id": 0})
+        if product and not product.get("deleted"):
+            recipe_products.append({"id": product["id"], "name": product.get("name", "")})
+    stock_item = await db.stock.find_one({"id": stock_id}, {"_id": 0})
+    if stock_item and stock_item.get("product_id"):
+        product = await db.products.find_one({"id": stock_item["product_id"]}, {"_id": 0})
+        if product and not product.get("deleted"):
+            own_products.append({"id": product["id"], "name": product.get("name", "")})
+    recipe_products.sort(key=lambda p: p["name"])
+    return {"recipe_products": recipe_products, "own_products": own_products}
+
+
+@api_router.get("/stock/deleted", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+async def get_deleted_stock():
+    items = await db.stock.find({"deleted": True}, {"_id": 0}).to_list(1000)
+    return sorted(items, key=lambda s: s.get("deleted_at") or "", reverse=True)
+
+
+@api_router.get("/stock/{stock_id}/usage", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+async def get_stock_usage(stock_id: str):
+    if not await db.stock.find_one({"id": stock_id}, {"_id": 0, "id": 1}):
+        raise HTTPException(status_code=404, detail="Item de estoque não encontrado")
+    return await _stock_usage(stock_id)
+
+
+@api_router.delete("/stock/{stock_id}")
+async def delete_stock_item(stock_id: str, data: DeletionRequest, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Exclusão lógica do item de estoque. Se o insumo está em receita, exige confirm=true.
+
+    Item excluído sai das listas e alertas e não recebe mais baixa; o custo das
+    receitas que ainda o usam continua com o último custo cadastrado.
+    """
+    if not await db.stock.find_one({"id": stock_id}, {"_id": 0, "id": 1}):
+        raise HTTPException(status_code=404, detail="Item de estoque não encontrado")
+    usage = await _stock_usage(stock_id)
+    if usage["recipe_products"] and not data.confirm:
+        raise HTTPException(status_code=409, detail={
+            "message": "Este insumo é usado em receitas. Confirme para excluir.",
+            "recipe_products": usage["recipe_products"]})
+    item = await _soft_delete(db.stock, stock_id, data.reason, current_user)
+    logger.info("[ESTOQUE] Item %s excluído por %s: %s", stock_id, current_user.get("name"), data.reason)
+    return {"message": "Item de estoque excluído", "item": item, "usage": usage}
+
+
+@api_router.post("/stock/{stock_id}/restore")
+async def restore_stock_item(stock_id: str, data: RestoreRequest, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    item = await _restore(db.stock, stock_id, data.reason, current_user)
+    logger.info("[ESTOQUE] Item %s restaurado por %s", stock_id, current_user.get("name"))
+    return {"message": "Item de estoque restaurado", "item": item}
+
 @api_router.get("/stock/alerts", dependencies=[Depends(require_role([UserRole.ADMIN]))])
 async def get_stock_alerts():
     pipeline = [
-        {"$match": {"$expr": {"$lte": ["$quantity", "$min_quantity"]}}},
+        {"$match": {"$expr": {"$lte": ["$quantity", "$min_quantity"]}, "deleted": {"$ne": True}}},
         {"$project": {"_id": 0}}
     ]
     alerts = await db.stock.aggregate(pipeline).to_list(100)
@@ -2783,7 +2962,7 @@ async def get_stock_risk_alerts(current_user: dict = Depends(require_role([UserR
     consumption_map = {c["_id"]: c for c in consumption}
 
     # Comparar com estoque atual
-    stock_items = await db.stock.find({}, {"_id": 0}).to_list(500)
+    stock_items = await db.stock.find(NOT_DELETED, {"_id": 0}).to_list(500)
     risk_alerts = []
     for s in stock_items:
         pid = s["product_id"]
@@ -3745,41 +3924,96 @@ async def delete_technical_sheet(sheet_id: str, current_user: dict = Depends(req
     return {"message": "Ficha técnica excluída"}
 
 # ==================== RECIPES (CMV) ROUTES ====================
-async def _compute_recipe_cost(recipe: dict) -> dict:
-    """Calcula custo total da receita usando unit_cost dos itens de estoque."""
-    total = 0.0
-    enriched = []
-    for ing in recipe.get("ingredients", []):
-        stock = await db.stock.find_one({"id": ing["stock_item_id"]}, {"_id": 0})
-        unit_cost = float(stock.get("unit_cost", 0) or 0) if stock else 0
-        qty = float(ing.get("quantity", 0) or 0)
-        line = qty * unit_cost
-        total += line
-        # Nome do ingrediente: prioriza stock.name (matéria-prima), senão busca em products
-        ing_name = ""
-        unit = ""
-        if stock:
-            ing_name = stock.get("name") or ""
-            if not ing_name and stock.get("product_id"):
-                prod = await db.products.find_one({"id": stock["product_id"]}, {"_id": 0})
-                ing_name = prod["name"] if prod else stock.get("product_id", "")
-            if not ing_name:
-                ing_name = stock.get("id", "")
-            unit = stock.get("unit", "")
-        enriched.append({
-            "stock_item_id": ing["stock_item_id"],
-            "quantity": qty,
-            "unit_cost": unit_cost,
-            "line_cost": round(line, 2),
-            "ingredient_name": ing_name,
-            "unit": unit,
-        })
-    return {"total_cost": round(total, 2), "ingredients_detail": enriched}
+# Regras puras (origem do custo, unidades, margem por canal) ficam em cmv.py.
+
+async def _stock_names(stock_items: list) -> dict:
+    """Nome de cada item de estoque (stock.name ou o produto vinculado), sem N consultas."""
+    linked = {s.get("product_id") for s in stock_items if not s.get("name") and s.get("product_id")}
+    prods = {}
+    if linked:
+        async for p in db.products.find({"id": {"$in": list(linked)}}, {"_id": 0, "id": 1, "name": 1}):
+            prods[p["id"]] = p.get("name")
+    return {s["id"]: s.get("name") or prods.get(s.get("product_id")) or s.get("product_id") or s["id"]
+            for s in stock_items if s.get("id")}
+
+
+async def _compute_recipe_cost(recipe: dict, stock_by_id: Optional[dict] = None, names: Optional[dict] = None) -> dict:
+    """Custo da receita (total_cost, ingredients_detail, incomplete_ingredients) com conversão de unidades.
+
+    Inclui insumos excluídos (custo continua o último cadastrado). stock_by_id e
+    names permitem calcular muitas receitas com uma só leitura do estoque.
+    """
+    if stock_by_id is None:
+        ids = [i.get("stock_item_id") for i in recipe.get("ingredients", []) if i.get("stock_item_id")]
+        items = await db.stock.find({"id": {"$in": ids}}, {"_id": 0}).to_list(None) if ids else []
+        stock_by_id = {s["id"]: s for s in items}
+        names = await _stock_names(items)
+    return cmv.recipe_cost(recipe.get("ingredients", []), stock_by_id, names)
+
+
+async def _clean_ingredients(raw) -> list:
+    """Valida os ingredientes enviados: insumo existente, quantidade > 0 e unidade compatível."""
+    if not isinstance(raw, list):
+        raise HTTPException(status_code=422, detail="ingredients deve ser uma lista")
+    clean = []
+    for idx, ing in enumerate(raw, start=1):
+        if not isinstance(ing, dict):
+            raise HTTPException(status_code=422, detail=f"Ingrediente {idx} inválido")
+        sid = ing.get("stock_item_id")
+        try:
+            qty = float(ing.get("quantity") or 0)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail=f"Ingrediente {idx}: quantidade inválida")
+        if not sid or qty <= 0:
+            raise HTTPException(status_code=422, detail=f"Ingrediente {idx}: informe o insumo e a quantidade")
+        stock_item = await db.stock.find_one({"id": sid}, {"_id": 0})
+        if not stock_item:
+            raise HTTPException(status_code=422, detail=f"Ingrediente {idx}: insumo não encontrado no estoque")
+        item = {"stock_item_id": sid, "quantity": qty}
+        unit = cmv.normalize_unit(ing.get("unit"))
+        if unit:
+            try:
+                cmv.to_stock_qty(qty, unit, stock_item.get("unit"))
+            except cmv.UnitError as exc:
+                name = await _stock_item_name(stock_item)
+                raise HTTPException(status_code=422, detail=f"{name}: {exc}")
+            item["unit"] = unit
+        clean.append(item)
+    return clean
+
 
 @api_router.get("/recipes")
 async def list_recipes(current_user: dict = Depends(get_current_user)):
     recipes = await db.recipes.find({}, {"_id": 0}).to_list(1000)
     return recipes
+
+@api_router.get("/recipes/unit-check", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+async def recipes_unit_check():
+    """Receitas com quantidade sem unidade que parece estar em outra escala (ex.: 150 num insumo em kg).
+
+    Só lista; nada é alterado. Corrigir é abrir a receita e escolher a unidade do ingrediente.
+    """
+    recipes = await db.recipes.find({}, {"_id": 0}).to_list(None)
+    stock_items = await db.stock.find({}, {"_id": 0}).to_list(None)
+    stock_by_id = {s["id"]: s for s in stock_items}
+    names = await _stock_names(stock_items)
+    products = {p["id"]: p async for p in db.products.find({}, {"_id": 0, "id": 1, "name": 1, "deleted": 1})}
+    out = []
+    for recipe in recipes:
+        product = products.get(recipe.get("product_id"))
+        if not product or product.get("deleted"):
+            continue
+        for ing in recipe.get("ingredients", []):
+            stock = stock_by_id.get(ing.get("stock_item_id"))
+            if not stock:
+                continue
+            reason = cmv.suspicious_unit(ing.get("quantity"), ing.get("unit"), stock.get("unit"))
+            if reason:
+                out.append({"recipe_id": recipe.get("id"), "product_id": product["id"],
+                            "product_name": product.get("name", ""), "stock_item_id": stock["id"],
+                            "ingredient_name": names.get(stock["id"], ""), "quantity": ing.get("quantity"),
+                            "stock_unit": stock.get("unit"), "reason": reason})
+    return sorted(out, key=lambda r: (r["product_name"], r["ingredient_name"]))
 
 @api_router.get("/recipes/by-product/{product_id}")
 async def get_recipe_by_product(product_id: str, current_user: dict = Depends(get_current_user)):
@@ -3807,7 +4041,7 @@ async def create_recipe(data: dict, current_user: dict = Depends(require_role([U
     recipe = {
         "id": str(uuid.uuid4()),
         "product_id": data["product_id"],
-        "ingredients": data.get("ingredients", []),
+        "ingredients": await _clean_ingredients(data.get("ingredients", [])),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -3819,7 +4053,7 @@ async def create_recipe(data: dict, current_user: dict = Depends(require_role([U
 @api_router.put("/recipes/{recipe_id}")
 async def update_recipe(recipe_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
     update = {
-        "ingredients": data.get("ingredients", []),
+        "ingredients": await _clean_ingredients(data.get("ingredients", [])),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     result = await db.recipes.update_one({"id": recipe_id}, {"$set": update})
@@ -3836,58 +4070,78 @@ async def delete_recipe(recipe_id: str, current_user: dict = Depends(require_rol
         raise HTTPException(status_code=404, detail="Receita não encontrada")
     return {"message": "Receita excluída"}
 
+
+async def _platform_fee_pcts() -> dict:
+    """Taxas de plataforma (%) configuradas no Financeiro (iFood e 99)."""
+    from finance_module import DEFAULT_SETTINGS
+    doc = await db.finance_settings.find_one({"_id": "config"}) or {}
+    return {**DEFAULT_SETTINGS["taxa_plataforma_pct"], **(doc.get("taxa_plataforma_pct") or {})}
+
+
+def _cmv_row(product: dict, recipe: Optional[dict], detail: Optional[dict], own_stock: Optional[dict],
+             fee_pcts: dict, category: Optional[dict]) -> dict:
+    price = float(product.get("price", 0) or 0)
+    origin = cmv.product_cost(product, recipe, detail, own_stock)
+    cost = origin["cost"]
+    channels = cmv.channel_margins(price, cost, fee_pcts)
+    has_recipe = bool(recipe and recipe.get("ingredients"))
+    return {
+        "product_id": product["id"],
+        "product_name": product.get("name", ""),
+        "category_id": product.get("category_id"),
+        "category_name": (category or {}).get("name") or "Sem categoria",
+        "category_icon": (category or {}).get("icon"),
+        "sale_price": price,
+        "cost": cost,
+        "has_cost": cost is not None,
+        "cost_source": origin["cost_source"],
+        "manual_cost": float(product.get("cost", 0) or 0),
+        "own_stock_cost": float((own_stock or {}).get("unit_cost", 0) or 0) if own_stock else None,
+        "incomplete_ingredients": origin["incomplete_ingredients"],
+        # Salão (sem taxa): mantidos para quem lê o formato antigo (aba Cardápio).
+        "profit": channels["salao"]["profit"],
+        "margin": channels["salao"]["margin"],
+        "channels": channels,
+        "has_recipe": has_recipe,
+        "recipe_id": (recipe or {}).get("id"),
+        "ingredients_detail": (detail or {}).get("ingredients_detail", []) if has_recipe else [],
+    }
+
+
 @api_router.get("/products/{product_id}/cmv")
 async def get_product_cmv(product_id: str, current_user: dict = Depends(get_current_user)):
     product = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not product:
         raise HTTPException(status_code=404, detail="Produto não encontrado")
     recipe = await db.recipes.find_one({"product_id": product_id}, {"_id": 0})
-    cost = 0.0
-    ingredients_detail = []
-    if recipe:
-        detail = await _compute_recipe_cost(recipe)
-        cost = detail["total_cost"]
-        ingredients_detail = detail["ingredients_detail"]
-    sale_price = float(product.get("price", 0) or 0)
-    profit = round(sale_price - cost, 2)
-    margin = round((profit / sale_price * 100), 2) if sale_price > 0 else 0
-    return {
-        "product_id": product_id,
-        "product_name": product.get("name", ""),
-        "sale_price": sale_price,
-        "cost": cost,
-        "profit": profit,
-        "margin": margin,
-        "has_recipe": bool(recipe),
-        "ingredients_detail": ingredients_detail,
-    }
+    detail = await _compute_recipe_cost(recipe) if recipe else None
+    own_stock = await db.stock.find_one({"product_id": product_id, **NOT_DELETED}, {"_id": 0})
+    category = await db.categories.find_one({"id": product.get("category_id")}, {"_id": 0})
+    return _cmv_row(product, recipe, detail, own_stock, await _platform_fee_pcts(), category)
+
 
 @api_router.get("/cmv/report")
 async def cmv_report(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
-    """Relatorio agregado de CMV para todos os produtos com preco > 0."""
-    products = await db.products.find({}, {"_id": 0}).to_list(1000)
+    """CMV de todos os produtos do cardápio (excluídos ficam de fora).
+
+    Custo: receita > item de estoque próprio > custo manual (cmv.product_cost).
+    Margem por canal: preço - taxa da plataforma (Financeiro) - custo; sem 10%.
+    Produto sem custo vem com cost=None, profit/margin None: não entra em médias.
+    """
+    products = await db.products.find(NOT_DELETED, {"_id": 0}).to_list(1000)
     recipes = await db.recipes.find({}, {"_id": 0}).to_list(1000)
     recipe_map = {r["product_id"]: r for r in recipes}
+    stock_items = await db.stock.find({}, {"_id": 0}).to_list(None)
+    stock_by_id = {s["id"]: s for s in stock_items}
+    names = await _stock_names(stock_items)
+    own_stock = {s["product_id"]: s for s in stock_items if s.get("product_id") and not s.get("deleted")}
+    categories = {c["id"]: c for c in await db.categories.find({}, {"_id": 0}).to_list(None)}
+    fee_pcts = await _platform_fee_pcts()
     rows = []
     for p in products:
-        sale_price = float(p.get("price", 0) or 0)
         recipe = recipe_map.get(p["id"])
-        cost = 0.0
-        if recipe:
-            detail = await _compute_recipe_cost(recipe)
-            cost = detail["total_cost"]
-        profit = round(sale_price - cost, 2)
-        margin = round((profit / sale_price * 100), 2) if sale_price > 0 else 0
-        rows.append({
-            "product_id": p["id"],
-            "product_name": p["name"],
-            "category_id": p.get("category_id"),
-            "sale_price": sale_price,
-            "cost": cost,
-            "profit": profit,
-            "margin": margin,
-            "has_recipe": bool(recipe),
-        })
+        detail = await _compute_recipe_cost(recipe, stock_by_id, names) if recipe else None
+        rows.append(_cmv_row(p, recipe, detail, own_stock.get(p["id"]), fee_pcts, categories.get(p.get("category_id"))))
     return rows
 
 # ==================== PRODUCTION ROUTES ====================
@@ -4017,7 +4271,7 @@ async def create_production(data: dict, current_user: dict = Depends(require_rol
     production.pop("_id", None)
 
     # Emite atualizacao de estoque em tempo real
-    stock_list = await db.stock.find({}, {"_id": 0}).to_list(500)
+    stock_list = await db.stock.find(NOT_DELETED, {"_id": 0}).to_list(500)
     await emit_admins('stock_updated', stock_list)
 
     logger.info(f"[PRODUCTION] {current_user.get('name','-')} produziu {quantity}x {produced_name} (custo R$ {total_cost:.2f})")
@@ -4610,8 +4864,8 @@ async def get_public_categories():
 async def get_public_menu():
     """Retorna cardápio público (sem custo/margem)."""
     products = await db.products.find(
-        {"is_available": True},
-        {"_id": 0, "cost": 0}
+        {"is_available": True, **NOT_DELETED},
+        {"_id": 0, "cost": 0, "deletion_history": 0, "deleted_by": 0}
     ).to_list(500)
     categories = await db.categories.find({}, {"_id": 0}).to_list(100)
     return {"products": products, "categories": categories}
@@ -4632,7 +4886,7 @@ async def create_public_order(order_data: PublicOrderCreate):
         if item.quantity < 1:
             raise HTTPException(status_code=400, detail="Quantidade inválida")
         product = await db.products.find_one({"id": item.product_id}, {"_id": 0})
-        if not product or product.get("is_available") is False:
+        if not _sellable(product):
             raise HTTPException(status_code=400, detail="Produto indisponível no cardápio")
         products.append(product)
 
@@ -4644,7 +4898,9 @@ async def create_public_order(order_data: PublicOrderCreate):
             'quantity': item.quantity,
             'product_name': product.get("name") or item.product_id,
         })())
-    await validate_stock(stock_items)
+    # Falta de saldo não recusa o pedido do site (só registra no log).
+    for warning in (await validate_stock(stock_items)) or []:
+        logger.warning("[STOCK] pedido do site: %s", warning)
 
     # Gerar código do pedido
     order_code = await generate_order_code()

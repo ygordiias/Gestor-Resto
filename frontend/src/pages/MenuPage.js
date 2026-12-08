@@ -11,7 +11,10 @@ import { Switch } from '../components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '../components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
-import { productsAPI, categoriesAPI, recipesAPI, cmvAPI, stockAPI } from '../lib/api';
+import { productsAPI, categoriesAPI, cmvAPI } from '../lib/api';
+import RecipeDialog from '../components/RecipeDialog';
+import { DeleteReasonDialog, DeletedItemsList } from '../components/SoftDelete';
+import { COST_SOURCE_LABEL } from '../lib/cmv';
 import { cn, formatCurrency } from '../lib/utils';
 import { toast } from 'sonner';
 import { 
@@ -25,47 +28,9 @@ import {
   DollarSign,
   FileText,
   Calculator,
-  TrendingUp
 } from 'lucide-react';
 
 const API = process.env.REACT_APP_BACKEND_URL;
-
-function RecipeSummary({ recipeItems, stockOptions, salePrice }) {
-  let cost = 0;
-  for (const item of recipeItems) {
-    const stock = stockOptions.find(s => s.id === item.stock_item_id);
-    const qty = parseFloat(item.quantity) || 0;
-    if (stock && qty > 0) cost += qty * stock.unit_cost;
-  }
-  const profit = salePrice - cost;
-  const margin = salePrice > 0 ? (profit / salePrice) * 100 : 0;
-  return (
-    <div className="grid grid-cols-4 gap-2 p-3 rounded-lg bg-muted/40 border border-border" data-testid="recipe-summary">
-      <div className="text-center">
-        <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Venda</p>
-        <p className="text-sm font-bold">{formatCurrency(salePrice)}</p>
-      </div>
-      <div className="text-center">
-        <p className="text-[10px] text-muted-foreground uppercase tracking-wider">CMV</p>
-        <p className="text-sm font-bold text-foreground" data-testid="recipe-cost">{formatCurrency(cost)}</p>
-      </div>
-      <div className="text-center">
-        <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Lucro</p>
-        <p className={cn("text-sm font-bold", profit >= 0 ? "text-emerald-500" : "text-destructive")} data-testid="recipe-profit">
-          {formatCurrency(profit)}
-        </p>
-      </div>
-      <div className="text-center">
-        <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Margem</p>
-        <p className={cn("text-sm font-bold",
-          margin >= 50 ? "text-emerald-500" : margin >= 20 ? "text-amber-400" : "text-destructive"
-        )} data-testid="recipe-margin">
-          {margin.toFixed(1)}%
-        </p>
-      </div>
-    </div>
-  );
-}
 
 export default function MenuPage() {
   const navigate = useNavigate();
@@ -101,14 +66,11 @@ export default function MenuPage() {
     icon: '',
   });
 
-  // Recipe / CMV State
-  const [isRecipeDialogOpen, setIsRecipeDialogOpen] = useState(false);
+  // Receita técnica (CMV)
   const [recipeProduct, setRecipeProduct] = useState(null);
-  const [recipeId, setRecipeId] = useState(null);
-  const [recipeItems, setRecipeItems] = useState([]); // [{stock_item_id, quantity}]
-  const [stockOptions, setStockOptions] = useState([]); // [{id, product_id, unit, unit_cost, name}]
-  const [recipeLoading, setRecipeLoading] = useState(false);
-  const [recipeSaving, setRecipeSaving] = useState(false);
+  // Exclusão lógica
+  const [deletingProduct, setDeletingProduct] = useState(null);
+  const [deletedProducts, setDeletedProducts] = useState([]);
   // Map de CMV por product_id: {cost, profit, margin, has_recipe}
   const [cmvMap, setCmvMap] = useState({});
 
@@ -116,27 +78,25 @@ export default function MenuPage() {
     fetchData();
   }, []);
 
-  // Recarrega CMV report quando produtos sao carregados
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!products || products.length === 0) return;
-    cmvAPI.getReport()
-      .then(res => {
-        const m = {};
-        res.data.forEach(row => { m[row.product_id] = row; });
-        setCmvMap(m);
-      })
-      .catch(() => {});
-  }, [products.length]);
+  const loadCmv = () => cmvAPI.getReport()
+    .then(res => {
+      const m = {};
+      res.data.forEach(row => { m[row.product_id] = row; });
+      setCmvMap(m);
+    })
+    .catch(() => {});
 
   const fetchData = async () => {
     try {
-      const [productsRes, categoriesRes] = await Promise.all([
+      const [productsRes, categoriesRes, deletedRes] = await Promise.all([
         productsAPI.getAll(),
         categoriesAPI.getAll(),
+        productsAPI.getDeleted().catch(() => ({ data: [] })),
       ]);
       setProducts(productsRes.data);
       setCategories(categoriesRes.data);
+      setDeletedProducts(deletedRes.data);
+      loadCmv();
     } catch (error) {
       toast.error('Erro ao carregar dados');
     } finally {
@@ -153,7 +113,7 @@ export default function MenuPage() {
         description: product.description || '',
         category_id: product.category_id,
         price: product.price.toString(),
-        cost: product.cost.toString(),
+        cost: (product.cost ?? 0).toString(),
         image_url: product.image_url || '',
         type: product.type,
         is_available: product.is_available,
@@ -205,15 +165,25 @@ export default function MenuPage() {
     }
   };
 
-  const handleDeleteProduct = async (id) => {
-    if (!window.confirm('Deseja excluir este produto?')) return;
-    
+  const handleDeleteProduct = async (reason) => {
     try {
-      await productsAPI.delete(id);
-      toast.success('Produto excluído');
+      await productsAPI.delete(deletingProduct.id, reason);
+      toast.success('Produto excluído — pode ser restaurado na aba Excluídos');
+      setDeletingProduct(null);
       fetchData();
     } catch (error) {
-      toast.error('Erro ao excluir produto');
+      const d = error.response?.data?.detail;
+      toast.error(typeof d === 'string' ? d : 'Erro ao excluir produto');
+    }
+  };
+
+  const handleRestoreProduct = async (product) => {
+    try {
+      await productsAPI.restore(product.id);
+      toast.success(`${product.name} voltou ao cardápio`);
+      fetchData();
+    } catch (error) {
+      toast.error('Erro ao restaurar produto');
     }
   };
 
@@ -284,11 +254,6 @@ export default function MenuPage() {
     return category?.name || 'Sem categoria';
   };
 
-  const getProfitMargin = (price, cost) => {
-    if (!cost || cost === 0) return 100;
-    return ((price - cost) / price * 100).toFixed(1);
-  };
-
   // Abre ficha tecnica existente ou cria uma nova ja vinculada ao produto
   const openTechnicalSheet = async (product) => {
     try {
@@ -310,83 +275,6 @@ export default function MenuPage() {
     }
   };
 
-  // ============ RECEITA TECNICA / CMV ============
-  const openRecipeDialog = async (product) => {
-    setRecipeProduct(product);
-    setRecipeId(null);
-    setRecipeItems([]);
-    setIsRecipeDialogOpen(true);
-    setRecipeLoading(true);
-    try {
-      // Carrega itens de estoque (precisam ter unit_cost > 0 idealmente)
-      const stockRes = await stockAPI.getAll();
-      const allProds = products.length ? products : (await productsAPI.getAll()).data;
-      const prodById = Object.fromEntries(allProds.map(p => [p.id, p]));
-      const opts = stockRes.data.map(s => ({
-        id: s.id,
-        product_id: s.product_id,
-        unit: s.unit,
-        unit_cost: Number(s.unit_cost || 0),
-        name: prodById[s.product_id]?.name || s.product_id,
-      })).sort((a, b) => a.name.localeCompare(b.name));
-      setStockOptions(opts);
-
-      // Tenta carregar receita existente
-      try {
-        const recipeRes = await recipesAPI.getByProduct(product.id);
-        setRecipeId(recipeRes.data.id);
-        setRecipeItems(recipeRes.data.ingredients || []);
-      } catch (e) {
-        // 404 = nao existe ainda
-        setRecipeItems([{ stock_item_id: '', quantity: '' }]);
-      }
-    } catch (e) {
-      toast.error('Erro ao carregar receita');
-    } finally {
-      setRecipeLoading(false);
-    }
-  };
-
-  const addRecipeItem = () => setRecipeItems(items => [...items, { stock_item_id: '', quantity: '' }]);
-  const removeRecipeItem = (idx) => setRecipeItems(items => items.filter((_, i) => i !== idx));
-  const updateRecipeItem = (idx, field, value) => {
-    setRecipeItems(items => items.map((it, i) => i === idx ? { ...it, [field]: value } : it));
-  };
-
-  // Calculo em tempo real é feito pelo componente RecipeSummary
-
-  const handleSaveRecipe = async () => {
-    if (!recipeProduct) return;
-    const cleanItems = recipeItems
-      .filter(i => i.stock_item_id && parseFloat(i.quantity) > 0)
-      .map(i => ({ stock_item_id: i.stock_item_id, quantity: parseFloat(i.quantity) }));
-
-    setRecipeSaving(true);
-    try {
-      if (recipeId) {
-        await recipesAPI.update(recipeId, { ingredients: cleanItems });
-      } else {
-        const created = await recipesAPI.create({
-          product_id: recipeProduct.id,
-          ingredients: cleanItems,
-        });
-        setRecipeId(created.data.id);
-      }
-      toast.success('Receita salva!');
-      // Atualiza CMV map para refletir nos cards
-      const reportRes = await cmvAPI.getReport();
-      const map = {};
-      for (const row of reportRes.data) map[row.product_id] = row;
-      setCmvMap(map);
-      setIsRecipeDialogOpen(false);
-    } catch (err) {
-      toast.error(err.response?.data?.detail || 'Erro ao salvar receita');
-    } finally {
-      setRecipeSaving(false);
-    }
-  };
-  // ================================================
-
   if (loading) {
     return (
       <Layout title="Cardápio">
@@ -406,6 +294,9 @@ export default function MenuPage() {
           <TabsList className="w-full sm:w-auto overflow-x-auto justify-start">
             <TabsTrigger value="products">Produtos</TabsTrigger>
             <TabsTrigger value="categories">Categorias</TabsTrigger>
+            <TabsTrigger value="deleted" data-testid="tab-deleted">
+              Excluídos{deletedProducts.length ? ` (${deletedProducts.length})` : ''}
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="products" className="space-y-4">
@@ -500,11 +391,6 @@ export default function MenuPage() {
                           <span className="text-lg font-bold text-primary">
                             {formatCurrency(product.price)}
                           </span>
-                          {product.cost > 0 && (
-                            <Badge variant="outline" className="text-xs">
-                              {getProfitMargin(product.price, product.cost)}% margem
-                            </Badge>
-                          )}
                         </div>
                         <div className="mt-2 flex items-center gap-2">
                           <Badge variant={product.is_available ? 'default' : 'destructive'}>
@@ -515,14 +401,15 @@ export default function MenuPage() {
                       </div>
                     </div>
 
-                    {/* CMV / Lucro / Margem */}
-                    {cmvMap[product.id] && (
+                    {/* CMV / Lucro / Margem (salão) — mesma regra da tela de CMV */}
+                    {cmvMap[product.id]?.has_cost ? (
                       <div className="mt-3 grid grid-cols-3 gap-2 text-center" data-testid={`cmv-summary-${product.id}`}>
                         <div className="rounded-md border border-border bg-muted/40 p-2">
                           <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Custo</p>
                           <p className="text-sm font-bold text-foreground">
                             {formatCurrency(cmvMap[product.id].cost)}
                           </p>
+                          <p className="text-[10px] text-muted-foreground">{COST_SOURCE_LABEL[cmvMap[product.id].cost_source]}</p>
                         </div>
                         <div className="rounded-md border border-border bg-muted/40 p-2">
                           <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Lucro</p>
@@ -540,14 +427,18 @@ export default function MenuPage() {
                             cmvMap[product.id].margin >= 50 ? "text-emerald-500" :
                             cmvMap[product.id].margin >= 20 ? "text-amber-400" : "text-destructive"
                           )}>
-                            {cmvMap[product.id].margin.toFixed(1)}%
+                            {cmvMap[product.id].margin != null ? `${cmvMap[product.id].margin.toFixed(1)}%` : '—'}
                           </p>
                         </div>
                       </div>
+                    ) : cmvMap[product.id] && (
+                      <p className="mt-2 text-[11px] text-muted-foreground italic" data-testid={`no-cost-${product.id}`}>
+                        Sem custo · cadastre a receita, o custo do item de estoque ou o custo manual
+                      </p>
                     )}
-                    {!cmvMap[product.id]?.has_recipe && (
-                      <p className="mt-2 text-[10px] text-muted-foreground italic" data-testid={`no-recipe-${product.id}`}>
-                        Sem receita técnica · CMV não calculado
+                    {cmvMap[product.id]?.incomplete_ingredients?.length > 0 && (
+                      <p className="mt-1 text-[11px] text-amber-500" data-testid={`incomplete-${product.id}`}>
+                        Receita incompleta: {cmvMap[product.id].incomplete_ingredients.map(i => i.name).join(', ')}
                       </p>
                     )}
                     <div className="flex gap-2 mt-4 pt-4 border-t">
@@ -576,7 +467,7 @@ export default function MenuPage() {
                         variant="outline"
                         size="sm"
                         className="flex-1 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10"
-                        onClick={() => openRecipeDialog(product)}
+                        onClick={() => setRecipeProduct(product)}
                         data-testid={`recipe-btn-${product.id}`}
                         title="Receita tecnica para calculo de CMV"
                       >
@@ -587,7 +478,7 @@ export default function MenuPage() {
                         variant="outline"
                         size="sm"
                         className="text-destructive"
-                        onClick={() => handleDeleteProduct(product.id)}
+                        onClick={() => setDeletingProduct(product)}
                         data-testid={`delete-product-${product.id}`}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -654,6 +545,19 @@ export default function MenuPage() {
                 </Card>
               ))}
             </div>
+          </TabsContent>
+
+          <TabsContent value="deleted" className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Produtos excluídos não aparecem no cardápio, no PDV nem no site, mas continuam nos relatórios.
+            </p>
+            <DeletedItemsList
+              items={deletedProducts}
+              nameOf={p => p.name}
+              subtitleOf={p => `${getCategoryName(p.category_id)} · ${formatCurrency(p.price || 0)}`}
+              onRestore={handleRestoreProduct}
+              emptyText="Nenhum produto excluído."
+            />
           </TabsContent>
         </Tabs>
 
@@ -726,13 +630,18 @@ export default function MenuPage() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>Custo</Label>
+                  <Label>Custo manual</Label>
                   <Input
                     type="number"
                     step="0.01"
+                    min="0"
                     value={productForm.cost}
                     onChange={(e) => setProductForm({ ...productForm, cost: e.target.value })}
+                    data-testid="product-cost-input"
                   />
+                  <p className="text-[11px] text-muted-foreground">
+                    Usado só se o produto não tiver receita nem item de estoque com custo.
+                  </p>
                 </div>
                 <div className="col-span-2 space-y-2">
                   <Label>URL da Imagem</Label>
@@ -842,124 +751,21 @@ export default function MenuPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Recipe / CMV Dialog */}
-        <Dialog open={isRecipeDialogOpen} onOpenChange={setIsRecipeDialogOpen}>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" data-testid="recipe-dialog">
-            <DialogHeader>
-              <DialogTitle className="font-heading flex items-center gap-2">
-                <Calculator className="h-5 w-5 text-emerald-500" />
-                Receita Técnica · {recipeProduct?.name}
-              </DialogTitle>
-            </DialogHeader>
+        <RecipeDialog
+          open={!!recipeProduct}
+          onOpenChange={(v) => { if (!v) setRecipeProduct(null); }}
+          product={recipeProduct}
+          onSaved={loadCmv}
+        />
 
-            {recipeLoading ? (
-              <div className="py-12 text-center text-muted-foreground">Carregando...</div>
-            ) : (
-              <div className="space-y-4">
-                {/* Painel de calculo em tempo real */}
-                {recipeProduct && (
-                  <RecipeSummary
-                    recipeItems={recipeItems}
-                    stockOptions={stockOptions}
-                    salePrice={Number(recipeProduct.price || 0)}
-                  />
-                )}
-
-                {/* Ingredientes */}
-                <div className="space-y-2">
-                  <Label className="flex items-center justify-between">
-                    <span>Ingredientes (itens do estoque)</span>
-                    {stockOptions.length === 0 && (
-                      <span className="text-xs text-amber-500">Nenhum item de estoque cadastrado</span>
-                    )}
-                  </Label>
-
-                  {recipeItems.length === 0 ? (
-                    <p className="text-sm text-muted-foreground py-4 text-center">
-                      Clique em &quot;Adicionar Ingrediente&quot; para iniciar.
-                    </p>
-                  ) : (
-                    recipeItems.map((item, idx) => {
-                      const stock = stockOptions.find(s => s.id === item.stock_item_id);
-                      const qty = parseFloat(item.quantity) || 0;
-                      const line = stock ? qty * stock.unit_cost : 0;
-                      return (
-                        <div key={idx} className="flex gap-2 items-center" data-testid={`recipe-item-${idx}`}>
-                          <Select
-                            value={item.stock_item_id}
-                            onValueChange={v => updateRecipeItem(idx, 'stock_item_id', v)}
-                          >
-                            <SelectTrigger className="flex-1" data-testid={`recipe-stock-select-${idx}`}>
-                              <SelectValue placeholder="Selecione o item do estoque" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {stockOptions.map(s => (
-                                <SelectItem key={s.id} value={s.id}>
-                                  {s.name} · R$ {s.unit_cost.toFixed(2)}/{s.unit}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <Input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            placeholder="Qtd"
-                            value={item.quantity}
-                            onChange={e => updateRecipeItem(idx, 'quantity', e.target.value)}
-                            className="w-24"
-                            data-testid={`recipe-qty-${idx}`}
-                          />
-                          <div className="w-24 text-right text-xs text-muted-foreground">
-                            {stock ? `= ${formatCurrency(line)}` : ''}
-                          </div>
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => removeRecipeItem(idx)}
-                            data-testid={`recipe-remove-${idx}`}
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </div>
-                      );
-                    })
-                  )}
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={addRecipeItem}
-                    className="w-full"
-                    disabled={stockOptions.length === 0}
-                    data-testid="recipe-add-item-btn"
-                  >
-                    <Plus className="h-4 w-4 mr-2" /> Adicionar Ingrediente
-                  </Button>
-                </div>
-
-                <p className="text-xs text-muted-foreground">
-                  <TrendingUp className="h-3 w-3 inline mr-1" />
-                  O cálculo usa o custo unitário (R$/unidade) cadastrado em cada item do estoque.
-                </p>
-              </div>
-            )}
-
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsRecipeDialogOpen(false)} data-testid="recipe-cancel-btn">
-                Cancelar
-              </Button>
-              <Button
-                onClick={handleSaveRecipe}
-                disabled={recipeSaving || recipeLoading}
-                data-testid="recipe-save-btn"
-              >
-                {recipeSaving ? 'Salvando...' : (recipeId ? 'Atualizar Receita' : 'Criar Receita')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <DeleteReasonDialog
+          open={!!deletingProduct}
+          onOpenChange={(v) => { if (!v) setDeletingProduct(null); }}
+          title="Excluir produto"
+          itemName={deletingProduct?.name}
+          description="Sai do cardápio, do PDV e do site, mas não é apagado: continua nos relatórios e pode ser restaurado."
+          onConfirm={handleDeleteProduct}
+        />
       </div>
     </Layout>
   );
