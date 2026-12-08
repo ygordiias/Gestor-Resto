@@ -54,7 +54,7 @@ async def ler_config(db) -> dict:
 async def carregar_contexto(db, config: dict) -> cerebro.Contexto:
     produtos = await db.products.find(
         {}, {"_id": 0, "id": 1, "name": 1, "description": 1, "price": 1, "is_available": 1,
-             "type": 1, "category_id": 1}).to_list(None)
+             "type": 1, "category_id": 1, "deleted": 1}).to_list(None)  # deleted: o Contexto separa
     publica = await db.settings.find_one({"_id": "public_config"}, {"_id": 0}) or {}
     return cerebro.Contexto(produtos=produtos, categorias_lanche=set(config["categorias_lanche"]),
                             horario=publica.get("hours") or None, aberto=publica.get("open"),

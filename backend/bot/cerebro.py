@@ -14,6 +14,10 @@ Regras (persona_emaus.md e decisões do dono em 08/12/2026):
   o dado: "vou confirmar com a equipe". Nunca inventar.
 - Reclamação, cancelamento, reembolso, alergia, pedido de atendente: humano.
 - Nunca pedir dados de cartão.
+- Produto com exclusão lógica (deleted, PR #18) não existe para o bot: some do
+  cardápio, preço, recomendação, ingredientes, bebidas e do quadro de
+  referências; perguntar pelo nome dele dá "não encontrei esse lanche", sem
+  repetir o nome.
 """
 import logging
 import re
@@ -36,6 +40,19 @@ class Contexto:
     horario: Optional[str] = None                        # public_config.hours, ex. "18:00 - 23:00"
     aberto: Optional[bool] = None                        # public_config.open
     link_loja: Optional[str] = None
+    excluidos: List[str] = field(default_factory=list)  # nomes de produtos com exclusão lógica
+
+    def __post_init__(self):
+        # Exclusão lógica (deleted): o produto sai de tudo; só o nome fica guardado
+        # para o bot não responder a origem dele pela lista fixa de referências.
+        ativos = [p for p in self.produtos if not p.get("deleted")]
+        self.excluidos = list(self.excluidos) + [p["name"] for p in self.produtos if p.get("deleted") and p.get("name")]
+        self.produtos = ativos
+
+    def excluido(self, nome: str) -> bool:
+        """Nome de lanche excluído e sem outro produto ativo com o mesmo nome."""
+        return (any(nomes.nomes_iguais(e, nome) for e in self.excluidos)
+                and not any(nomes.nomes_iguais(p.get("name"), nome) for p in self.produtos))
 
 
 def _resposta(texto, intencao, lanche=None, humano=False):
@@ -255,6 +272,10 @@ def _classificar(t: str, ctx: Contexto) -> dict:
     achados = nomes.achar_na_frase(t, _nomes_conhecidos(ctx))
     pergunta_origem = _tem(t, *ORIGEM)
     pergunta_ingrediente = _tem(t, *INGREDIENTE)
+    if achados and all(ctx.excluido(n) for n in achados):
+        return _resposta("Não encontrei esse lanche no nosso cardápio 🙏 Quer que eu te mande o cardápio de hoje?",
+                         "lanche_nao_encontrado")
+    achados = [n for n in achados if not ctx.excluido(n)]
     if achados:
         if pergunta_origem and not pergunta_ingrediente:
             if len(achados) > 1 and all(nomes.nome_base(n).startswith("salomao") for n in achados):

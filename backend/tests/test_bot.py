@@ -346,3 +346,61 @@ def test_conversar_usa_banco_saudacao_uma_vez_por_dia_e_guarda_sem_dados_pessoai
     assert "Paz do Senhor, {nome}!" in db.bot_conversas.docs[0]["resposta"]
     _, r3 = admin("POST", "/api/bot/conversar", {"mensagem": "pq chama jonas"})
     assert r3["intencao"] == "origem_nome" and "Jonas 1–3" in r3["texto"]
+
+
+# ------------------------------------------------------------------ exclusão lógica (PR #18)
+EXCLUIDOS = {"p-jonas", "p-sansao", "p-zaqueu", "p-suco"}  # com referência, a recomendada, sem referência, bebida
+PERGUNTAS_EXCLUIDO = [
+    "me manda o cardápio", "quais lanches vocês têm?", "o que você recomenda?", "qual o mais pedido?",
+    "quais bebidas tem?", "quanto custa o jonas?", "o jonas é de quê?", "quais os ingredientes do sansão?",
+    "por que o lanche chama Jonas?", "pq chama sansao", "quem foi zaqueu?", "o zaqueu é de quê?",
+    "quanto é o zaqueu", "tem suco de laranja?",
+]
+
+
+def contexto_com_excluidos():
+    produtos = [dict(p, deleted=p["id"] in EXCLUIDOS) for p in PRODUTOS]
+    return contexto(produtos=produtos)
+
+
+@pytest.mark.parametrize("mensagem", PERGUNTAS_EXCLUIDO)
+def test_produto_excluido_nao_aparece_em_nenhuma_resposta(mensagem):
+    r = perguntar(mensagem, ctx=contexto_com_excluidos())
+    for nome in ("Jonas", "Sansão", "Sansao", "Zaqueu", "Suco de laranja", "34,90", "42,00", "29,00"):
+        assert nome.lower() not in r["texto"].lower(), (mensagem, r["texto"])
+    assert r["lanche"] not in ("Jonas", "Sansão", "Zaqueu")
+
+
+def test_produto_excluido_origem_vira_nao_encontrado_e_os_outros_seguem():
+    ctx = contexto_com_excluidos()
+    r = perguntar("por que o lanche chama Jonas?", ctx=ctx)
+    assert r["intencao"] == "lanche_nao_encontrado"
+    r = perguntar("por que o lanche chama Noé?", ctx=ctx)
+    assert r["intencao"] == "origem_nome" and "Gênesis 6–9" in r["texto"]
+    assert "Noé (vegano)" in perguntar("me manda o cardápio", ctx=ctx)["texto"]
+    assert all(not p.get("deleted") for p in ctx.produtos)
+
+
+def test_produto_excluido_com_outro_ativo_do_mesmo_nome_continua():
+    produtos = [dict(p) for p in PRODUTOS] + [dict(PRODUTOS[0], id="p-jonas-velho", deleted=True)]
+    r = perguntar("por que o lanche chama Jonas?", ctx=contexto(produtos=produtos))
+    assert r["intencao"] == "origem_nome" and "Jonas 1–3" in r["texto"]
+
+
+def test_produto_excluido_fora_do_texto_da_ia():
+    from bot import ia
+    texto = ia._dados_do_gestor(contexto_com_excluidos())
+    assert "Jonas" not in texto and "Zaqueu" not in texto and "Noé (vegano)" in texto
+
+
+def test_rotas_ignoram_produto_excluido(db):
+    for p in db.products.docs:
+        if p["id"] in EXCLUIDOS:
+            p.update(deleted=True, deleted_at="2026-12-08T10:00:00+00:00", deleted_by="Admin Bia")
+    _, data = admin("GET", "/api/bot/status")
+    assert data["lanches_sem_referencia"] == []                       # Zaqueu excluído sai do quadro
+    assert "Jonas" in data["referencias_fora_do_cardapio"]           # Jonas excluído = fora do cardápio
+    _, r = admin("POST", "/api/bot/conversar", {"mensagem": "me manda o cardápio"})
+    assert "Jonas" not in r["texto"] and "Zaqueu" not in r["texto"] and "Keto" in r["texto"]
+    _, r = admin("POST", "/api/bot/conversar", {"mensagem": "pq chama jonas"})
+    assert r["intencao"] == "lanche_nao_encontrado" and "Jonas" not in r["texto"]
