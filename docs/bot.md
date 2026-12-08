@@ -39,6 +39,7 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
 - **Batata de bonificação:** só em pedidos diretos (site/WhatsApp).
 - **Link da loja:** configurável na tela. Vazio, o bot diz "Pode pedir pelo nosso site." sem link.
 - **Produto excluído** (exclusão lógica, campo `deleted` da PR #18): para o bot ele não existe. Some do cardápio, preço, recomendação, ingredientes, bebidas, do texto enviado à IA e do quadro "Lanches sem referência", e passa a contar como "fora do cardápio". Perguntar a origem do nome dele dá "Não encontrei esse lanche no nosso cardápio", sem repetir o nome. Se outro produto ativo tiver o mesmo nome, vale o ativo.
+- **Status do pedido:** "cadê meu pedido?" consulta pelo telefone os pedidos online do site e do WhatsApp das últimas 24 h e responde só status e Nº. Detalhes em [whatsapp.md](whatsapp.md).
 - **Fora das regras:** "Posso te mandar o cardápio ou chamar um atendente da casa". Com a IA ligada, essa é a única intenção que vai para o Claude.
 
 ## Categorias que contam como lanche

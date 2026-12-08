@@ -8,6 +8,7 @@ import { Badge } from './ui/badge';
 import socketService, { playNotificationSound } from '../lib/socket';
 import { toast } from 'sonner';
 import Assinatura from './Assinatura';
+import api from '../lib/api';
 
 import {
   LayoutDashboard,
@@ -33,6 +34,7 @@ import {
   PanelLeftOpen,
   Wallet,
   Bot,
+  MessageCircle,
 } from 'lucide-react';
 
 import { Logo } from './Logo';
@@ -54,6 +56,7 @@ const adminNavigation = [
   { name: 'Notas Fiscais', href: '/invoices', icon: FileText },
   { name: 'Histórico de Notas', href: '/invoices/history', icon: FileText },
   { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
+  { name: 'Atendimento WhatsApp', href: '/atendimento', icon: MessageCircle },
   { name: 'Bot EMAÚS', href: '/bot', icon: Bot },
   {
     name: 'Fichas Tecnicas',
@@ -80,6 +83,7 @@ const navigation = {
 
   cashier: [
     { name: 'Caixa', href: '/cashier', icon: CreditCard },
+    { name: 'Atendimento WhatsApp', href: '/atendimento', icon: MessageCircle },
     { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
     { name: 'Histórico de Notas', href: '/invoices/history', icon: FileText },
     { name: 'Mesas', href: '/tables', icon: UtensilsCrossed },
@@ -134,6 +138,24 @@ export default function Layout({ children, title }) {
   const isMountedRef = useRef(true);
 
   const userNavigation = navigation[user?.role] || [];
+
+  // WhatsApp (5B): conversas esperando atendente, no menu de admin e caixa.
+  const [whatsappWaiting, setWhatsappWaiting] = useState(0);
+  const seesWhatsapp = userNavigation.some(item => item.href === '/atendimento');
+  useEffect(() => {
+    if (!seesWhatsapp) return undefined;
+    let alive = true;
+    const load = () => api.get('/whatsapp/status')
+      .then(res => { if (alive) setWhatsappWaiting(res.data?.aguardando || 0); })
+      .catch(() => {});
+    load();
+    const timer = setInterval(load, 30000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [seesWhatsapp, location.pathname]);
+  const navBadge = item => (item.href === '/atendimento' && whatsappWaiting > 0 ? (
+    <span className="ml-auto rounded-full bg-amber-500 px-1.5 text-xs font-bold text-black"
+      data-testid="whatsapp-waiting-badge">{whatsappWaiting}</span>
+  ) : null);
 
   // Salva a preferência do menu no navegador
   useEffect(() => {
@@ -265,6 +287,7 @@ export default function Layout({ children, title }) {
                 <span className="font-medium">
                   {item.name}
                 </span>
+                {navBadge(item)}
               </Link>
             ))}
 
@@ -400,6 +423,7 @@ export default function Layout({ children, title }) {
                         {item.name}
                       </span>
                     )}
+                    {!sidebarCollapsed && navBadge(item)}
                   </Link>
 
                 </li>

@@ -10,14 +10,14 @@ import hashlib
 import logging
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Literal, Optional
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
 import order_numbers
-from . import cerebro, ia, nomes
+from . import cerebro, ia, nomes, telefone as tel
 
 logger = logging.getLogger("bot")
 
@@ -99,6 +99,48 @@ async def _primeira_do_dia(db, telefone: Optional[str]) -> bool:
     return True
 
 
+# Status do pedido pelo telefone (5B): só pedidos online do site e do WhatsApp,
+# das últimas 24 h; responde só status e Nº, nunca endereço nem itens.
+STATUS_TEXTO = {
+    "pending": "foi recebido e está aguardando o preparo",
+    "preparing": "está em preparo",
+    "delivered": "já foi entregue",
+    "cancelled": "foi cancelado",
+}
+
+
+def texto_status(pedido: dict) -> str:
+    status = pedido.get("status")
+    if status == "ready":
+        frase = ("está pronto e aguardando a retirada" if pedido.get("delivery_type") == "pickup"
+                 else "está pronto e vai sair para a entrega")
+    else:
+        frase = STATUS_TEXTO.get(status) or "está em andamento"
+    codigo = pedido.get("order_code")
+    numero = pedido.get("order_number")
+    nome = f"Seu pedido {codigo}" if codigo else "Seu pedido"
+    if numero is not None:
+        nome += f" (Nº {numero})"
+    return f"{nome} {frase} 🙏"
+
+
+async def status_do_pedido(db, telefone: Optional[str], agora: Optional[datetime] = None) -> str:
+    if not tel.chave(telefone):
+        return ("Para consultar, preciso que a mensagem venha do WhatsApp usado no pedido 🙏 "
+                "Se preferir, chamo um atendente da casa.")
+    agora = agora or datetime.now(timezone.utc)
+    desde = (agora - timedelta(hours=24)).isoformat()
+    candidatos = await db.orders.find(
+        {"source": "online", "origin": {"$in": ["web", "whatsapp"]}, "created_at": {"$gte": desde}},
+        {"_id": 0, "customer_phone": 1, "status": 1, "order_code": 1, "order_number": 1,
+         "delivery_type": 1, "created_at": 1}).to_list(None)
+    meus = [p for p in candidatos if tel.mesmo_telefone(p.get("customer_phone"), telefone)]
+    if not meus:
+        return ("Não encontrei pedido feito com este número nas últimas 24 horas 🙏 "
+                "Se foi por outro número, me passe o código do pedido que eu chamo um atendente.")
+    return texto_status(max(meus, key=lambda p: str(p.get("created_at") or "")))
+
+
 async def atender(db, mensagem: str, cliente: Optional[dict] = None) -> dict:
     """Ponto de entrada do bot (a rota de teste hoje; o WhatsApp na 5B)."""
     config = await ler_config(db)
@@ -106,6 +148,10 @@ async def atender(db, mensagem: str, cliente: Optional[dict] = None) -> dict:
     saudar = await _primeira_do_dia(db, (cliente or {}).get("telefone"))
     resposta = cerebro.responder(mensagem, ctx, cliente, saudar)
     resposta["ia"] = False
+    if resposta["intencao"] == "status_pedido":
+        resposta["texto"] = await status_do_pedido(db, (cliente or {}).get("telefone"))
+        if saudar:
+            resposta["texto"] = f"{cerebro._saudacao_texto(cliente)} {resposta['texto']}"
     if resposta["intencao"] == "fora_do_escopo":
         texto = await ia.responder(mensagem, ctx, config["ia_ativa"])
         if texto:
