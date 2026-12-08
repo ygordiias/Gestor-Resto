@@ -64,6 +64,14 @@ INDEXES = [
     ("finance_audit", [("id", ASCENDING)], "finance_audit_id_unique", {"unique": True}),
     ("finance_audit", [("entidade", ASCENDING), ("entidade_id", ASCENDING), ("em", DESCENDING)],
      "finance_audit_entidade_em"),
+    # WhatsApp (5B): mensagem da Meta repetida é ignorada; um registro de conversa por número.
+    ("whatsapp_mensagens", [("wa_message_id", ASCENDING)], "whatsapp_mensagens_wa_id_unique",
+     {"unique": True, "partialFilterExpression": {"wa_message_id": {"$type": "string"}}}),
+    ("whatsapp_mensagens", [("conversa_id", ASCENDING), ("at", ASCENDING)], "whatsapp_mensagens_conversa_at"),
+    ("whatsapp_mensagens", [("wa_message_id_saida", ASCENDING)], "whatsapp_mensagens_saida",
+     {"partialFilterExpression": {"wa_message_id_saida": {"$type": "string"}}}),
+    ("whatsapp_conversas", [("wa_id", ASCENDING)], "whatsapp_conversas_wa_id_unique", {"unique": True}),
+    ("whatsapp_conversas", [("id", ASCENDING)], "whatsapp_conversas_id_unique", {"unique": True}),
 ]
 
 

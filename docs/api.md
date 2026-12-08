@@ -264,7 +264,7 @@ Sem autenticação. Usadas por `/cliente`.
 
 ## Bot EMAÚS (teste)
 
-Só admin. Veja [bot.md](bot.md). Ainda sem WhatsApp.
+Só admin. Veja [bot.md](bot.md). O WhatsApp está na seção seguinte.
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -272,6 +272,25 @@ Só admin. Veja [bot.md](bot.md). Ainda sem WhatsApp.
 | GET | `/api/bot/config` | Link da loja, categorias que contam como lanche (`padrao: true` = ainda não salvas), IA (`ia_ativa`, chave configurada, modelo) |
 | PUT | `/api/bot/config` | `{link_loja, categorias_lanche, ia_ativa}`. Link vazio ou `http(s)://` |
 | GET | `/api/bot/status` | `lanches_sem_referencia`, `referencias_nao_revisadas`, `referencias_fora_do_cardapio` |
+
+## WhatsApp oficial (5B)
+
+Veja [whatsapp.md](whatsapp.md). Webhook desligado por padrão (`WHATSAPP_ENABLED`).
+
+| Método | Rota | Quem | Descrição |
+|---|---|---|---|
+| GET | `/api/whatsapp/webhook` | Meta | Verificação (`hub.mode`, `hub.verify_token`, `hub.challenge`). 404 desligado, 403 token errado |
+| POST | `/api/whatsapp/webhook` | Meta | Mensagens e status. Exige `X-Hub-Signature-256` válida (401). 404 desligado |
+| POST | `/api/whatsapp/simular` | admin | `{telefone, nome?, texto?, tipo: text\|audio\|image}`. Mesmo caminho do webhook, sem enviar nada. Funciona desligado |
+| GET | `/api/whatsapp/status` | admin, caixa | `config` (só o que está configurado, sem valores), `aguardando`, `retencao_dias` |
+| GET | `/api/whatsapp/conversas` | admin, caixa | Quem espera atendente primeiro. Inclui `janela_aberta` (24 h da Meta) |
+| GET | `/api/whatsapp/conversas/{id}/mensagens` | admin, caixa | Mensagens da conversa. Zera as não lidas |
+| POST | `/api/whatsapp/conversas/{id}/assumir` | admin, caixa | Modo humano com o usuário logado como atendente |
+| POST | `/api/whatsapp/conversas/{id}/responder` | admin, caixa | `{texto}`. Assume se preciso. 409 fora da janela de 24 h, 502 se a Meta recusar |
+| POST | `/api/whatsapp/conversas/{id}/devolver` | admin, caixa | Volta ao bot |
+| POST | `/api/whatsapp/conversas/{id}/encerrar` | admin, caixa | Volta ao bot e registra quem encerrou |
+
+Socket.IO: `whatsapp_update` `{conversa_id, aguardando}`, só para admin e caixa.
 
 ## Pendente em outras branches
 

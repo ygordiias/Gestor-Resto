@@ -80,6 +80,9 @@ ORIGEM = (r"\b(por que|porque|pq|por q)\b.*\b(chama|nome)\b", r"\bde onde vem\b"
           r"\bhistoria\b", r"\bnome (do|desse|deste|de|da)\b.*\bvem\b")
 INGREDIENTE = (r"\be de que\b", r"\bde que e\b", r"\bingrediente", r"\bo que (tem|vem|leva)\b",
                r"\bfeito (de|com)\b", r"\bleva o que\b", r"\bvem o que\b", r"\bcomo e o\b", r"\bqual (a|o) (carne|pao|molho|queijo)\b")
+STATUS_PEDIDO = (r"\bcade (o )?meu pedido\b", r"\bstatus do (meu )?pedido\b", r"\bacompanhar (o )?(meu )?pedido\b",
+                 r"\bonde (esta|ta) (o )?meu pedido\b", r"\bmeu pedido\b.*\b(saiu|esta|ta|vem|chega|pronto|ficou)\b",
+                 r"\b(ja )?saiu (o )?meu pedido\b")
 PRECO = (r"\bquanto\b", r"\bpreco", r"\bvalor\b", r"\bcusta\b")
 HORARIO = (r"\bhorario", r"\babre\b", r"\babert", r"\bfecha", r"\bfunciona", r"\bque horas\b", r"\bhoje tem\b")
 RECOMENDA = (r"\brecomend", r"\bindica", r"\bsugest", r"\bsugere\b", r"\bqual (o )?melhor\b", r"\bo que eu peco\b",
@@ -265,6 +268,9 @@ def _classificar(t: str, ctx: Contexto) -> dict:
     if _tem(t, *HUMANO):
         return _resposta("Sinto muito por isso 🙏 Vou chamar um atendente da casa para te ajudar agora.",
                          "humano", humano=True)
+    if _tem(t, *STATUS_PEDIDO):
+        # O texto vem das rotas (precisa do banco e do telefone): bot.rotas.status_do_pedido.
+        return _resposta("Vou consultar o seu pedido 🙏", "status_pedido")
     if _tem(t, *ORACAO):
         return _resposta("Fica com Deus, de coração 🙏 Se quiser conversar com alguém da casa, "
                          "é só me dizer que eu chamo um atendente.", "acolhimento")
