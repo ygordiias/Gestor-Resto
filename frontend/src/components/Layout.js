@@ -31,6 +31,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Wallet,
+  Bot,
 } from 'lucide-react';
 
 import { Logo } from './Logo';
@@ -51,6 +52,7 @@ const adminNavigation = [
   { name: 'Notas Fiscais', href: '/invoices', icon: FileText },
   { name: 'Histórico de Notas', href: '/invoices/history', icon: FileText },
   { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
+  { name: 'Bot EMAÚS', href: '/bot', icon: Bot },
   {
     name: 'Fichas Tecnicas',
     href: '/technical-sheets',

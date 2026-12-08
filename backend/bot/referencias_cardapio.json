@@ -1,0 +1,22 @@
+{
+  "_leia_me": "Origem do nome de cada lanche. O bot responde 'por que chama X?' SEMPRE a partir daqui, nunca por IA. Ao conferir uma referência, mude revisado para true. referencia null = o nome não vem da Bíblia (não inventar história).",
+  "lanches": [
+    {"nome": "Sansão", "origem_do_nome": "de Sansão", "referencia": "Juízes 13–16", "resumo": "Juiz de Israel conhecido pela força extraordinária dada por Deus.", "gancho": "Forte que nem o nome.", "revisado": false},
+    {"nome": "Salomão Rei", "origem_do_nome": "do rei Salomão", "referencia": "1 Reis 3 e 10", "resumo": "Rei de Israel, filho de Davi, famoso pela sabedoria que pediu a Deus.", "gancho": "Escolha sábia.", "revisado": false},
+    {"nome": "Salomão Príncipe", "origem_do_nome": "de Salomão jovem", "referencia": "1 Reis 1–3", "resumo": "Salomão jovem, antes de assumir o trono de Davi.", "gancho": "A versão do jovem sábio.", "revisado": false},
+    {"nome": "Elias", "origem_do_nome": "do profeta Elias", "referencia": "1 Reis 18; 2 Reis 2", "resumo": "Profeta que viu fogo descer do céu no Monte Carmelo e foi levado num carro de fogo.", "gancho": "Tem fogo de profeta.", "revisado": false},
+    {"nome": "Davi", "origem_do_nome": "do rei Davi", "referencia": "1 Samuel 17", "resumo": "Pastor que venceu o gigante Golias e se tornou rei e salmista.", "gancho": "Pequeno no nome, gigante no sabor.", "revisado": false},
+    {"nome": "Maná", "origem_do_nome": "do maná", "referencia": "Êxodo 16", "resumo": "Alimento que Deus enviou do céu ao povo no deserto.", "gancho": "Pão do céu em forma de lanche.", "revisado": false},
+    {"nome": "Abraão", "origem_do_nome": "de Abraão", "referencia": "Gênesis 12 e 22", "resumo": "Pai da fé, saiu da sua terra confiando em Deus.", "gancho": "Para quem vai pela fé.", "revisado": false},
+    {"nome": "Pedro", "origem_do_nome": "do apóstolo Pedro", "referencia": "Mateus 14 e 16", "resumo": "Pescador que virou apóstolo e andou sobre as águas ao encontro de Jesus.", "gancho": "Para dar um passo de fé.", "revisado": false},
+    {"nome": "Ester", "origem_do_nome": "da rainha Ester", "referencia": "Ester 4", "resumo": "Rainha corajosa que arriscou a vida para salvar seu povo.", "gancho": "Coragem de rainha.", "revisado": false},
+    {"nome": "Keto", "origem_do_nome": null, "referencia": null, "resumo": "Opção low carb do cardápio.", "gancho": "Para quem está cuidando da alimentação.", "revisado": false},
+    {"nome": "Moisés", "origem_do_nome": "de Moisés", "referencia": "Êxodo 3, 14 e 20", "resumo": "Conduziu o povo na saída do Egito e recebeu os Dez Mandamentos.", "gancho": "Um clássico que abre caminho.", "revisado": false},
+    {"nome": "Amós", "origem_do_nome": "do profeta Amós", "referencia": "Amós 1 e 5", "resumo": "Pastor e boiadeiro de Tecoa chamado para ser profeta da justiça.", "gancho": "Simples e justo.", "revisado": false},
+    {"nome": "Jonas", "origem_do_nome": "do profeta Jonas", "referencia": "Jonas 1–3", "resumo": "Profeta que passou três dias dentro de um grande peixe e depois pregou em Nínive.", "gancho": "Uma segunda chance que vale a pena.", "revisado": false},
+    {"nome": "Joel", "origem_do_nome": "do profeta Joel", "referencia": "Joel 2", "resumo": "Profeta que anunciou que Deus derramaria o seu Espírito sobre todos.", "gancho": "Derramado de sabor.", "revisado": false},
+    {"nome": "Gideão", "origem_do_nome": "de Gideão", "referencia": "Juízes 6–7", "resumo": "Venceu uma grande batalha com apenas 300 homens confiando em Deus.", "gancho": "Poucos ingredientes, grande vitória.", "revisado": false},
+    {"nome": "Noé", "origem_do_nome": "de Noé", "referencia": "Gênesis 6–9", "resumo": "Construiu a arca e cuidou dos animais durante o dilúvio.", "gancho": "Nenhum animal precisou embarcar nessa.", "revisado": false},
+    {"nome": "Mateus", "origem_do_nome": "do apóstolo Mateus", "referencia": "Mateus 9:9", "resumo": "Cobrador de impostos chamado por Jesus, autor do primeiro evangelho.", "gancho": "O chamado do peixe.", "revisado": false}
+  ]
+}

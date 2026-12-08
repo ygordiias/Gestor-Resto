@@ -262,6 +262,17 @@ Sem autenticação. Usadas por `/cliente`.
 | POST | `/api/public/pedido` | Cria pedido online `{customer_name, customer_phone, delivery_type, address, payment_method, change_for, items}` e devolve o código `EM-0001` |
 | GET | `/api/public/pedido/{codigo}` | Status do pedido pelo código (sem dados do cliente) |
 
+## Bot EMAÚS (teste)
+
+Só admin. Veja [bot.md](bot.md). Ainda sem WhatsApp.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/api/bot/conversar` | `{mensagem, nome?, telefone?, tratamento?: irmao\|irma}`. Devolve `{texto, intencao, lanche, encaminhar_humano, ia}` |
+| GET | `/api/bot/config` | Link da loja, categorias que contam como lanche (`padrao: true` = ainda não salvas), IA (`ia_ativa`, chave configurada, modelo) |
+| PUT | `/api/bot/config` | `{link_loja, categorias_lanche, ia_ativa}`. Link vazio ou `http(s)://` |
+| GET | `/api/bot/status` | `lanches_sem_referencia`, `referencias_nao_revisadas`, `referencias_fora_do_cardapio` |
+
 ## Pendente em outras branches
 
 - **`feat/integracao-nostfood`:** rotas em `/api/integrations/nostfood/*` (webhook, status, simulação, ligação de produtos, não recebido, observações, cancelados no KDS, perdas). Veja [integracoes/nostfood.md](integracoes/nostfood.md).

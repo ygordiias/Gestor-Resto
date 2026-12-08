@@ -1,0 +1,95 @@
+"""Nomes dos lanches: normalização, lista fixa e busca na mensagem do cliente.
+
+Regras (definidas pelo dono em 08/12/2026):
+- Compara sem acento, sem maiúsculas e ignorando o que vier entre parênteses
+  ("Noé (vegano)" = "Noé").
+- Erro leve de digitação só vale para nomes com 6 letras ou mais (sansao,
+  gideao, moises, abraao, salomao, mateus). Nomes curtos (Noé, Davi, Maná, Joel,
+  Amós, Ester, Keto, Elias, Pedro, Jonas) precisam bater exatos depois de tirar o
+  acento: assim "estar" não vira Ester e "amanhã" não vira Maná.
+"""
+import json
+import re
+import unicodedata
+from functools import lru_cache
+from pathlib import Path
+from typing import List, Optional
+
+PASTA = Path(__file__).resolve().parent
+
+# Lista fixa dos lanches com nome bíblico (ou especial, como o Keto). O teste
+# tests/test_bot.py falha se faltar entrada no referencias_cardapio.json.
+LANCHES = [
+    "Sansão", "Salomão Rei", "Salomão Príncipe", "Elias", "Davi", "Maná", "Abraão",
+    "Pedro", "Ester", "Keto", "Moisés", "Amós", "Jonas", "Joel", "Gideão", "Noé", "Mateus",
+]
+
+MIN_LETRAS_ERRO_LEVE = 6
+
+
+def normalizar(texto: Optional[str]) -> str:
+    """minúsculas, sem acento, só letras/números separados por um espaço."""
+    sem_acento = unicodedata.normalize("NFKD", texto or "")
+    sem_acento = "".join(c for c in sem_acento if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", sem_acento.lower()).split())
+
+
+def nome_base(nome: Optional[str]) -> str:
+    """Nome normalizado sem o que vem entre parênteses: "Noé (vegano)" -> "noe"."""
+    return normalizar(re.sub(r"\([^)]*\)", " ", nome or ""))
+
+
+def _distancia(a: str, b: str) -> int:
+    """Levenshtein simples (palavras curtas)."""
+    anterior = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        atual = [i]
+        for j, cb in enumerate(b, 1):
+            atual.append(min(anterior[j] + 1, atual[j - 1] + 1, anterior[j - 1] + (ca != cb)))
+        anterior = atual
+    return anterior[-1]
+
+
+def palavra_bate(palavra: str, alvo: str) -> bool:
+    if palavra == alvo:
+        return True
+    return len(alvo) >= MIN_LETRAS_ERRO_LEVE and abs(len(palavra) - len(alvo)) <= 1 \
+        and _distancia(palavra, alvo) <= 1
+
+
+def nomes_iguais(a: str, b: str) -> bool:
+    """Dois nomes de lanche são o mesmo? (cadastro do Gestor x lista do bot)."""
+    pa, pb = nome_base(a).split(), nome_base(b).split()
+    return bool(pa) and len(pa) == len(pb) and all(palavra_bate(x, y) for x, y in zip(pa, pb))
+
+
+@lru_cache(maxsize=1)
+def _arquivo_referencias() -> tuple:
+    dados = json.loads((PASTA / "referencias_cardapio.json").read_text(encoding="utf-8"))
+    return tuple(dados["lanches"])
+
+
+def referencias() -> List[dict]:
+    return [dict(r) for r in _arquivo_referencias()]
+
+
+def referencia_de(nome: str) -> Optional[dict]:
+    return next((r for r in referencias() if nomes_iguais(r["nome"], nome)), None)
+
+
+def achar_na_frase(texto_normalizado: str, nomes: List[str]) -> List[str]:
+    """Nomes (da lista dada) citados na frase já normalizada.
+
+    Nome de várias palavras precisa de todas ("salomao rei"). Se a frase cita só
+    "salomao", voltam as duas versões (Rei e Príncipe) para o bot explicar ambas.
+    """
+    palavras = texto_normalizado.split()
+
+    def tem(alvo: str) -> bool:
+        return any(palavra_bate(p, alvo) for p in palavras)
+
+    achados = [n for n in nomes if nome_base(n).split() and all(tem(p) for p in nome_base(n).split())]
+    # Só "salomao", sem "rei" nem "principe": as duas versões que existirem.
+    if not achados and tem("salomao"):
+        achados = [n for n in nomes if nome_base(n).split()[0] == "salomao"]
+    return achados
