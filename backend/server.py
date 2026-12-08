@@ -5135,6 +5135,10 @@ register_operational_routes(
 from bot.rotas import register_bot_routes, verificar_referencias as bot_verificar_referencias
 register_bot_routes(api_router, lambda: db, require_role, UserRole)
 
+# WhatsApp oficial (5B): webhook da Meta (desligado por padrão), simulação e atendimento humano
+from whatsapp import atendimento as whatsapp_atendimento
+whatsapp_atendimento.register(api_router, app, sys.modules[__name__])
+
 # Integração NostFood (iFood/99): rotas em /api/integrations/nostfood
 nostfood.register(api_router, app, sys.modules[__name__])
 
