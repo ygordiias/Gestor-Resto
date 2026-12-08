@@ -201,6 +201,7 @@ class StockUnit(str, Enum):
     KG = "kg"
     LITER = "liter"
     GRAM = "gram"
+    ML = "ml"
 
 # ==================== MODELS ====================
 class UserBase(BaseModel):
@@ -2477,8 +2478,12 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
                 await deduct_stock(item["product_id"], item["quantity"], order_code=order.get("id", ""))
                 item["stock_deducted"] = True
                 changed = True
-            except HTTPException as e:
-                logger.warning(f"[close_order] Baixa falhou para {item.get('product_name')}: {e.detail}")
+            except Exception as e:  # noqa: BLE001 - a comanda já está fechada; a falha fica registrada
+                logger.exception(f"[close_order] Baixa falhou para {item.get('product_name')}")
+                await record_stock_failure(
+                    "erro_inesperado", item.get("product_id"),
+                    f"{item.get('product_name') or 'item'}: baixa não executada ({type(e).__name__}); item ficou sem baixa",
+                    order.get("id", ""))
     if changed:
         await db.orders.update_one({"id": order_id}, {"$set": {"items": order["items"]}})
 
@@ -2672,14 +2677,18 @@ async def validate_stock(items) -> List[str]:
     Soma o consumo de todos os itens (receita e estoque próprio do produto).
     """
     try:
-        need, names = {}, {}
+        need, names, problem_warnings = {}, {}, []
         for item in items:
             pid = item.product_id if hasattr(item, 'product_id') else item["product_id"]
             qty = float(item.quantity if hasattr(item, 'quantity') else item["quantity"])
             pname = item.product_name if hasattr(item, 'product_name') else item.get("product_name", pid)
             recipe = await db.recipes.find_one({"product_id": pid}, {"_id": 0})
             if recipe and recipe.get("ingredients"):
-                needed, rnames, _missing = await _recipe_needs(recipe, qty)
+                needed, rnames, problems = await _recipe_needs(recipe, qty)
+                for p in problems:
+                    text = f"{pname}: {p['detail']}"
+                    if text not in problem_warnings:
+                        problem_warnings.append(text)
                 for sid, q in needed.items():
                     need[sid] = need.get(sid, 0) + q
                     names[sid] = rnames[sid]
@@ -2694,7 +2703,7 @@ async def validate_stock(items) -> List[str]:
             available = float((stock_item or {}).get("quantity", 0) or 0)
             if available < q:
                 warnings.append(f"{names[sid]}: precisa de {q:g}, saldo {available:g} (o estoque vai ficar negativo)")
-        return warnings
+        return warnings + problem_warnings
     except Exception:
         logger.exception("[STOCK] falha ao conferir saldo no lançamento; pedido segue sem aviso")
         return []
@@ -2711,12 +2720,20 @@ async def _stock_item_name(stock_item: dict) -> str:
 async def _recipe_needs(recipe: dict, multiplier: float):
     """Quanto a receita consome de cada insumo, na unidade do insumo.
 
-    Devolve (needed {stock_item_id: qtd}, names {id: nome}, missing [ids sem item]).
+    Devolve (needed {stock_item_id: qtd}, names {id: nome}, problems).
     Ingrediente com unidade (g, kg, ml, L, un) é convertido para a unidade do
     insumo; sem unidade, a quantidade vale como está (receitas antigas).
-    Insumo excluído (exclusão lógica) não recebe baixa nem devolução.
+    Insumo inexistente, excluído ou com unidade incompatível fica FORA de
+    `needed` (não baixa nem devolve) e entra em `problems` como
+    {"kind", "stock_item_id", "stock_item_name", "detail"}; os demais seguem.
     """
-    needed, names, missing = {}, {}, []
+    needed, names, problems, seen = {}, {}, [], set()
+
+    def problem(kind, sid, name, detail):
+        if (kind, sid) not in seen:
+            seen.add((kind, sid))
+            problems.append({"kind": kind, "stock_item_id": sid, "stock_item_name": name, "detail": detail})
+
     for ing in recipe.get("ingredients", []):
         sid = ing.get("stock_item_id")
         base_qty = float(ing.get("quantity", 0) or 0)
@@ -2724,21 +2741,73 @@ async def _recipe_needs(recipe: dict, multiplier: float):
             continue
         stock_item = await db.stock.find_one({"id": sid}, {"_id": 0})
         if not stock_item:
-            if sid not in missing:
-                missing.append(sid)
+            problem("insumo_inexistente", sid, "", f"insumo não encontrado no estoque (id {sid}); não baixado")
             continue
+        name = await _stock_item_name(stock_item)
         if stock_item.get("deleted"):
+            problem("insumo_excluido", sid, name, f"{name}: insumo excluído do estoque; não baixado")
             continue
         try:
             per_unit = cmv.to_stock_qty(base_qty, ing.get("unit"), stock_item.get("unit"))
         except cmv.UnitError as exc:
             # A receita é validada ao salvar; só cai aqui se a unidade do insumo mudou depois.
-            logger.warning("[CMV] receita %s, insumo %s: %s; usando a quantidade sem conversão",
-                           recipe.get("id"), sid, exc)
-            per_unit = base_qty
+            problem("unidade_incompativel", sid, name, f"{name}: {exc}; não baixado")
+            continue
         needed[sid] = needed.get(sid, 0) + per_unit * multiplier
-        names[sid] = await _stock_item_name(stock_item)
-    return needed, names, missing
+        names[sid] = name
+    return needed, names, problems
+
+
+FAILURE_KINDS = {
+    "insumo_inexistente": "Insumo inexistente",
+    "insumo_excluido": "Insumo excluído",
+    "unidade_incompativel": "Unidade incompatível",
+    "erro_inesperado": "Erro inesperado",
+}
+
+
+async def record_stock_failure(kind: str, product_id: Optional[str], detail: str, order_code: str = "",
+                               stock_item_id: Optional[str] = None, stock_item_name: str = "",
+                               operation: str = "baixa") -> None:
+    """Registra uma falha de baixa/devolução em `stock_deduction_failures`.
+
+    Um grupo por (produto, insumo, tipo) enquanto não for resolvido: nova
+    ocorrência soma `occurrences` e guarda os últimos 10 pedidos. Falta de saldo
+    NÃO é falha (baixa mesmo, saldo negativo). Produto sem receita e sem estoque
+    também não gera falha. Nunca levanta exceção: não pode travar venda nem caixa.
+    Não grava dados de clientes.
+    """
+    now = datetime.now(timezone.utc).isoformat()
+    logger.warning(f"[STOCK-FALHA] {kind} {operation} produto={product_id} pedido={order_code or '-'}: {detail}")
+    try:
+        key = {"product_id": product_id, "stock_item_id": stock_item_id, "kind": kind, "resolved": False}
+        existing = await db.stock_deduction_failures.find_one(key, {"_id": 0})
+        if existing:
+            orders = list(existing.get("last_orders") or [])
+            if order_code:
+                orders = ([order_code] + [o for o in orders if o != order_code])[:10]
+            await db.stock_deduction_failures.update_one(
+                {"id": existing["id"]},
+                {"$inc": {"occurrences": 1},
+                 "$set": {"detail": detail, "operation": operation, "last_seen": now, "last_orders": orders}})
+            return
+        prod = await db.products.find_one({"id": product_id}, {"_id": 0}) if product_id else None
+        await db.stock_deduction_failures.insert_one({
+            "id": str(uuid.uuid4()), **key,
+            "product_name": (prod or {}).get("name", ""),
+            "stock_item_name": stock_item_name,
+            "detail": detail, "operation": operation,
+            "occurrences": 1, "first_seen": now, "last_seen": now,
+            "last_orders": [order_code] if order_code else [],
+        })
+    except Exception as exc:  # noqa: BLE001 - registrar nunca pode derrubar a venda
+        logger.error("[STOCK-FALHA] não foi possível gravar o registro (%s)", type(exc).__name__)
+
+
+async def _record_recipe_problems(problems: list, product_id: str, order_code: str, operation: str) -> None:
+    for p in problems:
+        await record_stock_failure(p["kind"], product_id, p["detail"], order_code,
+                                   p["stock_item_id"], p["stock_item_name"], operation)
 
 
 async def deduct_stock(product_id: str, quantity: int, order_code: str = ""):
@@ -2748,17 +2817,18 @@ async def deduct_stock(product_id: str, quantity: int, order_code: str = ""):
          (convertendo a unidade quando o ingrediente informa "unit").
       2) Caso contrario -> fallback legado (abate o proprio produto).
     NUNCA bloqueia por falta de saldo: a baixa acontece e o estoque pode ficar
-    negativo (alerta de saldo negativo na tela de Estoque). Insumo inexistente
-    na receita fica sem baixa e aparece como "receita incompleta" no CMV.
+    negativo (alerta de saldo negativo na tela de Estoque). Insumo inexistente,
+    excluído ou com unidade incompatível não baixa; a falha vai para
+    stock_deduction_failures e os outros insumos baixam normalmente.
+    Produto sem receita e sem estoque: nada a baixar, sem falha.
     """
     # 1) Tenta usar a receita tecnica
     recipe = await db.recipes.find_one({"product_id": product_id}, {"_id": 0})
     if recipe and recipe.get("ingredients"):
         # Total necessario por stock_item_id, ja na unidade do insumo (consolida duplicatas)
-        needed, names, missing = await _recipe_needs(recipe, float(quantity))
-        for sid in missing:
-            logger.warning(f"[CMV] Pedido {order_code or '-'} produto={product_id}: ingrediente {sid} "
-                           "nao encontrado no estoque - sem baixa desse insumo")
+        needed, names, problems = await _recipe_needs(recipe, float(quantity))
+        # Baixa parcial: insumo com problema não baixa (falha registrada); os demais baixam.
+        await _record_recipe_problems(problems, product_id, order_code, "baixa")
         for sid, need_qty in needed.items():
             stock_item = await db.stock.find_one({"id": sid}, {"_id": 0})
             available = float(stock_item.get("quantity", 0) or 0)
@@ -2816,9 +2886,8 @@ async def restore_stock(product_id: str, quantity: int, order_code: str = ""):
     # 1) Devolucao via receita tecnica (mesma conversao de unidades da baixa)
     recipe = await db.recipes.find_one({"product_id": product_id}, {"_id": 0})
     if recipe and recipe.get("ingredients"):
-        needed, names, missing = await _recipe_needs(recipe, qty_num)
-        for sid in missing:
-            logger.warning(f"[STOCK-RESTORE] ingrediente {sid} nao encontrado - ignorado")
+        needed, names, problems = await _recipe_needs(recipe, qty_num)
+        await _record_recipe_problems(problems, product_id, order_code, "devolucao")
         log_lines = []
         for sid, add_qty in needed.items():
             await db.stock.update_one(
@@ -2894,6 +2963,35 @@ async def _stock_usage(stock_id: str) -> dict:
             own_products.append({"id": product["id"], "name": product.get("name", "")})
     recipe_products.sort(key=lambda p: p["name"])
     return {"recipe_products": recipe_products, "own_products": own_products}
+
+
+@api_router.get("/stock/deduction-failures", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+async def list_stock_deduction_failures(include_resolved: bool = False):
+    """Falhas de baixa/devolução agrupadas por produto + insumo + tipo (pendentes por padrão)."""
+    query = {} if include_resolved else {"resolved": False}
+    docs = await db.stock_deduction_failures.find(query, {"_id": 0}).to_list(500)
+    for d in docs:
+        d["kind_label"] = FAILURE_KINDS.get(d.get("kind"), d.get("kind"))
+        last = (d.get("last_orders") or [None])[0]
+        order = await db.orders.find_one({"id": last}, {"_id": 0}) if last else None
+        d["last_order"] = None if not last else {
+            "id": last, "order_number": (order or {}).get("order_number"),
+            "business_date": (order or {}).get("business_date"),
+            "table_number": (order or {}).get("table_number"),
+            "external_order_number": (order or {}).get("external_order_number"),
+        }
+    return sorted(docs, key=lambda d: d.get("last_seen") or "", reverse=True)
+
+
+@api_router.post("/stock/deduction-failures/{failure_id}/resolve")
+async def resolve_stock_deduction_failure(failure_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    result = await db.stock_deduction_failures.update_one(
+        {"id": failure_id, "resolved": False},
+        {"$set": {"resolved": True, "resolved_at": datetime.now(timezone.utc).isoformat(),
+                  "resolved_by": _actor(current_user)}})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Falha não encontrada ou já resolvida")
+    return {"message": "Falha marcada como resolvida"}
 
 
 @api_router.get("/stock/deleted", dependencies=[Depends(require_role([UserRole.ADMIN]))])

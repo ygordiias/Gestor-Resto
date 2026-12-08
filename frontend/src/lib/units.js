@@ -13,6 +13,7 @@ export const STOCK_UNITS = {
   gram: { dim: 'massa', factor: 1, short: 'g', label: 'Grama' },
   kg: { dim: 'massa', factor: 1000, short: 'kg', label: 'Quilograma' },
   liter: { dim: 'volume', factor: 1000, short: 'L', label: 'Litro' },
+  ml: { dim: 'volume', factor: 1, short: 'ml', label: 'Mililitro' },
   unit: { dim: 'contagem', factor: 1, short: 'un', label: 'Unidade' },
 };
 

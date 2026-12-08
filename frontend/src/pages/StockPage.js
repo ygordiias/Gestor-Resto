@@ -35,6 +35,7 @@ export default function StockPage() {
   const [activeType, setActiveType] = useState('all'); // all | raw_material | semi_finished | finished_product | deleted
   const [deletedStock, setDeletedStock] = useState([]);
   const [deleting, setDeleting] = useState(null); // {item, usedBy}
+  const [failures, setFailures] = useState([]);
   const [form, setForm] = useState({
     product_id: '',
     name: '',
@@ -61,6 +62,7 @@ export default function StockPage() {
       ]);
       setStock(stockRes.data);
       setDeletedStock(deletedRes.data);
+      stockAPI.getDeductionFailures().then(res => setFailures(res.data)).catch(() => {});
       setProducts(productsRes.data);
       setAlerts(alertsRes.data);
     } catch (error) {
@@ -143,6 +145,23 @@ export default function StockPage() {
     }
   };
 
+  const resolveFailure = async (failure) => {
+    try {
+      await stockAPI.resolveDeductionFailure(failure.id);
+      setFailures(list => list.filter(f => f.id !== failure.id));
+      toast.success('Falha marcada como resolvida');
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Erro ao resolver falha');
+    }
+  };
+
+  const orderLabel = (o) => {
+    if (!o) return '—';
+    if (o.order_number) return `Nº ${o.order_number}${o.table_number ? ` · mesa ${o.table_number}` : ''}`;
+    if (o.external_order_number) return `#${o.external_order_number}`;
+    return o.id.slice(0, 8);
+  };
+
   // Exclusão lógica: antes de pedir o motivo, mostra quais produtos usam o insumo.
   const startDelete = async (item) => {
     try {
@@ -198,6 +217,7 @@ export default function StockPage() {
       kg: 'Quilograma',
       liter: 'Litro',
       gram: 'Grama',
+      ml: 'Mililitro',
     };
     return labels[unit] || unit;
   };
@@ -247,6 +267,40 @@ export default function StockPage() {
                   </Badge>
                 ))}
               </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Falhas de baixa: insumo inexistente, excluído ou com unidade incompatível (não baixou) */}
+        {failures.length > 0 && (
+          <Card className="border-orange-500/60 bg-orange-500/10" data-testid="stock-failures">
+            <CardHeader>
+              <CardTitle className="font-heading flex items-center gap-2 text-orange-500">
+                <AlertTriangle className="h-5 w-5" />
+                Falhas de baixa ({failures.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <p className="text-xs text-muted-foreground">
+                Esses insumos não foram baixados (os outros da receita foram). Corrija a receita ou o estoque e marque como resolvido.
+              </p>
+              {failures.map(f => (
+                <div key={f.id} className="flex flex-col sm:flex-row sm:items-center gap-2 text-sm border-t border-border/60 pt-2" data-testid={`failure-${f.id}`}>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium">
+                      {f.product_name || 'Produto'}{f.stock_item_name ? ` · ${f.stock_item_name}` : ''}
+                    </p>
+                    <p className="text-xs text-muted-foreground break-words">
+                      <span className="text-orange-500">{f.kind_label}</span>
+                      {' · '}{f.occurrences}x · último pedido {orderLabel(f.last_order)} em {formatDate(f.last_seen)}
+                    </p>
+                    <p className="text-xs text-muted-foreground break-words">{f.detail}</p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => resolveFailure(f)} data-testid={`resolve-failure-${f.id}`}>
+                    Marcar resolvido
+                  </Button>
+                </div>
+              ))}
             </CardContent>
           </Card>
         )}
@@ -359,7 +413,7 @@ export default function StockPage() {
                     }`}>
                       {item.unit === 'kg' || item.unit === 'gram' ? (
                         <Scale className="h-5 w-5" />
-                      ) : item.unit === 'liter' ? (
+                      ) : item.unit === 'liter' || item.unit === 'ml' ? (
                         <Droplet className="h-5 w-5" />
                       ) : (
                         <Package className="h-5 w-5" />
@@ -546,6 +600,7 @@ export default function StockPage() {
                       <SelectItem value="kg">Quilograma</SelectItem>
                       <SelectItem value="gram">Grama</SelectItem>
                       <SelectItem value="liter">Litro</SelectItem>
+                      <SelectItem value="ml">Mililitro</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>

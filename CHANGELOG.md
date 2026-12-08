@@ -9,6 +9,8 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 - Receita: unidade por ingrediente (g, kg, ml, L, un) com conversão para a unidade do insumo, no custo e na baixa de estoque. Receitas antigas sem unidade continuam iguais.
 - Estoque: custo unitário com 4 casas (antes arredondava custo por grama para zero).
 - Falta de saldo nunca bloqueia venda, pedido, KDS nem fechamento: a baixa acontece, o saldo pode ficar negativo e aparece em "Saldo negativo" no Estoque. Ao lançar, só avisa (`stock_warnings`).
+- Falhas de baixa (insumo inexistente, excluído ou com unidade incompatível; erro inesperado no fechamento) ficam registradas e aparecem no painel "Falhas de baixa" do Estoque, com "Marcar resolvido". A baixa é parcial: só o insumo com problema deixa de baixar.
+- Estoque aceita a unidade Mililitro.
 
 ### Alterado
 - Excluir produto ou item de estoque virou exclusão lógica com motivo, autor, data, histórico e restauração (antes apagava do banco).

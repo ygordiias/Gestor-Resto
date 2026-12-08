@@ -531,3 +531,143 @@ def test_recipe_accepts_pr5_unit_names(db):
         "product_id": "burger", "ingredients": [{"stock_item_id": "carne", "quantity": 150, "unit": "gram"}]})
     assert status == 200, body
     assert body["ingredients"][0]["unit"] == "g" and body["total_cost"] == pytest.approx(6.0)
+
+
+# ------------------------------------------------------------------ falhas de baixa (stock_deduction_failures)
+def failures(db):
+    return db.stock_deduction_failures.docs
+
+
+def test_failures_recorded_with_partial_deduction(db):
+    stock(db, "pao", "unit", 1.2, quantity=10, name="Pão")
+    stock(db, "queijo", "kg", 40.0, quantity=5, name="Queijo", deleted=True)
+    stock(db, "leite", "kg", 6.0, quantity=5, name="Leite")  # receita em ml: unidade incompatível
+    product(db, "burger", 30.0, name="Burger")
+    recipe(db, "burger", {"stock_item_id": "sumiu", "quantity": 1},
+           {"stock_item_id": "queijo", "quantity": 30, "unit": "g"},
+           {"stock_item_id": "leite", "quantity": 100, "unit": "ml"},
+           {"stock_item_id": "pao", "quantity": 1, "unit": "un"})
+    asyncio.run(server.deduct_stock("burger", 2, order_code="o-1"))
+    # Baixa parcial: só o pão baixa.
+    assert (qty(db, "pao"), qty(db, "queijo"), qty(db, "leite")) == (8, 5, 5)
+    by_kind = {f["kind"]: f for f in failures(db)}
+    assert set(by_kind) == {"insumo_inexistente", "insumo_excluido", "unidade_incompativel"}
+    f = by_kind["insumo_excluido"]
+    assert (f["product_id"], f["product_name"], f["stock_item_id"], f["stock_item_name"]) == \
+        ("burger", "Burger", "queijo", "Queijo")
+    assert f["occurrences"] == 1 and f["last_orders"] == ["o-1"] and f["resolved"] is False
+    assert f["operation"] == "baixa"
+    assert by_kind["insumo_inexistente"]["stock_item_id"] == "sumiu"
+
+
+def test_failures_grouped_by_product_item_kind(db):
+    stock(db, "queijo", "kg", 40.0, deleted=True)
+    product(db, "burger", 30.0)
+    product(db, "cheese", 25.0)
+    recipe(db, "burger", {"stock_item_id": "queijo", "quantity": 30, "unit": "g"})
+    recipe(db, "cheese", {"stock_item_id": "queijo", "quantity": 50, "unit": "g"})
+    for n in range(12):
+        asyncio.run(server.deduct_stock("burger", 1, order_code=f"o-{n}"))
+    asyncio.run(server.deduct_stock("cheese", 1, order_code="o-x"))
+    assert len(failures(db)) == 2  # um grupo por produto + insumo + tipo
+    burger = next(f for f in failures(db) if f["product_id"] == "burger")
+    assert burger["occurrences"] == 12
+    assert burger["last_orders"][0] == "o-11" and len(burger["last_orders"]) == 10
+
+
+def test_restore_records_failure_too(db):
+    stock(db, "pao", "unit", 1.2, quantity=10)
+    product(db, "burger", 30.0)
+    recipe(db, "burger", {"stock_item_id": "sumiu", "quantity": 1}, {"stock_item_id": "pao", "quantity": 1, "unit": "un"})
+    asyncio.run(server.restore_stock("burger", 1, order_code="o-1"))
+    assert qty(db, "pao") == 11
+    assert [(f["kind"], f["operation"]) for f in failures(db)] == [("insumo_inexistente", "devolucao")]
+
+
+def test_no_failure_without_recipe_and_stock_nor_for_shortage(db):
+    product(db, "agua", 5.0)
+    asyncio.run(server.deduct_stock("agua", 3, order_code="o-1"))  # sem receita e sem estoque
+    stock(db, "carne", "kg", 40.0, quantity=0)
+    product(db, "burger", 30.0)
+    recipe(db, "burger", {"stock_item_id": "carne", "quantity": 150, "unit": "g"})
+    asyncio.run(server.deduct_stock("burger", 1, order_code="o-2"))  # falta de saldo: baixa e fica negativo
+    assert qty(db, "carne") == pytest.approx(-0.15)
+    assert failures(db) == []
+    assert report()["agua"]["has_cost"] is False  # aparece como sem custo no CMV
+
+
+def test_validate_stock_warns_about_recipe_problems_without_recording(db):
+    stock(db, "pao", "unit", 1.2, quantity=10)
+    recipe(db, "burger", {"stock_item_id": "sumiu", "quantity": 1}, {"stock_item_id": "pao", "quantity": 1, "unit": "un"})
+    warnings = asyncio.run(server.validate_stock([{"product_id": "burger", "product_name": "Burger", "quantity": 1}]))
+    assert len(warnings) == 1 and warnings[0].startswith("Burger: insumo não encontrado")
+    assert failures(db) == []
+
+
+def test_record_failure_never_raises(db, monkeypatch):
+    class Broken:
+        async def find_one(self, *a, **k):
+            raise RuntimeError("banco fora")
+
+    monkeypatch.setattr(db, "_cols", {**db._cols, "stock_deduction_failures": Broken()})
+    asyncio.run(server.record_stock_failure("insumo_inexistente", "p", "teste"))  # não levanta
+
+
+def test_unexpected_error_on_close_is_recorded_and_never_blocks(sales_db, monkeypatch):
+    status, sale = call("POST", "/api/orders/counter", token=tok("cashier"),
+                        body={"items": [{"product_id": "burger", "quantity": 1}]})
+    assert status == 200, sale
+
+    async def broken_deduct(*a, **k):
+        raise RuntimeError("falha inesperada")
+
+    monkeypatch.setattr(server, "deduct_stock", broken_deduct)
+    status, closed = call("POST", f"/api/orders/{sale['id']}/close", token=tok("cashier"),
+                          body={"payments": [{"method": "cash", "amount": 50.0}]})
+    assert status == 200, closed
+    order = next(o for o in sales_db.orders.docs if o["id"] == sale["id"])
+    assert order["is_closed"] is True and order["items"][0]["stock_deducted"] is False
+    f = failures(sales_db)[0]
+    assert f["kind"] == "erro_inesperado" and f["product_id"] == "burger" and f["last_orders"] == [sale["id"]]
+    assert "RuntimeError" in f["detail"]
+
+
+def test_failures_panel_list_and_resolve(db):
+    db.orders.docs.append({"id": "o-1", "order_number": 42, "business_date": "2026-12-08", "table_number": 7})
+    stock(db, "queijo", "kg", 40.0, deleted=True, name="Queijo")
+    product(db, "burger", 30.0, name="Burger")
+    recipe(db, "burger", {"stock_item_id": "queijo", "quantity": 30, "unit": "g"})
+    asyncio.run(server.deduct_stock("burger", 1, order_code="o-1"))
+
+    status, body = call("GET", "/api/stock/deduction-failures", token=tok())
+    assert status == 200 and len(body) == 1
+    f = body[0]
+    assert f["kind_label"] == "Insumo excluído" and f["occurrences"] == 1
+    assert f["last_order"]["order_number"] == 42 and f["last_order"]["table_number"] == 7
+
+    status, _ = call("POST", f"/api/stock/deduction-failures/{f['id']}/resolve", token=tok())
+    assert status == 200
+    doc = failures(db)[0]
+    assert doc["resolved"] is True and doc["resolved_by"]["id"] == "u-admin"
+    assert call("GET", "/api/stock/deduction-failures", token=tok())[1] == []
+    assert len(call("GET", "/api/stock/deduction-failures?include_resolved=true", token=tok())[1]) == 1
+    assert call("POST", f"/api/stock/deduction-failures/{f['id']}/resolve", token=tok())[0] == 404
+
+    # Depois de resolvido, nova ocorrência abre um grupo novo.
+    asyncio.run(server.deduct_stock("burger", 1, order_code="o-2"))
+    assert len([d for d in failures(db) if not d["resolved"]]) == 1
+
+
+@pytest.mark.parametrize("role", ["cashier", "waiter", "kitchen", "bar"])
+def test_failures_panel_admin_only(db, role):
+    assert call("GET", "/api/stock/deduction-failures", token=tok(role))[0] == 403
+    assert call("POST", "/api/stock/deduction-failures/x/resolve", token=tok(role))[0] == 403
+
+
+def test_stock_unit_ml(db):
+    assert cmv.to_stock_qty(1, "L", "ml") == 1000
+    assert cmv.to_stock_qty(300, "ml", "ml") == 300
+    assert cmv.compatible_units("ml") == ["ml", "L"]
+    status, body = call("POST", "/api/stock", token=tok(), body={"name": "Xarope", "quantity": 500, "unit": "ml",
+                                                                 "unit_cost": 0.05})
+    assert status == 200 and body["unit"] == "ml"

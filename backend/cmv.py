@@ -28,9 +28,10 @@ STOCK_UNITS = {
     "gram": ("massa", 1.0),
     "kg": ("massa", 1000.0),
     "liter": ("volume", 1000.0),
+    "ml": ("volume", 1.0),
     "unit": ("contagem", 1.0),
 }
-STOCK_UNIT_LABEL = {"gram": "g", "kg": "kg", "liter": "L", "unit": "un"}
+STOCK_UNIT_LABEL = {"gram": "g", "kg": "kg", "liter": "L", "ml": "ml", "unit": "un"}
 # Outros nomes aceitos na receita (ex.: gravados pelo PR #5, que usava os nomes do estoque).
 UNIT_ALIASES = {"gram": "g", "grama": "g", "l": "L", "liter": "L", "litro": "L",
                 "unit": "un", "und": "un", "unidade": "un", "kilo": "kg", "quilo": "kg"}
@@ -93,8 +94,9 @@ def suspicious_unit(qty: float, recipe_unit: str | None, stock_unit: str | None)
         big = "kg" if stock_unit == "kg" else "L"
         small = "g" if stock_unit == "kg" else "ml"
         return f"{qty:g} {big} por porção; talvez sejam {qty:g} {small}"
-    if stock_unit == "gram" and 0 < qty < 1:
-        return f"{qty:g} g por porção; talvez sejam {qty:g} kg"
+    if stock_unit in ("gram", "ml") and 0 < qty < 1:
+        big, small = ("kg", "g") if stock_unit == "gram" else ("L", "ml")
+        return f"{qty:g} {small} por porção; talvez sejam {qty:g} {big}"
     return None
 
 

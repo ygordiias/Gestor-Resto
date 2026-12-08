@@ -157,6 +157,8 @@ Formas de pagamento aceitas: `cash`, `pix`, `credit`, `debit`, `voucher` e `card
 | DELETE | `/api/stock/{id}` | admin | Exclusão lógica: `{reason, confirm}`. Insumo usado em receita sem `confirm=true`: 409 com `recipe_products` |
 | POST | `/api/stock/{id}/restore` | admin | Restaura: `{reason?}` |
 | GET | `/api/stock/deleted` | admin | Itens excluídos, com histórico |
+| GET | `/api/stock/deduction-failures` | admin | Falhas de baixa/devolução pendentes (`include_resolved=true` traz as resolvidas), agrupadas por produto + insumo + tipo, com `occurrences`, `last_orders` e `last_order` (Nº do pedido) |
+| POST | `/api/stock/deduction-failures/{id}/resolve` | admin | Marca o grupo como resolvido. 404 se não existe ou já resolvido |
 | GET | `/api/stock/alerts` | admin | Itens no mínimo ou abaixo |
 | GET | `/api/stock/risk-alerts` | admin | Risco de falta pelo consumo médio dos últimos 7 dias |
 | GET | `/api/recipes` | logado | Receitas de custo |

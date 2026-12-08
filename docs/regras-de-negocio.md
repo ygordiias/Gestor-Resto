@@ -199,7 +199,7 @@ Fonte: `server.py` (`validate_stock`, `deduct_stock`, `restore_stock`, `check_st
 
 ### Tipos de item
 
-`stock_type`: `raw_material` (matéria-prima), `semi_finished` (semiacabado, ex.: hambúrguer porcionado) e `finished_product` (produto pronto, ex.: lata de refrigerante). O item pode ter `name` próprio ou apontar para um produto do cardápio (`product_id`, modelo antigo). Unidades: `unit`, `kg`, `liter`, `gram`.
+`stock_type`: `raw_material` (matéria-prima), `semi_finished` (semiacabado, ex.: hambúrguer porcionado) e `finished_product` (produto pronto, ex.: lata de refrigerante). O item pode ter `name` próprio ou apontar para um produto do cardápio (`product_id`, modelo antigo). Unidades: `unit`, `kg`, `liter`, `gram`, `ml`.
 
 ### Quando a baixa acontece
 
@@ -224,7 +224,10 @@ Itens cancelados antes da baixa nunca têm baixa.
 - Falta de saldo **nunca impede** venda, pedido, entrega no KDS ou fechamento. A baixa acontece mesmo assim e o estoque pode ficar **negativo**.
 - Ao **lançar** (garçom, caixa, venda de balcão, pedido online manual), `validate_stock` só confere e devolve avisos em `stock_warnings` na resposta, somando o consumo de todos os itens (receita e estoque próprio). As telas mostram o aviso; o pedido do site só registra no log.
 - Item de estoque com saldo negativo aparece na tela de Estoque no quadro **"Saldo negativo"** e com selo no cartão.
-- Insumo inexistente na receita fica sem baixa (só aquele insumo) e aparece como "receita incompleta" no CMV.
+- **Falhas de baixa** (`stock_deduction_failures`): insumo inexistente, excluído ou com unidade incompatível não baixa (só aquele insumo; os outros da receita baixam). A falha é registrada com produto, insumo, tipo, operação (baixa ou devolução) e os últimos 10 pedidos, agrupada por produto + insumo + tipo enquanto não for resolvida. A tela de Estoque mostra o painel "Falhas de baixa" com contagem, último pedido e "Marcar resolvido".
+- Falta de saldo **não** é falha (a baixa acontece). Produto sem receita e sem estoque também não gera falha: aparece como "sem custo" no CMV.
+- Erro inesperado na baixa ao fechar a comanda fica registrado como `erro_inesperado` e nunca impede o fechamento; o item fica sem baixa.
+- No lançamento, insumo com problema vira aviso em `stock_warnings` (sem registrar falha).
 - Pedidos NostFood: a falta de saldo também baixa e deixa negativo; `stock_pending` fica só para item sem ligação ou erro inesperado.
 
 ### Exclusão lógica (cardápio e estoque)

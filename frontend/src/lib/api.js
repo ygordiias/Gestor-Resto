@@ -316,6 +316,8 @@ export const stockAPI = {
   delete: (id, reason, confirm = false) => api.delete(`/stock/${id}`, { data: { reason, confirm } }),
   getDeleted: () => api.get('/stock/deleted'),
   restore: (id, reason) => api.post(`/stock/${id}/restore`, { reason: reason || null }),
+  getDeductionFailures: () => api.get('/stock/deduction-failures'),
+  resolveDeductionFailure: (id) => api.post(`/stock/deduction-failures/${id}/resolve`),
 };
 
 // Cash Register
