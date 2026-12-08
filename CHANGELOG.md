@@ -4,6 +4,18 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Corrigido
+- CMV: custo vem da receita, senão do item de estoque do produto, senão do custo manual, com a origem na tela. Produto sem custo não aparece mais com "margem 100%" nem entra nas médias.
+- Receita: unidade por ingrediente (g, kg, ml, L, un) com conversão para a unidade do insumo, no custo e na baixa de estoque. Receitas antigas sem unidade continuam iguais.
+- Estoque: custo unitário com 4 casas (antes arredondava custo por grama para zero).
+- Falta de saldo nunca bloqueia venda, pedido, KDS nem fechamento: a baixa acontece, o saldo pode ficar negativo e aparece em "Saldo negativo" no Estoque. Ao lançar, só avisa (`stock_warnings`).
+- Falhas de baixa (insumo inexistente, excluído ou com unidade incompatível; erro inesperado no fechamento) ficam registradas e aparecem no painel "Falhas de baixa" do Estoque, com "Marcar resolvido". A baixa é parcial: só o insumo com problema deixa de baixar.
+- Estoque aceita a unidade Mililitro.
+
+### Alterado
+- Excluir produto ou item de estoque virou exclusão lógica com motivo, autor, data, histórico e restauração (antes apagava do banco).
+- Nova tela de CMV: por categoria, margem por canal (Salão, Web/WhatsApp, 99, iFood), selos "sem custo" e "receita incompleta", custo manual editável e receita na própria linha, filtros e versão para celular.
+
 ### Adicionado
 - `LICENSE` proprietário e `AUTHORS.md`: criado e desenvolvido por Ygor Dias, Tecno Dias; primeiro restaurante: EMAÚS (São Carlos/SP).
 - `GET /api/versao`: sistema, versão, autor, empresa e hash do commit em execução.

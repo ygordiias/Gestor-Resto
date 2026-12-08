@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Progress } from '../components/ui/progress';
 import { stockAPI, productsAPI } from '../lib/api';
 import { formatDate } from '../lib/utils';
+import { formatUnitCost } from '../lib/units';
+import { DeleteReasonDialog, DeletedItemsList } from '../components/SoftDelete';
 import { toast } from 'sonner';
 import { 
   Plus, 
@@ -17,7 +19,9 @@ import {
   AlertTriangle,
   Package,
   Scale,
-  Droplet
+  Droplet,
+  Trash2,
+  Archive
 } from 'lucide-react';
 
 export default function StockPage() {
@@ -28,7 +32,10 @@ export default function StockPage() {
   
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingStock, setEditingStock] = useState(null);
-  const [activeType, setActiveType] = useState('all'); // all | raw_material | semi_finished | finished_product
+  const [activeType, setActiveType] = useState('all'); // all | raw_material | semi_finished | finished_product | deleted
+  const [deletedStock, setDeletedStock] = useState([]);
+  const [deleting, setDeleting] = useState(null); // {item, usedBy}
+  const [failures, setFailures] = useState([]);
   const [form, setForm] = useState({
     product_id: '',
     name: '',
@@ -47,12 +54,15 @@ export default function StockPage() {
 
   const fetchData = async () => {
     try {
-      const [stockRes, productsRes, alertsRes] = await Promise.all([
+      const [stockRes, productsRes, alertsRes, deletedRes] = await Promise.all([
         stockAPI.getAll(),
         productsAPI.getAll(),
         stockAPI.getAlerts(),
+        stockAPI.getDeleted().catch(() => ({ data: [] })),
       ]);
       setStock(stockRes.data);
+      setDeletedStock(deletedRes.data);
+      stockAPI.getDeductionFailures().then(res => setFailures(res.data)).catch(() => {});
       setProducts(productsRes.data);
       setAlerts(alertsRes.data);
     } catch (error) {
@@ -113,8 +123,12 @@ export default function StockPage() {
       unit: form.unit,
       min_quantity: parseFloat(form.min_quantity),
       max_quantity: parseFloat(form.max_quantity),
-      unit_cost: parseFloat(form.unit_cost) || 0,
+      unit_cost: Math.round((parseFloat(form.unit_cost) || 0) * 10000) / 10000,
     };
+    if (data.unit_cost < 0) {
+      toast.error('Custo unitário não pode ser negativo');
+      return;
+    }
 
     try {
       if (editingStock) {
@@ -128,6 +142,60 @@ export default function StockPage() {
       fetchData();
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Erro ao salvar');
+    }
+  };
+
+  const resolveFailure = async (failure) => {
+    try {
+      await stockAPI.resolveDeductionFailure(failure.id);
+      setFailures(list => list.filter(f => f.id !== failure.id));
+      toast.success('Falha marcada como resolvida');
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Erro ao resolver falha');
+    }
+  };
+
+  const orderLabel = (o) => {
+    if (!o) return '—';
+    if (o.order_number) return `Nº ${o.order_number}${o.table_number ? ` · mesa ${o.table_number}` : ''}`;
+    if (o.external_order_number) return `#${o.external_order_number}`;
+    return o.id.slice(0, 8);
+  };
+
+  // Exclusão lógica: antes de pedir o motivo, mostra quais produtos usam o insumo.
+  const startDelete = async (item) => {
+    try {
+      const res = await stockAPI.getUsage(item.id);
+      setDeleting({ item, usedBy: res.data.recipe_products || [] });
+    } catch (error) {
+      toast.error('Erro ao verificar uso do item');
+    }
+  };
+
+  const confirmDelete = async (reason) => {
+    const { item, usedBy } = deleting;
+    try {
+      await stockAPI.delete(item.id, reason, usedBy.length > 0);
+      toast.success('Item excluído — pode ser restaurado em "Excluídos"');
+      setDeleting(null);
+      fetchData();
+    } catch (error) {
+      const d = error.response?.data?.detail;
+      if (error.response?.status === 409 && d?.recipe_products) {
+        setDeleting({ item, usedBy: d.recipe_products }); // passou a ser usado: pede confirmação de novo
+        return;
+      }
+      toast.error(typeof d === 'string' ? d : 'Erro ao excluir item');
+    }
+  };
+
+  const restore = async (item) => {
+    try {
+      await stockAPI.restore(item.id);
+      toast.success(`${getItemName(item)} restaurado`);
+      fetchData();
+    } catch (error) {
+      toast.error('Erro ao restaurar item');
     }
   };
 
@@ -149,12 +217,13 @@ export default function StockPage() {
       kg: 'Quilograma',
       liter: 'Litro',
       gram: 'Grama',
+      ml: 'Mililitro',
     };
     return labels[unit] || unit;
   };
 
   const getStockLevel = (item) => {
-    return (item.quantity / item.max_quantity) * 100;
+    return Math.max(0, (item.quantity / item.max_quantity) * 100);
   };
 
   const getStockStatus = (item) => {
@@ -178,6 +247,64 @@ export default function StockPage() {
   return (
     <Layout title="Estoque">
       <div className="space-y-6" data-testid="stock-page">
+        {/* Saldo negativo: a venda nunca é bloqueada por falta de estoque; a baixa acontece e o saldo fica negativo */}
+        {stock.some(it => Number(it.quantity) < 0) && (
+          <Card className="border-destructive bg-destructive/10" data-testid="stock-negative">
+            <CardHeader>
+              <CardTitle className="font-heading flex items-center gap-2 text-destructive">
+                <AlertTriangle className="h-5 w-5" />
+                Saldo negativo
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <p className="text-xs text-muted-foreground">
+                Foi vendido mais do que o estoque registrado. Confira a contagem e ajuste o saldo.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {stock.filter(it => Number(it.quantity) < 0).map(it => (
+                  <Badge key={it.id} variant="outline" className="border-destructive text-destructive" data-testid={`negative-${it.id}`}>
+                    {getItemName(it)}: {Number(it.quantity).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {getUnitLabel(it.unit)}
+                  </Badge>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Falhas de baixa: insumo inexistente, excluído ou com unidade incompatível (não baixou) */}
+        {failures.length > 0 && (
+          <Card className="border-orange-500/60 bg-orange-500/10" data-testid="stock-failures">
+            <CardHeader>
+              <CardTitle className="font-heading flex items-center gap-2 text-orange-500">
+                <AlertTriangle className="h-5 w-5" />
+                Falhas de baixa ({failures.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <p className="text-xs text-muted-foreground">
+                Esses insumos não foram baixados (os outros da receita foram). Corrija a receita ou o estoque e marque como resolvido.
+              </p>
+              {failures.map(f => (
+                <div key={f.id} className="flex flex-col sm:flex-row sm:items-center gap-2 text-sm border-t border-border/60 pt-2" data-testid={`failure-${f.id}`}>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium">
+                      {f.product_name || 'Produto'}{f.stock_item_name ? ` · ${f.stock_item_name}` : ''}
+                    </p>
+                    <p className="text-xs text-muted-foreground break-words">
+                      <span className="text-orange-500">{f.kind_label}</span>
+                      {' · '}{f.occurrences}x · último pedido {orderLabel(f.last_order)} em {formatDate(f.last_seen)}
+                    </p>
+                    <p className="text-xs text-muted-foreground break-words">{f.detail}</p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => resolveFailure(f)} data-testid={`resolve-failure-${f.id}`}>
+                    Marcar resolvido
+                  </Button>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
+
         {/* Alerts */}
         {alerts.length > 0 && (
           <Card className="border-amber-400 bg-amber-50 dark:bg-amber-900/20">
@@ -207,6 +334,7 @@ export default function StockPage() {
               { v: 'raw_material', l: 'Matéria-prima', icon: Scale },
               { v: 'semi_finished', l: 'Semi-acabado', icon: Droplet },
               { v: 'finished_product', l: 'Produto acabado', icon: Package },
+              { v: 'deleted', l: `Excluídos${deletedStock.length ? ` (${deletedStock.length})` : ''}`, icon: Archive },
             ].map(t => {
               const Ico = t.icon;
               const active = activeType === t.v;
@@ -229,8 +357,18 @@ export default function StockPage() {
           </Button>
         </div>
 
+        {activeType === 'deleted' && (
+          <DeletedItemsList
+            items={deletedStock}
+            nameOf={getItemName}
+            subtitleOf={it => `${it.quantity} ${getUnitLabel(it.unit)} · ${formatUnitCost(it.unit_cost)}`}
+            onRestore={restore}
+            emptyText="Nenhum item de estoque excluído."
+          />
+        )}
+
         {/* Stock List */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className={activeType === 'deleted' ? 'hidden' : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'}>
           {stock
             .filter(it => activeType === 'all' || (it.stock_type || 'finished_product') === activeType)
             .map(item => {
@@ -258,6 +396,11 @@ export default function StockPage() {
                         {item.category && (
                           <Badge variant="outline" className="text-[10px]">{item.category}</Badge>
                         )}
+                        {Number(item.quantity) < 0 && (
+                          <Badge variant="outline" className="text-[10px] border-destructive text-destructive">
+                            Saldo negativo
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-[10px] text-muted-foreground mt-1">
                         Atualizado em {formatDate(item.last_updated)}
@@ -270,7 +413,7 @@ export default function StockPage() {
                     }`}>
                       {item.unit === 'kg' || item.unit === 'gram' ? (
                         <Scale className="h-5 w-5" />
-                      ) : item.unit === 'liter' ? (
+                      ) : item.unit === 'liter' || item.unit === 'ml' ? (
                         <Droplet className="h-5 w-5" />
                       ) : (
                         <Package className="h-5 w-5" />
@@ -305,21 +448,33 @@ export default function StockPage() {
                       <div className="flex justify-between items-center text-xs px-2 py-1.5 rounded-md bg-primary/10 border border-primary/20" data-testid={`stock-cost-${item.id}`}>
                         <span className="text-muted-foreground">Custo unitário</span>
                         <span className="font-semibold text-primary">
-                          R$ {Number(item.unit_cost).toFixed(2).replace('.', ',')} / {getUnitLabel(item.unit).toLowerCase()}
+                          {formatUnitCost(item.unit_cost)} / {getUnitLabel(item.unit).toLowerCase()}
                         </span>
                       </div>
                     )}
 
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                      onClick={() => openDialog(item)}
-                      data-testid={`edit-stock-${item.id}`}
-                    >
-                      <Pencil className="h-4 w-4 mr-2" />
-                      Ajustar Estoque
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => openDialog(item)}
+                        data-testid={`edit-stock-${item.id}`}
+                      >
+                        <Pencil className="h-4 w-4 mr-2" />
+                        Ajustar Estoque
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="text-destructive"
+                        onClick={() => startDelete(item)}
+                        data-testid={`delete-stock-${item.id}`}
+                        title="Excluir item de estoque"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -327,7 +482,7 @@ export default function StockPage() {
           })}
         </div>
 
-        {stock.length === 0 && (
+        {stock.length === 0 && activeType !== 'deleted' && (
           <div className="text-center py-12">
             <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
             <p className="text-muted-foreground">Nenhum item no estoque</p>
@@ -445,6 +600,7 @@ export default function StockPage() {
                       <SelectItem value="kg">Quilograma</SelectItem>
                       <SelectItem value="gram">Grama</SelectItem>
                       <SelectItem value="liter">Litro</SelectItem>
+                      <SelectItem value="ml">Mililitro</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -486,19 +642,21 @@ export default function StockPage() {
 
                 <Input
                   type="number"
-                  step="0.01"
+                  step="0.0001"
                   min="0"
+                  inputMode="decimal"
                   value={form.unit_cost}
                   onChange={(e) => setForm({
                     ...form,
                     unit_cost: e.target.value
                   })}
-                  placeholder="0,00"
+                  placeholder="0,0000"
                   data-testid="stock-unit-cost-input"
                 />
 
                 <p className="text-xs text-muted-foreground">
-                  Valor pago por 1 {getUnitLabel(form.unit).toLowerCase()} deste item.
+                  Valor pago por 1 {getUnitLabel(form.unit).toLowerCase()} deste item, com até 4 casas
+                  (ex.: queijo a R$ 42,00/kg cadastrado em gramas = 0,0420).
                 </p>
               </div>
             </div>
@@ -520,6 +678,15 @@ export default function StockPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <DeleteReasonDialog
+          open={!!deleting}
+          onOpenChange={(v) => { if (!v) setDeleting(null); }}
+          title="Excluir item de estoque"
+          itemName={deleting ? getItemName(deleting.item) : ''}
+          usedBy={deleting?.usedBy || []}
+          onConfirm={confirmDelete}
+        />
       </div>
     </Layout>
   );

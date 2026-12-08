@@ -79,9 +79,12 @@ Não existe cadastro público.
 |---|---|---|---|
 | GET | `/api/categories` | equipe | Lista categorias |
 | POST / PUT / DELETE | `/api/categories[/{id}]` | admin | Cria, altera, apaga |
-| GET | `/api/products` | equipe | Lista produtos |
-| GET | `/api/products/{id}` | equipe | Um produto |
-| POST / PUT / DELETE | `/api/products[/{id}]` | admin | Cria, altera, apaga |
+| GET | `/api/products` | equipe | Lista produtos (sem os excluídos) |
+| GET | `/api/products/{id}` | equipe | Um produto (também excluído, para relatórios antigos) |
+| POST / PUT | `/api/products[/{id}]` | admin | Cria, altera. O PUT ignora os campos de exclusão e valida `cost` (≥ 0) |
+| DELETE | `/api/products/{id}` | admin | Exclusão lógica: `{reason}` obrigatório (3 a 300). Nada é apagado; 409 se já excluído |
+| POST | `/api/products/{id}/restore` | admin | Restaura: `{reason?}`. 409 se não está excluído |
+| GET | `/api/products/deleted` | admin | Excluídos, com motivo, autor, data e `deletion_history` |
 
 ## Mesas e comandas físicas
 
@@ -149,14 +152,22 @@ Formas de pagamento aceitas: `cash`, `pix`, `credit`, `debit`, `voucher` e `card
 |---|---|---|---|
 | GET | `/api/stock` | admin | Lista (filtro `stock_type`) |
 | POST | `/api/stock` | admin | Cria item: precisa de `product_id` ou `name` |
-| PUT | `/api/stock/{id}` | admin | Altera |
+| PUT | `/api/stock/{id}` | admin | Altera. `unit_cost` com até 4 casas (POST também); ignora os campos de exclusão |
+| GET | `/api/stock/{id}/usage` | admin | Produtos que usam o insumo na receita (`recipe_products`) ou como estoque próprio (`own_products`) |
+| DELETE | `/api/stock/{id}` | admin | Exclusão lógica: `{reason, confirm}`. Insumo usado em receita sem `confirm=true`: 409 com `recipe_products` |
+| POST | `/api/stock/{id}/restore` | admin | Restaura: `{reason?}` |
+| GET | `/api/stock/deleted` | admin | Itens excluídos, com histórico |
+| GET | `/api/stock/deduction-failures` | admin | Falhas de baixa/devolução pendentes (`include_resolved=true` traz as resolvidas), agrupadas por produto + insumo + tipo, com `occurrences`, `last_orders` e `last_order` (Nº do pedido) |
+| POST | `/api/stock/deduction-failures/{id}/resolve` | admin | Marca o grupo como resolvido. 404 se não existe ou já resolvido |
 | GET | `/api/stock/alerts` | admin | Itens no mínimo ou abaixo |
 | GET | `/api/stock/risk-alerts` | admin | Risco de falta pelo consumo médio dos últimos 7 dias |
 | GET | `/api/recipes` | logado | Receitas de custo |
 | GET | `/api/recipes/{id}` e `/api/recipes/by-product/{product_id}` | logado | Receita com custo por ingrediente |
-| POST / PUT / DELETE | `/api/recipes[/{id}]` | admin | Uma receita por produto |
-| GET | `/api/products/{id}/cmv` | logado | Preço, custo, lucro e margem de um produto |
-| GET | `/api/cmv/report` | admin | CMV de todos os produtos |
+| POST / PUT / DELETE | `/api/recipes[/{id}]` | admin | Uma receita por produto. Ingrediente: `{stock_item_id, quantity, unit?}` com `unit` em g, kg, ml, L ou un; unidade incompatível com o insumo ou insumo inexistente: 422 |
+| — | `POST /api/orders`, `/orders/{id}/items`, `/orders/counter`, `/orders/online` | — | A resposta traz `stock_warnings` (lista de textos) quando falta saldo; o pedido nunca é recusado por estoque |
+| GET | `/api/recipes/unit-check` | admin | Ingredientes sem unidade com quantidade suspeita (ex.: 150 num insumo em kg). Só lista |
+| GET | `/api/products/{id}/cmv` | logado | Mesma linha do relatório para um produto |
+| GET | `/api/cmv/report` | admin | CMV dos produtos não excluídos: `cost` (ou `null`), `cost_source` (`receita`, `estoque`, `manual` ou `null`), `incomplete_ingredients`, `channels` (salao, site_whatsapp, 99food, ifood: taxa, lucro e margem), categoria |
 | GET | `/api/technical-sheets`, `/{id}`, `/by-product/{product_id}` | logado | Fichas técnicas de montagem |
 | POST / PUT / DELETE | `/api/technical-sheets[/{id}]` | admin | Uma ficha por produto |
 | GET | `/api/production-recipes`, `/{id}`, `/by-stock/{stock_id}` | logado | Fórmulas de produção |

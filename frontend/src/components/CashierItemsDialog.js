@@ -5,6 +5,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
 import { orderTitle } from '../lib/orderIdentity';
+import { stockWarningsText } from '../lib/cmv';
 
 const money = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const errorText = e => {
@@ -62,6 +63,8 @@ export default function CashierItemsDialog({ open, onOpenChange, mode, order, on
         ? await api.post('/orders/counter', body)
         : await api.post(`/orders/${encodeURIComponent(order.id)}/items`, body);
       toast.success(counterSale ? `Venda de balcão Nº ${res.data.order_number} criada: receba o pagamento` : 'Itens lançados');
+      const stockWarning = stockWarningsText(res);
+      if (stockWarning) toast.warning(stockWarning, { duration: 8000 });
       onOpenChange(false);
       onDone?.(res.data);
     } catch (e) {

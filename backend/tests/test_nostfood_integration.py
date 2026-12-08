@@ -448,8 +448,10 @@ def test_cancel_with_stock_shortage_never_blocks(env):
     send_event("order.cancelled", {"order_number": "PED-498"}, event_id="e2")
     o = orders(env)[0]
     assert o["status"] == "cancelled"
-    assert o["items"][0]["stock_pending"] is True and o["items"][0]["stock_deducted"] is False
-    assert env.db.stock_losses.docs[0]["items"][0]["stock_pending"] is True
+    # Falta de saldo não impede a baixa: a perda é baixada e o saldo fica negativo.
+    assert o["items"][0]["stock_deducted"] is True and not o["items"][0].get("stock_pending")
+    assert env.db.stock.docs[0]["quantity"] < 0
+    assert env.db.stock_losses.docs[0]["items"][0]["stock_pending"] is False
 
 
 def test_cancel_arrives_before_create(env):
@@ -581,7 +583,9 @@ def test_stock_failure_on_delivery_never_blocks_kds(env):
                      token=T_KITCHEN, body={"status": "delivered"})
     assert status == 200
     item = orders(env)[0]["items"][0]
-    assert item["status"] == "delivered" and item["stock_pending"] is True and not item["stock_deducted"]
+    # Falta de saldo não trava o KDS nem deixa pendência: baixa feita, saldo negativo.
+    assert item["status"] == "delivered" and item["stock_deducted"] is True and not item.get("stock_pending")
+    assert env.db.stock.docs[1]["quantity"] < 0
 
 
 # ==================== item sem ligação ====================

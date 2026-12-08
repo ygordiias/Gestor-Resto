@@ -196,7 +196,10 @@ export const productsAPI = {
   get: (id) => api.get(`/products/${id}`),
   create: (data) => api.post('/products', data),
   update: (id, data) => api.put(`/products/${id}`, data),
-  delete: (id) => api.delete(`/products/${id}`),
+  // Exclusão lógica: exige motivo; o produto continua no banco e pode ser restaurado.
+  delete: (id, reason) => api.delete(`/products/${id}`, { data: { reason } }),
+  getDeleted: () => api.get('/products/deleted'),
+  restore: (id, reason) => api.post(`/products/${id}/restore`, { reason: reason || null }),
 };
 
 // Tables - with offline cache
@@ -308,6 +311,13 @@ export const stockAPI = {
   create: (data) => api.post('/stock', data),
   update: (id, data) => api.put(`/stock/${id}`, data),
   getAlerts: () => api.get('/stock/alerts'),
+  getUsage: (id) => api.get(`/stock/${id}/usage`),
+  // Exclusão lógica: insumo usado em receita exige confirm=true.
+  delete: (id, reason, confirm = false) => api.delete(`/stock/${id}`, { data: { reason, confirm } }),
+  getDeleted: () => api.get('/stock/deleted'),
+  restore: (id, reason) => api.post(`/stock/${id}/restore`, { reason: reason || null }),
+  getDeductionFailures: () => api.get('/stock/deduction-failures'),
+  resolveDeductionFailure: (id) => api.post(`/stock/deduction-failures/${id}/resolve`),
 };
 
 // Cash Register
@@ -342,6 +352,7 @@ export const recipesAPI = {
   create: (data) => api.post('/recipes', data),
   update: (id, data) => api.put(`/recipes/${id}`, data),
   delete: (id) => api.delete(`/recipes/${id}`),
+  unitCheck: () => api.get('/recipes/unit-check'),
 };
 
 // CMV
