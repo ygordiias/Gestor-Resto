@@ -215,7 +215,9 @@ Itens cancelados antes da baixa nunca têm baixa.
 
 - Produto **com receita** (`recipes`): baixa de cada ingrediente, quantidade da receita × quantidade vendida, somando ingredientes repetidos. Todos os saldos são conferidos antes; se faltar algum, nenhum é baixado.
 - **Unidade do ingrediente** (opcional: g, kg, ml, L, un): a quantidade é convertida para a unidade do insumo (150 g num insumo em kg baixa 0,15). Sem unidade (receitas antigas), vale a unidade do insumo, como antes. A receita só é salva com unidade compatível com o insumo. A mesma conversão vale no custo e na devolução.
-- Produto **sem receita**, mas com item de estoque ligado por `product_id`: baixa do próprio item.
+- Produto **sem receita**, mas com item de estoque ligado por `product_id`:
+  - insumo em **unidades** (`unit`): baixa 1 do próprio item por unidade vendida, como antes;
+  - insumo em **kg, g, L ou ml**: **não baixa** (não dá para saber a porção). Cada venda e cada devolução vira uma falha "Porção não informada" ("informe a porção na receita") no painel "Falhas de baixa". Ao salvar a receita do produto com ingredientes, essas falhas são marcadas como resolvidas (`resolved_note: "receita criada"`) e a baixa passa a seguir a receita. No lançamento, `stock_warnings` avisa "informe a porção na receita".
 - Produto sem receita e sem estoque: nada acontece.
 - Item de estoque **excluído** não recebe baixa nem devolução e não gera alerta.
 
@@ -236,6 +238,7 @@ Itens cancelados antes da baixa nunca têm baixa.
 - Produto excluído some do cardápio, do PDV, do site/bot (`/public/cardapio`), das vendas pelo caixa, do consumo de funcionários e do CMV. Pedidos antigos guardam nome e preço, então os relatórios não mudam.
 - Insumo usado em receita mostra quais produtos o usam e pede confirmação. Excluído, ele sai das listas e alertas e deixa de receber baixa; as receitas continuam com o último custo dele e aparecem como "receita incompleta: <insumo> (excluído)".
 - Custo unitário do estoque tem até 4 casas (R$ 0,0420 por grama).
+- **Compra do insumo** (opcional): `purchase_unit` (kg, L, un ou pacote), `purchase_price` e, para pacote, `pack_size` + `pack_unit` (un, g, kg, ml, L; aceita vírgula: 2,024 kg). Com unidade de compra, o servidor calcula `unit_cost` = preço ÷ conteúdo convertido para a unidade do estoque (R$ 30,00 o kg num insumo em gramas = 0,0300). Compra incompatível com o estoque (kg num insumo em litros) dá 422. Sem unidade de compra, vale o `unit_cost` digitado, como antes. Mudar a unidade do estoque recalcula. Como o CMV é calculado na hora, o novo custo vale em todas as telas imediatamente.
 
 ### Alertas
 
@@ -254,7 +257,11 @@ Fonte: `server.py` (`_compute_recipe_cost`, `get_product_cmv`, `cmv_report`).
 
 Regras puras em `cmv.py`.
 
-- **Origem do custo**, nesta ordem: (1) receita (`recipes`) com ingredientes; (2) senão, o item de estoque próprio do produto (`stock.product_id`), se tiver `unit_cost` > 0; (3) senão, o custo manual do cadastro (`products.cost`) > 0. O relatório mostra a origem (`receita`, `estoque`, `manual`).
+- **Origem do custo**, nesta ordem: (1) receita (`recipes`) com ingredientes; (2) senão, o item de estoque próprio do produto (`stock.product_id`), **só se for contado em unidades** e tiver `unit_cost` > 0 (insumo em kg/g/L/ml não vira custo: o preço do kg não é o custo da porção); (3) senão, o custo manual do cadastro (`products.cost`) > 0. O relatório mostra a origem (`receita`, `estoque`, `manual`).
+- **Tipo do custo** (`cost_kind`): `calculado` (receita ou estoque) ou `manual`.
+- **Alerta de custo** (`cost_alert`: `case`, `label`, `message`):
+  - **A**: sem receita e ligado direto a insumo em kg/g/L/ml (aparece mesmo sem custo). Na tela: "Criar receita com este insumo", já com o insumo e a unidade g ou ml.
+  - Os outros só quando o custo é maior que o preço: **B** custo manual (provavelmente digitado por kg); **C** receita com linha sem unidade num insumo em kg/L; **geral** nos demais casos. Todos dizem "verifique se o custo foi cadastrado por kg".
 - **Custo da receita** = soma de (quantidade convertida para a unidade do insumo × `unit_cost`).
 - **Receita incompleta:** ingrediente com insumo excluído (mantém o último custo, nome com "(excluído)"), inexistente, com custo 0 ou unidade incompatível (esses três entram com custo 0) e aparece em `incomplete_ingredients` com o nome. Receita cujo total dá 0 fica "sem custo".
 - **Sem custo:** `cost`, lucro e margens vêm `null` ("—" na tela) e o produto fica fora de CMV médio, margem média e mais lucrativo. Os cards mostram "X de N com custo". Não existe mais "margem 100%" para quem não tem custo.
@@ -264,7 +271,7 @@ Regras puras em `cmv.py`.
 
 **Pontos de atenção:**
 - `GET /api/reports/profit` não usa o CMV: estima custo fixo de 35% das vendas.
-- O custo por item dos pedidos NostFood (`nostfood_integration._item_unit_cost`) ainda usa só receita e custo manual (sem o item de estoque próprio).
+- O custo por item dos pedidos NostFood (`nostfood_integration._item_unit_cost`) usa a mesma regra do relatório (`cmv.product_cost`).
 
 ## Consumo de funcionários
 

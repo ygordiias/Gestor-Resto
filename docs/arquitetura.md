@@ -73,7 +73,7 @@ Todos os documentos usam um campo `id` (UUID em texto) como chave de negócio. O
 | `payments` | Pagamentos das comandas do salão | `id`, `order_id`, `amount`, `method`, `register_id`, `created_by_id` |
 | `cash_registers` | Caixas (abertura e fechamento) | `id`, `opened_by`, `opened_by_id`, `initial_amount`, `deposits`, `withdrawals`, `total_sales`, `is_open`, `closed_at`, `final_amount`, `closing_report` |
 | `cash_movements` | Sangrias e reforços | `id`, `register_id`, `type`, `amount`, `reason`, `created_by` |
-| `stock` | Itens de estoque | `id`, `product_id` (opcional, legado), `name`, `category`, `stock_type`, `quantity`, `unit`, `min_quantity`, `max_quantity`, `unit_cost` |
+| `stock` | Itens de estoque | `id`, `product_id` (opcional, legado), `name`, `category`, `stock_type`, `quantity`, `unit`, `min_quantity`, `max_quantity`, `unit_cost`, `purchase_unit`, `purchase_price`, `pack_size`, `pack_unit` (compra, opcionais) |
 | `recipes` | Receita (ficha de custo) por produto vendido | `id`, `product_id`, `ingredients[{stock_item_id, quantity}]` |
 | `technical_sheets` | Ficha técnica de montagem (texto e foto) | `id`, `product_id`, `ingredients`, `assembly_steps`, `notes`, `image_url` |
 | `production_recipes` | Fórmula de produção de semiacabados | `id`, `produced_stock_item_id`, `yield_quantity`, `ingredients[]` |

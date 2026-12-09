@@ -5,6 +5,14 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 ## [Não lançado]
 
 ### Corrigido
+- CMV de insumo comprado por peso ou volume: acréscimo ligado direto a um insumo em kg, g, L ou ml usava o preço do kg como custo de cada venda (margem negativa falsa) e baixava 1 kg do estoque por venda. Agora não conta como custo nem baixa: cada venda aparece em "Falhas de baixa" como "Porção não informada" até a receita com a porção ser criada; a falha se resolve sozinha quando a receita é salva. Insumo contado em unidades continua igual.
+- iFood e 99: o custo de cada item segue a mesma regra do relatório de CMV (receita, depois estoque próprio em unidades, depois custo manual).
+
+### Adicionado
+- Estoque: "Como você compra?" no cadastro do insumo (kg, L, unidade ou pacote, com preço e conteúdo do pacote, ex.: 12 un, 500 g, 2,024 kg). O custo por unidade do estoque é calculado sozinho e, ao salvar, a tela diz quantos produtos tiveram o custo recalculado.
+- CMV e Cardápio: selo "calculado" ou "manual" e alerta quando o custo parece errado, dizendo o caso: A (ligado direto a insumo em kg/L), B (custo manual maior que o preço, provavelmente digitado por kg) ou C (linha da receita sem unidade num insumo em kg/L). No caso A, botão "Criar receita com este insumo". Filtro "Só com alerta de custo".
+- `backend/scripts/converter_acrescimos_receita.py`: converte os acréscimos do caso A em receitas. Só simula por padrão; para gravar exige `--apply`, a porção de cada produto, a palavra CONFIRMO e backup antes.
+
 - CMV: custo vem da receita, senão do item de estoque do produto, senão do custo manual, com a origem na tela. Produto sem custo não aparece mais com "margem 100%" nem entra nas médias.
 - Receita: unidade por ingrediente (g, kg, ml, L, un) com conversão para a unidade do insumo, no custo e na baixa de estoque. Receitas antigas sem unidade continuam iguais.
 - Estoque: custo unitário com 4 casas (antes arredondava custo por grama para zero).
