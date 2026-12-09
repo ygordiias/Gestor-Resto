@@ -278,6 +278,12 @@ class StockItemBase(BaseModel):
     min_quantity: float = 5
     max_quantity: float = 100
     unit_cost: float = 0  # CMV: custo unitario do item de estoque (R$ por unidade de medida, 4 casas)
+    # Compra (opcional): com unidade e preço de compra o unit_cost é CALCULADO ao
+    # salvar (cmv.unit_cost_from_purchase). Ex.: R$ 30 o kg, estoque em g -> 0,03/g.
+    purchase_unit: Optional[str] = None   # kg | L | un | pacote
+    purchase_price: Optional[float] = None
+    pack_size: Optional[float] = None     # só pacote: quanto vem (12, 500, 2.024)
+    pack_unit: Optional[str] = None       # só pacote: un | g | kg | ml | L
 
     @field_validator("unit_cost")
     @classmethod
@@ -2699,7 +2705,11 @@ async def validate_stock(items) -> List[str]:
                     names[sid] = rnames[sid]
                 continue
             stock_item = await db.stock.find_one({"product_id": pid, **NOT_DELETED}, {"_id": 0})
-            if stock_item:
+            if stock_item and cmv.is_bulk_unit(stock_item.get("unit")):
+                text = f"{pname}: {MISSING_PORTION_DETAIL} (não baixa do estoque)"
+                if text not in problem_warnings:
+                    problem_warnings.append(text)
+            elif stock_item:
                 need[stock_item["id"]] = need.get(stock_item["id"], 0) + qty
                 names[stock_item["id"]] = pname
         warnings = []
@@ -2764,6 +2774,7 @@ async def _recipe_needs(recipe: dict, multiplier: float):
 
 
 FAILURE_KINDS = {
+    "porcao_nao_informada": "Porção não informada",
     "insumo_inexistente": "Insumo inexistente",
     "insumo_excluido": "Insumo excluído",
     "unidade_incompativel": "Unidade incompatível",
@@ -2807,6 +2818,28 @@ async def record_stock_failure(kind: str, product_id: Optional[str], detail: str
         })
     except Exception as exc:  # noqa: BLE001 - registrar nunca pode derrubar a venda
         logger.error("[STOCK-FALHA] não foi possível gravar o registro (%s)", type(exc).__name__)
+
+
+MISSING_PORTION_DETAIL = "informe a porção na receita"
+
+
+async def _record_missing_portion(stock_item: dict, product_id: str, order_code: str, operation: str) -> None:
+    """Produto sem receita ligado a insumo em kg/g/L/ml: 1 venda não é 1 kg.
+    Não baixa nem devolve; registra em Falhas de baixa até a receita ser criada."""
+    name = await _stock_item_name(stock_item)
+    label = cmv.STOCK_UNIT_LABEL.get(stock_item.get("unit"), stock_item.get("unit"))
+    await record_stock_failure(
+        "porcao_nao_informada", product_id,
+        f"{name} é contado em {label}: {MISSING_PORTION_DETAIL}; não {'baixado' if operation == 'baixa' else 'devolvido'}",
+        order_code, stock_item.get("id"), name, operation)
+
+
+async def _resolve_missing_portion(product_id: str, current_user: dict) -> None:
+    """Receita criada: as falhas "porção não informada" do produto ficam resolvidas."""
+    await db.stock_deduction_failures.update_many(
+        {"product_id": product_id, "kind": "porcao_nao_informada", "resolved": False},
+        {"$set": {"resolved": True, "resolved_at": datetime.now(timezone.utc).isoformat(),
+                  "resolved_by": _actor(current_user), "resolved_note": "receita criada"}})
 
 
 async def _record_recipe_problems(problems: list, product_id: str, order_code: str, operation: str) -> None:
@@ -2862,6 +2895,9 @@ async def deduct_stock(product_id: str, quantity: int, order_code: str = ""):
     stock_item = await db.stock.find_one({"product_id": product_id, **NOT_DELETED}, {"_id": 0})
     if not stock_item:
         return  # Produto sem controle de estoque (ou item excluído) - ignora
+    if cmv.is_bulk_unit(stock_item.get("unit")):
+        await _record_missing_portion(stock_item, product_id, order_code, "baixa")
+        return
     if float(stock_item.get("quantity", 0) or 0) < quantity:
         logger.warning(f"[STOCK] Pedido {order_code or '-'} produto={product_id}: sem saldo "
                        f"(tem {stock_item.get('quantity')}, precisa {quantity}); baixa feita, saldo fica negativo")
@@ -2911,6 +2947,10 @@ async def restore_stock(product_id: str, quantity: int, order_code: str = ""):
     stock_item = await db.stock.find_one({"product_id": product_id, **NOT_DELETED}, {"_id": 0})
     if not stock_item:
         return  # sem controle de estoque (ou item excluído) - no-op
+    if cmv.is_bulk_unit(stock_item.get("unit")):
+        # Espelho da baixa: item por peso/volume sem receita não baixa, então não devolve.
+        await _record_missing_portion(stock_item, product_id, order_code, "devolucao")
+        return
     await db.stock.update_one(
         {"id": stock_item["id"]},
         {
@@ -2929,6 +2969,33 @@ async def get_stock(stock_type: Optional[str] = None):
     stock = await db.stock.find(query, {"_id": 0}).to_list(500)
     return stock
 
+PURCHASE_FIELDS = ("purchase_unit", "purchase_price", "pack_size", "pack_unit")
+
+
+def _apply_purchase(item: dict) -> dict:
+    """Normaliza os campos de compra de `item` e, se houver unidade de compra,
+    calcula o unit_cost. Sem unidade de compra os campos ficam vazios e vale o
+    unit_cost digitado (cadastro antigo). Erro de compra: HTTP 422."""
+    pu = (item.get("purchase_unit") or "").strip() if isinstance(item.get("purchase_unit"), str) else item.get("purchase_unit")
+    if not pu:
+        for f in PURCHASE_FIELDS:
+            item[f] = None
+        return item
+    try:
+        item["unit_cost"] = cmv.unit_cost_from_purchase(
+            item.get("unit"), pu, item.get("purchase_price"), item.get("pack_size"), item.get("pack_unit"))
+        item["purchase_unit"] = pu
+        item["purchase_price"] = round(cmv.parse_number(item.get("purchase_price")), 2)
+        if pu == "pacote":
+            item["pack_size"] = cmv.parse_number(item.get("pack_size"))
+            item["pack_unit"] = cmv.normalize_unit(item.get("pack_unit"))
+        else:
+            item["pack_size"] = item["pack_unit"] = None
+    except (cmv.UnitError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=f"Compra do insumo: {exc}")
+    return item
+
+
 @api_router.post("/stock", response_model=dict)
 async def create_stock_item(stock_data: StockItemBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
     # Validacao: deve ter product_id (legado) OU name (matéria-prima independente)
@@ -2936,6 +3003,8 @@ async def create_stock_item(stock_data: StockItemBase, current_user: dict = Depe
         raise HTTPException(status_code=400, detail="Informe um produto (cardápio) ou um nome para o item de estoque")
     stock_item = StockItem(**stock_data.model_dump())
     stock_dict = stock_item.model_dump()
+    stock_dict["unit"] = getattr(stock_dict["unit"], "value", stock_dict["unit"])
+    _apply_purchase(stock_dict)
     stock_dict["last_updated"] = stock_dict["last_updated"].isoformat()
     await db.stock.insert_one(stock_dict)
     return {k: v for k, v in stock_dict.items() if k != "_id"}
@@ -2949,9 +3018,21 @@ async def update_stock(stock_id: str, stock_data: dict, current_user: dict = Dep
             stock_data["unit_cost"] = cmv.round_unit_cost(stock_data["unit_cost"])
         except (TypeError, ValueError):
             raise HTTPException(status_code=422, detail="Custo unitário inválido")
+    current = await db.stock.find_one({"id": stock_id}, {"_id": 0})
+    if not current:
+        raise HTTPException(status_code=404, detail="Item de estoque não encontrado")
+    # Compra: recalcula o unit_cost quando a compra ou a unidade do estoque mudar.
+    if any(f in stock_data for f in PURCHASE_FIELDS) or ("unit" in stock_data and current.get("purchase_unit")):
+        merged = _apply_purchase({**current, **stock_data})
+        for f in (*PURCHASE_FIELDS, "unit_cost"):
+            stock_data[f] = merged[f]
     stock_data["last_updated"] = datetime.now(timezone.utc).isoformat()
     await db.stock.update_one({"id": stock_id}, {"$set": stock_data})
-    return {"message": "Stock updated"}
+    # O custo dos produtos é calculado na leitura: quem usa o insumo já vê o
+    # custo novo. A tela usa `usage` para avisar quantos produtos mudaram.
+    updated = await db.stock.find_one({"id": stock_id}, {"_id": 0})
+    return {"message": "Stock updated", "unit_cost": (updated or {}).get("unit_cost"),
+            "usage": await _stock_usage(stock_id)}
 
 
 async def _stock_usage(stock_id: str) -> dict:
@@ -4150,6 +4231,8 @@ async def create_recipe(data: dict, current_user: dict = Depends(require_role([U
     }
     await db.recipes.insert_one(recipe)
     recipe.pop("_id", None)
+    if recipe["ingredients"]:
+        await _resolve_missing_portion(recipe["product_id"], current_user)
     detail = await _compute_recipe_cost(recipe)
     return {**recipe, **detail}
 
@@ -4163,6 +4246,8 @@ async def update_recipe(recipe_id: str, data: dict, current_user: dict = Depends
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Receita não encontrada")
     recipe = await db.recipes.find_one({"id": recipe_id}, {"_id": 0})
+    if recipe.get("ingredients"):
+        await _resolve_missing_portion(recipe.get("product_id"), current_user)
     detail = await _compute_recipe_cost(recipe)
     return {**recipe, **detail}
 
@@ -4182,7 +4267,7 @@ async def _platform_fee_pcts() -> dict:
 
 
 def _cmv_row(product: dict, recipe: Optional[dict], detail: Optional[dict], own_stock: Optional[dict],
-             fee_pcts: dict, category: Optional[dict]) -> dict:
+             fee_pcts: dict, category: Optional[dict], own_stock_name: str = "") -> dict:
     price = float(product.get("price", 0) or 0)
     origin = cmv.product_cost(product, recipe, detail, own_stock)
     cost = origin["cost"]
@@ -4198,6 +4283,10 @@ def _cmv_row(product: dict, recipe: Optional[dict], detail: Optional[dict], own_
         "cost": cost,
         "has_cost": cost is not None,
         "cost_source": origin["cost_source"],
+        "cost_kind": cmv.cost_kind(origin["cost_source"]),  # calculado | manual | None
+        "cost_alert": cmv.cost_alert(product, recipe, detail, own_stock, origin, own_stock_name),
+        "own_stock_id": (own_stock or {}).get("id") if own_stock else None,
+        "own_stock_unit": (own_stock or {}).get("unit") if own_stock else None,
         "manual_cost": float(product.get("cost", 0) or 0),
         "own_stock_cost": float((own_stock or {}).get("unit_cost", 0) or 0) if own_stock else None,
         "incomplete_ingredients": origin["incomplete_ingredients"],
@@ -4220,7 +4309,8 @@ async def get_product_cmv(product_id: str, current_user: dict = Depends(get_curr
     detail = await _compute_recipe_cost(recipe) if recipe else None
     own_stock = await db.stock.find_one({"product_id": product_id, **NOT_DELETED}, {"_id": 0})
     category = await db.categories.find_one({"id": product.get("category_id")}, {"_id": 0})
-    return _cmv_row(product, recipe, detail, own_stock, await _platform_fee_pcts(), category)
+    own_name = await _stock_item_name(own_stock) if own_stock else ""
+    return _cmv_row(product, recipe, detail, own_stock, await _platform_fee_pcts(), category, own_name)
 
 
 @api_router.get("/cmv/report")
@@ -4244,7 +4334,9 @@ async def cmv_report(current_user: dict = Depends(require_role([UserRole.ADMIN])
     for p in products:
         recipe = recipe_map.get(p["id"])
         detail = await _compute_recipe_cost(recipe, stock_by_id, names) if recipe else None
-        rows.append(_cmv_row(p, recipe, detail, own_stock.get(p["id"]), fee_pcts, categories.get(p.get("category_id"))))
+        own = own_stock.get(p["id"])
+        rows.append(_cmv_row(p, recipe, detail, own, fee_pcts, categories.get(p.get("category_id")),
+                             names.get(own["id"], "") if own else ""))
     return rows
 
 # ==================== PRODUCTION ROUTES ====================
