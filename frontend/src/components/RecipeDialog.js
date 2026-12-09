@@ -101,6 +101,10 @@ export default function RecipeDialog({ open, onOpenChange, product, onSaved }) {
           }
         } catch (e) {
           if (e.response?.status !== 404) throw e;
+          // Sem receita: pode vir pré-preenchida com o insumo (ex.: acréscimo ligado a insumo em kg).
+          if (product.prefill?.stock_item_id && byId[product.prefill.stock_item_id]) {
+            loaded = [{ stock_item_id: product.prefill.stock_item_id, quantity: '', unit: product.prefill.unit || '' }];
+          }
         }
         if (!active) return;
         setStockById(byId);

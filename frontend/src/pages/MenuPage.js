@@ -14,7 +14,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { productsAPI, categoriesAPI, cmvAPI } from '../lib/api';
 import RecipeDialog from '../components/RecipeDialog';
 import { DeleteReasonDialog, DeletedItemsList } from '../components/SoftDelete';
-import { COST_SOURCE_LABEL } from '../lib/cmv';
+import { costKindText, portionUnit } from '../lib/cmv';
+import CostAlert from '../components/CostAlert';
 import { cn, formatCurrency } from '../lib/utils';
 import { toast } from 'sonner';
 import { 
@@ -409,7 +410,7 @@ export default function MenuPage() {
                           <p className="text-sm font-bold text-foreground">
                             {formatCurrency(cmvMap[product.id].cost)}
                           </p>
-                          <p className="text-[10px] text-muted-foreground">{COST_SOURCE_LABEL[cmvMap[product.id].cost_source]}</p>
+                          <p className="text-[10px] text-muted-foreground">{costKindText(cmvMap[product.id])}</p>
                         </div>
                         <div className="rounded-md border border-border bg-muted/40 p-2">
                           <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Lucro</p>
@@ -436,6 +437,13 @@ export default function MenuPage() {
                         Sem custo · cadastre a receita, o custo do item de estoque ou o custo manual
                       </p>
                     )}
+                    <CostAlert
+                      row={cmvMap[product.id]}
+                      onCreateRecipe={(row) => setRecipeProduct({
+                        ...product,
+                        prefill: { stock_item_id: row.own_stock_id, unit: portionUnit(row.own_stock_unit) },
+                      })}
+                    />
                     {cmvMap[product.id]?.incomplete_ingredients?.length > 0 && (
                       <p className="mt-1 text-[11px] text-amber-500" data-testid={`incomplete-${product.id}`}>
                         Receita incompleta: {cmvMap[product.id].incomplete_ingredients.map(i => i.name).join(', ')}

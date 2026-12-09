@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Progress } from '../components/ui/progress';
 import { stockAPI, productsAPI } from '../lib/api';
 import { formatDate } from '../lib/utils';
-import { formatUnitCost } from '../lib/units';
+import { formatUnitCost, PURCHASE_UNITS, RECIPE_UNITS, STOCK_UNITS, parseDecimal, unitCostFromPurchase } from '../lib/units';
 import { DeleteReasonDialog, DeletedItemsList } from '../components/SoftDelete';
 import { toast } from 'sonner';
 import { 
@@ -23,6 +23,8 @@ import {
   Trash2,
   Archive
 } from 'lucide-react';
+
+const EMPTY_PURCHASE = { purchase_unit: '', purchase_price: '', pack_size: '', pack_unit: '' };
 
 export default function StockPage() {
   const [stock, setStock] = useState([]);
@@ -46,6 +48,7 @@ export default function StockPage() {
     min_quantity: '5',
     max_quantity: '100',
     unit_cost: '0',
+    ...EMPTY_PURCHASE,
   });
 
   useEffect(() => {
@@ -85,6 +88,10 @@ export default function StockPage() {
         min_quantity: stockItem.min_quantity.toString(),
         max_quantity: stockItem.max_quantity.toString(),
         unit_cost: (stockItem.unit_cost ?? 0).toString(),
+        purchase_unit: stockItem.purchase_unit || '',
+        purchase_price: stockItem.purchase_price != null ? String(stockItem.purchase_price).replace('.', ',') : '',
+        pack_size: stockItem.pack_size != null ? String(stockItem.pack_size).replace('.', ',') : '',
+        pack_unit: stockItem.pack_unit || '',
       });
     } else {
       setEditingStock(null);
@@ -98,6 +105,7 @@ export default function StockPage() {
         min_quantity: '5',
         max_quantity: '100',
         unit_cost: '0',
+        ...EMPTY_PURCHASE,
       });
     }
     setIsDialogOpen(true);
@@ -124,16 +132,34 @@ export default function StockPage() {
       min_quantity: parseFloat(form.min_quantity),
       max_quantity: parseFloat(form.max_quantity),
       unit_cost: Math.round((parseFloat(form.unit_cost) || 0) * 10000) / 10000,
+      // Compra: com unidade e preço, o servidor calcula o custo unitário.
+      purchase_unit: form.purchase_unit || null,
+      purchase_price: form.purchase_unit ? parseDecimal(form.purchase_price) : null,
+      pack_size: form.purchase_unit === 'pacote' ? parseDecimal(form.pack_size) : null,
+      pack_unit: form.purchase_unit === 'pacote' ? form.pack_unit || null : null,
     };
     if (data.unit_cost < 0) {
       toast.error('Custo unitário não pode ser negativo');
       return;
     }
+    if (form.purchase_unit) {
+      const calc = unitCostFromPurchase(form.unit, form.purchase_unit, form.purchase_price, form.pack_size, form.pack_unit);
+      if (calc.error) {
+        toast.error(`Compra: ${calc.error}`);
+        return;
+      }
+      data.unit_cost = calc.value;
+    }
 
     try {
       if (editingStock) {
-        await stockAPI.update(editingStock.id, data);
-        toast.success('Estoque atualizado!');
+        const res = await stockAPI.update(editingStock.id, data);
+        const usage = res.data?.usage || {};
+        const affected = (usage.recipe_products || []).length + (usage.own_products || []).length;
+        const costChanged = Number(res.data?.unit_cost ?? data.unit_cost) !== Number(editingStock.unit_cost || 0);
+        toast.success(costChanged && affected
+          ? `Estoque atualizado! Custo recalculado em ${affected} produto${affected > 1 ? 's' : ''}.`
+          : 'Estoque atualizado!');
       } else {
         await stockAPI.create(data);
         toast.success('Item de estoque criado!');
@@ -632,6 +658,87 @@ export default function StockPage() {
                 </div>
               </div>
 
+              <div className="space-y-3 border-t pt-4" data-testid="stock-purchase-section">
+                <Label className="flex items-center gap-2">
+                  Como você compra?
+                  <span className="text-xs text-muted-foreground">— o custo unitário é calculado</span>
+                </Label>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label className="text-xs">Unidade de compra</Label>
+                    <Select
+                      value={form.purchase_unit || 'none'}
+                      onValueChange={(v) => setForm({ ...form, purchase_unit: v === 'none' ? '' : v })}
+                    >
+                      <SelectTrigger data-testid="stock-purchase-unit">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Não informar (digitar o custo)</SelectItem>
+                        {Object.entries(PURCHASE_UNITS).map(([k, u]) => (
+                          <SelectItem key={k} value={k}>{u.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {form.purchase_unit && (
+                    <div className="space-y-2">
+                      <Label className="text-xs">
+                        Preço de compra (R${form.purchase_unit === 'pacote' ? ' do pacote' : ` por ${form.purchase_unit === 'un' ? 'unidade' : form.purchase_unit}`})
+                      </Label>
+                      <Input
+                        inputMode="decimal"
+                        value={form.purchase_price}
+                        onChange={(e) => setForm({ ...form, purchase_price: e.target.value })}
+                        placeholder="30,00"
+                        data-testid="stock-purchase-price"
+                      />
+                    </div>
+                  )}
+                </div>
+                {form.purchase_unit === 'pacote' && (
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label className="text-xs">Quanto vem no pacote</Label>
+                      <Input
+                        inputMode="decimal"
+                        value={form.pack_size}
+                        onChange={(e) => setForm({ ...form, pack_size: e.target.value })}
+                        placeholder="12 ou 2,024"
+                        data-testid="stock-pack-size"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-xs">Unidade do conteúdo</Label>
+                      <Select
+                        value={form.pack_unit || ''}
+                        onValueChange={(v) => setForm({ ...form, pack_unit: v })}
+                      >
+                        <SelectTrigger data-testid="stock-pack-unit">
+                          <SelectValue placeholder="un, g, kg, ml, L" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {Object.keys(RECIPE_UNITS).map(u => (
+                            <SelectItem key={u} value={u}>{u}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                )}
+                {form.purchase_unit && (() => {
+                  const calc = unitCostFromPurchase(form.unit, form.purchase_unit, form.purchase_price, form.pack_size, form.pack_unit);
+                  const short = STOCK_UNITS[form.unit]?.short || form.unit;
+                  return calc.error ? (
+                    <p className="text-xs text-amber-500" data-testid="stock-purchase-error">{calc.error}</p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground" data-testid="stock-purchase-result">
+                      Custo calculado: <strong>{formatUnitCost(calc.value)}</strong> por {short}
+                    </p>
+                  );
+                })()}
+              </div>
+
               <div className="space-y-2 border-t pt-4">
                 <Label className="flex items-center gap-2">
                   Custo Unitário (R$)
@@ -645,7 +752,10 @@ export default function StockPage() {
                   step="0.0001"
                   min="0"
                   inputMode="decimal"
-                  value={form.unit_cost}
+                  value={form.purchase_unit
+                    ? (unitCostFromPurchase(form.unit, form.purchase_unit, form.purchase_price, form.pack_size, form.pack_unit).value ?? '')
+                    : form.unit_cost}
+                  disabled={!!form.purchase_unit}
                   onChange={(e) => setForm({
                     ...form,
                     unit_cost: e.target.value

@@ -7,7 +7,8 @@ import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { cmvAPI, productsAPI, recipesAPI } from '../lib/api';
-import { CHANNELS, COST_SOURCE_LABEL } from '../lib/cmv';
+import { CHANNELS, costKindText, portionUnit } from '../lib/cmv';
+import CostAlert from '../components/CostAlert';
 import { formatCurrency, cn } from '../lib/utils';
 import { toast } from 'sonner';
 import {
@@ -44,9 +45,12 @@ function MarginCell({ channel }) {
   );
 }
 
-function CostBadges({ row }) {
+function CostBadges({ row, onCreateRecipe }) {
   return (
     <div className="flex flex-wrap gap-1 mt-0.5">
+      <div className="basis-full">
+        <CostAlert row={row} onCreateRecipe={onCreateRecipe} />
+      </div>
       {!row.has_cost && (
         <Badge variant="outline" className="text-[10px] border-destructive/40 text-destructive" data-testid={`no-cost-${row.product_id}`}>
           sem custo
@@ -97,7 +101,7 @@ function CostCell({ row, editing, value, onChange, onSave, onCancel, saving }) {
       <span className="font-medium">{formatCurrency(row.cost)}</span>
       <div>
         <Badge variant="outline" className={cn('text-[10px] px-1.5 py-0', SOURCE_STYLE[row.cost_source])}>
-          {COST_SOURCE_LABEL[row.cost_source]}
+          {costKindText(row)}
         </Badge>
       </div>
     </div>
@@ -127,7 +131,7 @@ export default function CMVReportPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
-  const [only, setOnly] = useState('all'); // all | no_cost | incomplete
+  const [only, setOnly] = useState('all'); // all | no_cost | incomplete | alert
   const [ordering, setOrdering] = useState('margin_desc');
   const [editing, setEditing] = useState(null); // product_id
   const [editValue, setEditValue] = useState('');
@@ -181,6 +185,7 @@ export default function CMVReportPage() {
       if (category !== 'all' && (r.category_id || '__none__') !== category) return false;
       if (only === 'no_cost' && r.has_cost) return false;
       if (only === 'incomplete' && !(r.incomplete_ingredients?.length > 0)) return false;
+      if (only === 'alert' && !r.cost_alert) return false;
       return true;
     });
     const byMargin = (a, b, dir) => {
@@ -236,6 +241,11 @@ export default function CMVReportPage() {
   };
 
   const openRecipe = (row) => setRecipeProduct({ id: row.product_id, name: row.product_name, price: row.sale_price });
+  // Caso A: receita nova já com o insumo do estoque próprio, na unidade da porção (g ou ml).
+  const openRecipeFromStock = (row) => setRecipeProduct({
+    id: row.product_id, name: row.product_name, price: row.sale_price,
+    prefill: { stock_item_id: row.own_stock_id, unit: portionUnit(row.own_stock_unit) },
+  });
 
   const actions = (row) => (
     <div className="flex gap-1 justify-end">
@@ -387,6 +397,7 @@ export default function CMVReportPage() {
               <SelectItem value="all">Todos os produtos</SelectItem>
               <SelectItem value="no_cost">Só sem custo</SelectItem>
               <SelectItem value="incomplete">Só receita incompleta</SelectItem>
+              <SelectItem value="alert">Só com alerta de custo</SelectItem>
             </SelectContent>
           </Select>
           <Select value={ordering} onValueChange={setOrdering}>
@@ -433,7 +444,7 @@ export default function CMVReportPage() {
                       <tr key={r.product_id} className="border-b border-border/50 hover:bg-muted/30 transition-colors" data-testid={`cmv-row-${r.product_id}`}>
                         <td className="px-3 py-2 align-top">
                           <span className="font-medium">{r.product_name}</span>
-                          <CostBadges row={r} />
+                          <CostBadges row={r} onCreateRecipe={openRecipeFromStock} />
                         </td>
                         <td className="px-3 py-2 text-right align-top whitespace-nowrap">{formatCurrency(r.sale_price)}</td>
                         <td className="px-3 py-2 text-right align-top whitespace-nowrap">
@@ -468,7 +479,7 @@ export default function CMVReportPage() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-medium">{r.product_name}</p>
-                        <CostBadges row={r} />
+                        <CostBadges row={r} onCreateRecipe={openRecipeFromStock} />
                       </div>
                       <div className="text-right shrink-0">
                         <p className="font-semibold">{formatCurrency(r.sale_price)}</p>
@@ -506,7 +517,7 @@ export default function CMVReportPage() {
           <span className="inline-flex items-center gap-1.5"><span className="inline-block w-3 h-3 rounded-full bg-emerald-500" /> Margem &gt; 60%</span>
           <span className="inline-flex items-center gap-1.5"><span className="inline-block w-3 h-3 rounded-full bg-amber-400" /> 40% — 60%</span>
           <span className="inline-flex items-center gap-1.5"><span className="inline-block w-3 h-3 rounded-full bg-destructive" /> &lt; 40%</span>
-          <span>Custo: receita → item de estoque do produto → custo manual.</span>
+          <span>Custo: calculado (receita → item de estoque do produto contado em unidades) → manual.</span>
         </div>
       </div>
 

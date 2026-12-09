@@ -28,3 +28,30 @@ test('custo unitário mostra 4 casas só quando precisa', () => {
   expect(formatUnitCost(0.042)).toBe('R$ 0,0420');
   expect(formatUnitCost(42)).toBe('R$ 42,00');
 });
+
+// Compra do insumo: mesmas regras de cmv.unit_cost_from_purchase (tests/test_cmv_custo_por_peso.py).
+test('custo por unidade do estoque a partir da compra', () => {
+  const { unitCostFromPurchase: f } = require('./units');
+  expect(f('gram', 'kg', 30).value).toBeCloseTo(0.03);
+  expect(f('kg', 'kg', 70).value).toBe(70);
+  expect(f('ml', 'L', 12).value).toBeCloseTo(0.012);
+  expect(f('unit', 'un', '4,20').value).toBeCloseTo(4.2);
+  expect(f('unit', 'pacote', 30, 12, 'un').value).toBe(2.5);
+  expect(f('gram', 'pacote', 20, 500, 'g').value).toBeCloseTo(0.04);
+  expect(f('gram', 'pacote', '60,72', '2,024', 'kg').value).toBeCloseTo(0.03);
+});
+
+test('compra que não combina com o estoque dá erro', () => {
+  const { unitCostFromPurchase: f } = require('./units');
+  expect(f('liter', 'kg', 30).error).toMatch(/não combina/);
+  expect(f('gram', 'pacote', 20, 500, 'ml').error).toMatch(/não combina/);
+  expect(f('gram', 'pacote', 20, '', 'g').error).toMatch(/pacote/);
+  expect(f('gram', 'kg', '').error).toMatch(/preço/);
+});
+
+test('parseDecimal aceita vírgula', () => {
+  const { parseDecimal } = require('./units');
+  expect(parseDecimal('2,024')).toBe(2.024);
+  expect(parseDecimal('1.234,5')).toBe(1234.5);
+  expect(parseDecimal('')).toBeNull();
+});
