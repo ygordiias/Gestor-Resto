@@ -151,8 +151,8 @@ Formas de pagamento aceitas: `cash`, `pix`, `credit`, `debit`, `voucher` e `card
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
 | GET | `/api/stock` | admin | Lista (filtro `stock_type`) |
-| POST | `/api/stock` | admin | Cria item: precisa de `product_id` ou `name` |
-| PUT | `/api/stock/{id}` | admin | Altera. `unit_cost` com até 4 casas (POST também); ignora os campos de exclusão |
+| POST | `/api/stock` | admin | Cria item: precisa de `product_id` ou `name`. Compra opcional: `purchase_unit` (kg, L, un, pacote), `purchase_price`, `pack_size` e `pack_unit` (só pacote); com elas o `unit_cost` é calculado. Compra incompatível com a unidade do estoque: 422 |
+| PUT | `/api/stock/{id}` | admin | Altera. `unit_cost` com até 4 casas (POST também); ignora os campos de exclusão. Recalcula o custo quando muda a compra ou a unidade de um item com compra; `purchase_unit: null` volta ao custo digitado. Devolve `{message, unit_cost, usage}` (`usage` como em `/usage`). 404 se não existe |
 | GET | `/api/stock/{id}/usage` | admin | Produtos que usam o insumo na receita (`recipe_products`) ou como estoque próprio (`own_products`) |
 | DELETE | `/api/stock/{id}` | admin | Exclusão lógica: `{reason, confirm}`. Insumo usado em receita sem `confirm=true`: 409 com `recipe_products` |
 | POST | `/api/stock/{id}/restore` | admin | Restaura: `{reason?}` |
@@ -167,7 +167,7 @@ Formas de pagamento aceitas: `cash`, `pix`, `credit`, `debit`, `voucher` e `card
 | — | `POST /api/orders`, `/orders/{id}/items`, `/orders/counter`, `/orders/online` | — | A resposta traz `stock_warnings` (lista de textos) quando falta saldo; o pedido nunca é recusado por estoque |
 | GET | `/api/recipes/unit-check` | admin | Ingredientes sem unidade com quantidade suspeita (ex.: 150 num insumo em kg). Só lista |
 | GET | `/api/products/{id}/cmv` | logado | Mesma linha do relatório para um produto |
-| GET | `/api/cmv/report` | admin | CMV dos produtos não excluídos: `cost` (ou `null`), `cost_source` (`receita`, `estoque`, `manual` ou `null`), `incomplete_ingredients`, `channels` (salao, site_whatsapp, 99food, ifood: taxa, lucro e margem), categoria |
+| GET | `/api/cmv/report` | admin | CMV dos produtos não excluídos: `cost` (ou `null`), `cost_source` (`receita`, `estoque`, `manual` ou `null`), `cost_kind` (`calculado`, `manual` ou `null`), `cost_alert` (`{case: A/B/C/geral, label, message}` ou `null`), `own_stock_id` e `own_stock_unit`, `incomplete_ingredients`, `channels` (salao, site_whatsapp, 99food, ifood: taxa, lucro e margem), categoria |
 | GET | `/api/technical-sheets`, `/{id}`, `/by-product/{product_id}` | logado | Fichas técnicas de montagem |
 | POST / PUT / DELETE | `/api/technical-sheets[/{id}]` | admin | Uma ficha por produto |
 | GET | `/api/production-recipes`, `/{id}`, `/by-stock/{stock_id}` | logado | Fórmulas de produção |

@@ -33,6 +33,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from pymongo.errors import DuplicateKeyError
 
+import cmv
 import kds_cancel
 import order_numbers
 
@@ -773,18 +774,24 @@ async def safe_deduct(order: dict, item: dict) -> bool:
     return True
 
 
+# Origem do custo (cmv.product_cost) -> rótulo gravado nas perdas.
+_COST_SOURCE_LABEL = {"receita": "ficha_tecnica", "estoque": "estoque", "manual": "custo_produto"}
+
+
 async def _item_unit_cost(item: dict):
+    """Custo de 1 unidade do item, pela MESMA regra do relatório de CMV
+    (cmv.product_cost: receita > estoque próprio em unidades > custo manual)."""
     if item.get("unlinked"):
         return 0.0, "sem_ligacao"
     pid = item.get("product_id")
+    product = await S.db.products.find_one({"id": pid}, {"_id": 0}) or {}
     recipe = await S.db.recipes.find_one({"product_id": pid}, {"_id": 0})
-    if recipe and recipe.get("ingredients"):
-        detail = await S._compute_recipe_cost(recipe)
-        return float(detail.get("total_cost", 0) or 0), "ficha_tecnica"
-    product = await S.db.products.find_one({"id": pid}, {"_id": 0})
-    if product and float(product.get("cost", 0) or 0) > 0:
-        return float(product["cost"]), "custo_produto"
-    return 0.0, "sem_custo"
+    detail = await S._compute_recipe_cost(recipe) if recipe and recipe.get("ingredients") else None
+    own_stock = await S.db.stock.find_one({"product_id": pid, **S.NOT_DELETED}, {"_id": 0})
+    origin = cmv.product_cost(product, recipe, detail, own_stock)
+    if origin["cost"] is None:
+        return 0.0, "sem_custo"
+    return float(origin["cost"]), _COST_SOURCE_LABEL[origin["cost_source"]]
 
 
 # ==================== LIGAÇÃO DE PRODUTOS ====================

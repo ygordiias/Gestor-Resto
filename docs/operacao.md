@@ -138,5 +138,6 @@ Se as portas 3000 ou 8001 estiverem ocupadas (outra cópia do projeto rodando), 
 | `listar_usuarios.py` | não | Nome, e-mail, perfil e situação das contas (nunca senha) |
 | `checar_senhas_padrao.py` | não | Verifica se contas antigas ainda usam senha padrão |
 | `exportar_openapi.py` | só o arquivo | Gera `docs/openapi.json` |
+| `converter_acrescimos_receita.py` | só com `--apply` | Lista os produtos sem receita ligados direto a insumo em kg/L, com porção sugerida (pelo nome ou pelo custo manual), e cria a receita de 1 ingrediente. Gravar exige `--porcao ID=80g` (ou `--usar-sugestoes`), CONFIRMO e backup em `~`; uma transação; nunca apaga |
 
 Os scripts que falam com o banco leem `MONGO_URL` e `DB_NAME` do ambiente.
