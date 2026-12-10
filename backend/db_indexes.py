@@ -44,6 +44,10 @@ INDEXES = [
     # Reservas (reservations.py): coleção nova. Lista por dia e checagem de conflito por mesa.
     ("reservations", [("date", ASCENDING), ("time", ASCENDING)], "reservations_date_time"),
     ("reservations", [("table_id", ASCENDING), ("date", ASCENDING)], "reservations_table_date"),
+    # Página pública de reservas: pendentes e limite por telefone.
+    ("reservations", [("status", ASCENDING), ("customer_phone", ASCENDING)], "reservations_status_phone"),
+    # Limite de pedidos por IP (só o hash do IP); o documento some quando a janela vence.
+    ("public_rate_limits", [("expires_at", ASCENDING)], "public_rate_limits_ttl", {"expireAfterSeconds": 0}),
     # Sessões das telas fixas (kiosk_sessions.py). Coleção nova: o único não tem legado.
     ("sessions", [("token_hash", ASCENDING)], "sessions_token_hash_unique", {"unique": True}),
     ("sessions", [("user_id", ASCENDING)], "sessions_user_id"),

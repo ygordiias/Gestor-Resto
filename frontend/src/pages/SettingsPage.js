@@ -20,6 +20,7 @@ export default function SettingsPage() {
     name: '',
     cnpj: '',
     address: '',
+    whatsapp: '',
   });
   const [operations, setOperations] = useState({
     serviceFeePercentage: 10,
@@ -60,7 +61,10 @@ export default function SettingsPage() {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ restaurant, operations, fiscal }),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(typeof body.detail === 'string' ? body.detail : '');
+      }
       setFiscal(prev => ({
         ...prev,
         taxApiKeyConfigured: prev.taxApiKey.trim() ? true : (prev.taxApiKeyClear ? false : prev.taxApiKeyConfigured),
@@ -68,8 +72,8 @@ export default function SettingsPage() {
         taxApiKeyClear: false,
       }));
       toast.success('Configurações salvas!');
-    } catch {
-      toast.error('Erro ao salvar');
+    } catch (err) {
+      toast.error(err.message || 'Erro ao salvar');
     } finally {
       setSaving(false);
     }
@@ -153,6 +157,21 @@ export default function SettingsPage() {
                       placeholder="Rua, número, bairro, cidade - UF"
                       data-testid="address-input"
                     />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="store-whatsapp">WhatsApp da loja (com DDD)</Label>
+                    <Input
+                      id="store-whatsapp"
+                      type="tel"
+                      inputMode="tel"
+                      value={restaurant.whatsapp || ''}
+                      onChange={e => setRestaurant({ ...restaurant, whatsapp: e.target.value })}
+                      placeholder="(16) 99999-9999"
+                      data-testid="store-whatsapp-input"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Usado no botão "Avisar no WhatsApp" da página de reservas. Em branco, o botão não aparece.
+                    </p>
                   </div>
                 </div>
               </CardContent>

@@ -1,0 +1,116 @@
+/* Página pública de reservas do EMAÚS (/reservar e /privacidade).
+   Referência visual: "Reservas EMAÚS" (vermelho ketchup, mostarda, Archivo,
+   formulário em cartão sobre a faixa vermelha). Fonte embutida no site
+   (@fontsource), sem Google Fonts: o IP do cliente não sai para terceiros. */
+@import '@fontsource/archivo/500.css';
+@import '@fontsource/archivo/700.css';
+@import '@fontsource/archivo/900.css';
+
+.rsv {
+  --bg: #fffaf2;
+  --card: #ffffff;
+  --ink: #1c1410;
+  --mute: #6d5d52;
+  --line: #eadccb;
+  --red: #c8102e;
+  --mus: #f2b705;
+  --ok: #1d6b2f;
+  --err: #a10d25;
+  --wa: #1f8a4c;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 'Archivo', system-ui, sans-serif;
+  overflow-x: clip;
+}
+@media (prefers-color-scheme: dark) {
+  .rsv {
+    --bg: #17110e;
+    --card: #231a16;
+    --ink: #f6ede4;
+    --mute: #b9a89a;
+    --line: #3a2c25;
+    --ok: #7fd391;
+    --err: #ff8a9a;
+  }
+}
+.rsv *, .rsv *::before, .rsv *::after { box-sizing: border-box; min-width: 0; }
+.rsv-wrap { max-width: 720px; margin: 0 auto; padding: 0 max(4vw, 16px); }
+
+.rsv-head { background: var(--red); color: #fff; padding: 28px 0 64px; }
+.rsv-head h1 { margin: 0; font-weight: 900; font-size: clamp(32px, 7vw, 48px); line-height: 1.05; letter-spacing: -.01em; }
+.rsv-head p { margin: 8px 0 0; font-size: 17px; opacity: .95; }
+.rsv-head .rsv-tag { margin: 0 0 6px; font-size: 14px; font-weight: 700; opacity: 1; letter-spacing: .02em; }
+.rsv-mus { display: inline-block; background: var(--mus); color: #1c1410; padding: 0 8px; border-radius: 4px; }
+
+.rsv-card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px;
+  margin-top: -44px; box-shadow: 0 10px 30px rgb(0 0 0 / .12);
+}
+.rsv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.rsv-full { grid-column: 1 / -1; }
+@media (max-width: 480px) { .rsv-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.rsv label, .rsv .rsv-legend { display: block; font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.rsv label small, .rsv .rsv-legend small { font-weight: 500; color: var(--mute); }
+.rsv input, .rsv select, .rsv textarea {
+  width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--bg);
+  border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 44px;
+}
+.rsv textarea { min-height: 72px; resize: vertical; }
+.rsv input:focus, .rsv select:focus, .rsv textarea:focus, .rsv button:focus-visible, .rsv a:focus-visible {
+  outline: 3px solid var(--mus); outline-offset: 1px;
+}
+.rsv input[aria-invalid='true'] { border-color: var(--err); }
+
+/* Ambiente: botões com o nome escrito (a cor não é a única informação). */
+.rsv-areas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0; }
+.rsv-areas label {
+  display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; min-height: 44px; padding: 8px;
+  border: 1.5px solid var(--line); border-radius: 10px; background: var(--bg); cursor: pointer; text-align: center;
+  font-weight: 700; font-size: 15px;
+}
+.rsv-areas label { position: relative; }
+.rsv-areas input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.rsv-areas label.on { border-color: var(--red); background: color-mix(in srgb, var(--red) 10%, var(--bg)); }
+.rsv-areas label.on::before { content: '✓'; color: var(--red); font-weight: 900; }
+.rsv-areas input:focus-visible + span { outline: 3px solid var(--mus); outline-offset: 2px; border-radius: 4px; }
+
+.rsv .rsv-consent { display: flex; gap: 10px; align-items: flex-start; font-weight: 500 !important; font-size: 15px !important; }
+.rsv-consent input { width: 22px; min-height: 22px; height: 22px; margin-top: 2px; flex: none; accent-color: var(--red); }
+.rsv a { color: var(--red); font-weight: 700; }
+@media (prefers-color-scheme: dark) { .rsv a { color: #ff8a9a; } }
+
+/* Campo isca: fora da tela, sem foco e sem leitor de tela. */
+.rsv-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+
+.rsv-tol {
+  margin-top: 16px; padding: 12px 14px; border-radius: 12px; font-weight: 700; font-size: 15px;
+  background: color-mix(in srgb, var(--mus) 22%, var(--card)); border: 2px solid var(--mus); color: var(--ink);
+}
+.rsv-btn {
+  width: 100%; margin-top: 12px; min-height: 54px; border: 0; border-radius: 12px; background: var(--red); color: #fff;
+  font: inherit; font-weight: 900; font-size: 19px; cursor: pointer;
+}
+.rsv-btn:disabled { opacity: .55; cursor: wait; }
+.rsv-msg { margin: 12px 0 0; font-weight: 700; }
+.rsv-msg.err { color: var(--err); }
+.rsv-msg.ok { color: var(--ok); font-size: 18px; }
+
+.rsv-done h2 { margin: 0 0 6px; font-size: 26px; font-weight: 900; line-height: 1.15; }
+.rsv-sum { margin: 14px 0 0; padding: 12px 14px; border: 1.5px dashed var(--line); border-radius: 12px; }
+.rsv-sum div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.rsv-sum dt { color: var(--mute); }
+.rsv-sum dd { margin: 0; font-weight: 700; text-align: right; }
+.rsv-wa {
+  display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; min-height: 54px;
+  border-radius: 12px; background: var(--wa); color: #fff !important; font-weight: 900; font-size: 18px; text-decoration: none;
+}
+.rsv-again { display: block; margin: 14px auto 0; background: none; border: 0; font: inherit; font-weight: 700; color: var(--red); cursor: pointer; min-height: 44px; }
+
+.rsv-foot { color: var(--mute); font-size: 13px; text-align: center; padding: 28px 0 40px; }
+.rsv-policy { padding: 24px 0 48px; }
+.rsv-policy h2 { font-size: 20px; margin: 24px 0 6px; }
+.rsv-policy .rsv-draft { background: var(--mus); color: #1c1410; padding: 8px 12px; border-radius: 10px; font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) { .rsv * { transition: none !important; animation: none !important; } }

@@ -4,6 +4,12 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (reservas públicas)
+- Página pública de reservas `/reservar` (link da bio): pedido pendente com nome, WhatsApp, pessoas, ambiente (Salão, Área externa, Calçada), data e horário de funcionamento (das configurações), tolerância de atraso escrita, consentimento e botão "Avisar no WhatsApp do EMAÚS". Visual vermelho e mostarda com a fonte Archivo embutida. Limite por IP, campo isca e tempo mínimo de preenchimento; a rota pública não expõe nenhuma reserva nem ocupação.
+- Reservas: status Pendente e Recusada, aprovação com escolha da mesa, capacidade por ambiente (Área externa 20), ocupação por ambiente e horário, filtro e aviso de pendentes, noite de operação (madrugada junto da noite anterior), configurações de horário, datas fechadas, tolerância e capacidades, e ambiente nas mesas.
+- `/privacidade` e `docs/comercial/politica-de-privacidade.md` (rascunho para o jurídico).
+- Configurações › Restaurante: campo "WhatsApp da loja (com DDD)", usado no botão da página de reservas.
+
 ### Corrigido
 - CMV: custo vem da receita, senão do item de estoque do produto, senão do custo manual, com a origem na tela. Produto sem custo não aparece mais com "margem 100%" nem entra nas médias.
 - Receita: unidade por ingrediente (g, kg, ml, L, un) com conversão para a unidade do insumo, no custo e na baixa de estoque. Receitas antigas sem unidade continuam iguais.

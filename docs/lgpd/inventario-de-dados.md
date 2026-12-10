@@ -8,20 +8,24 @@ Registro, por funcionalidade, dos dados pessoais que o Gestor guarda: o quê, on
 
 | Item | Detalhe |
 |---|---|
-| Titular | Cliente que reserva mesa |
-| Dados pessoais | Nome (`reservations.customer_name`, obrigatório) e telefone (`reservations.customer_phone`, opcional, só dígitos) |
-| Outros campos | Data, hora, nº de pessoas, mesa, observação (`note`, texto livre: orientar a equipe a não registrar dado sensível, como saúde ou religião) |
-| Origem | Digitado pela equipe (admin, caixa ou garçom) na tela Reservas, a partir de ligação, WhatsApp ou balcão |
-| Finalidade | Organizar o salão, guardar a mesa e contatar o cliente sobre a própria reserva (confirmar, avisar atraso ou cancelamento). Não usar para marketing |
+| Titular | Cliente que reserva mesa, pela equipe ou pela página pública `/reservar` |
+| Dados pessoais | Nome (`reservations.customer_name`, obrigatório) e telefone/WhatsApp (`reservations.customer_phone`, só dígitos; obrigatório na página pública, opcional na agenda interna) |
+| Outros campos | Data, hora, pessoas, ambiente, mesa, observação (`note`, texto livre: a página e a política pedem para não escrever dado sensível), origem (`origin`: `online` ou `interna`) |
+| Consentimento | Na página pública, caixa obrigatória com link para `/privacidade`; a reserva guarda `consent: {at, policy_version}` |
+| Origem | Página pública (o próprio cliente) ou equipe (admin, caixa, garçom) a partir de ligação, WhatsApp ou balcão |
+| Finalidade | **Gerenciar a reserva**: confirmar, avisar mudança ou atraso, organizar o salão. Não usar para marketing |
 | Base legal sugerida | Procedimentos preliminares de contrato a pedido do titular (LGPD art. 7º, V) **[confirmar]** |
-| Quem acessa | admin, caixa e garçom pela API (`GET /api/reservations`). Cozinha e bar não acessam. O aviso da tela de Mesas (`GET /api/reservations/upcoming`) mostra nome e nº de pessoas, **sem telefone**. O evento Socket.IO `reservations_updated` não leva dados (só avisa para recarregar) |
-| Autoria | Cada criação, edição e mudança de status guarda quem fez e quando (`history`, `created_by_*`, `updated_by_*`) |
-| Compartilhamento | Nenhum. Não sai do Gestor |
+| Quem acessa | admin, caixa e garçom pela API (`GET /api/reservations`). Cozinha e bar não acessam. Aviso da tela de Mesas sem telefone. Socket `reservations_updated` sem dados. **A rota pública não devolve nenhuma reserva** (só configuração) |
+| Dado técnico | Hash do IP (SHA-256 com a chave do servidor) em `public_rate_limits`, para o limite de 5 pedidos por hora. O IP não é guardado. Retenção: some sozinho em 1 h (índice TTL) |
+| Autoria | Cada criação, pedido, edição, aprovação, recusa e mudança de status guarda quem fez e quando (`history`) |
+| Compartilhamento | Nenhum hoje. O botão "Avisar no WhatsApp" abre o WhatsApp do próprio cliente com a mensagem montada no navegador. Quando o aviso automático (#21) entrar, o WhatsApp oficial vira operador: atualizar aqui |
 | Retenção atual | Indefinida: nada é apagado sozinho |
-| Retenção sugerida | **Anonimizar 90 dias depois da data da reserva**: trocar `customer_name` por "Anonimizado", limpar `customer_phone` e `note` e limpar `reason`/`note` do `history`. Mantém data, hora, pessoas, mesa e status para estatística (ocupação, não comparecimento) |
-| Como apagar a pedido do titular | Hoje só direto no banco (coleção `reservations`, filtro por telefone ou nome). **Pendente:** rota ou script de anonimização |
+| Retenção sugerida | **Anonimizar 90 dias depois da data da reserva**: `customer_name` → "Anonimizado", limpar `customer_phone`, `note` e `reason`/`note` do `history`. Mantém data, hora, pessoas, ambiente, mesa e status para estatística |
+| Política | Rascunho em [`docs/comercial/politica-de-privacidade.md`](../comercial/politica-de-privacidade.md), publicado em `/privacidade` **[revisar com o jurídico]** |
+| Como apagar a pedido do titular | Hoje só direto no banco (coleção `reservations`, filtro por telefone). **Pendente:** rota ou script |
 
 ### Pendências
 
-- Script ou rotina que aplique a anonimização de 90 dias (ex.: `backend/scripts/anonimizar_reservas.py`, simulação por padrão, como os outros scripts).
+- Script de anonimização das reservas com mais de 90 dias (simulação por padrão), já na fila de PRs.
 - Atender pedido de acesso ou exclusão do titular pela tela, sem mexer no banco.
+- Revisão jurídica da política e da base legal.

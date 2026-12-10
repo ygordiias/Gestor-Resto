@@ -242,17 +242,22 @@ O fechamento do caixa (`/api/cash-register/preview` e `/close`) traz `employee_r
 
 ## Reservas
 
-Fonte: `reservations.py`, `server.py` (`/api/reservations`). Ver [regras](regras-de-negocio.md#reservas).
+Fonte: `reservations.py`, `server.py` (`/api/reservations`, `/api/public/reservas`). Ver [regras](regras-de-negocio.md#reservas).
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
-| GET | `/api/reservations?date=AAAA-MM-DD` | mesa | Reservas do dia (sem data: hoje), em ordem de hora, com `table_number`, `status_label` e `history` |
-| GET | `/api/reservations/upcoming?hours=2` | mesa | Confirmadas com mesa entre 30 min atrás e daqui a `hours` (1 a 12). Só `id, table_id, date, time, people, customer_name` (sem telefone) |
-| POST | `/api/reservations` | mesa | `{customer_name, customer_phone?, date, time, people, table_id?, note?, force_reason?}` → 201. Data passada: 400. Conflito de mesa: 409 com `detail = {message, can_force, window_minutes, conflicts}`. `force_reason` com conflito: admin e caixa salvam (vai para o `history`), garçom recebe 403 |
-| PUT | `/api/reservations/{id}` | mesa | Mesmo corpo. Só reserva confirmada (senão 409) |
-| PATCH | `/api/reservations/{id}/status` | mesa / caixa | `{status: arrived\|cancelled\|no_show, note?}`. `arrived` (mesa): abre a mesa da reserva (status `occupied`) se ela não tiver comanda aberta; devolve `table` e `table_had_open_order`. `cancelled` e `no_show`: só caixa (garçom 403). Só a partir de `confirmed` (senão 409) |
-| GET | `/api/reservations/settings` | mesa | `{conflict_window_minutes, default_window_minutes, min_window_minutes, max_window_minutes}` |
-| PUT | `/api/reservations/settings` | admin | `{conflict_window_minutes}` de 15 a 480 (padrão 90) |
+| GET | `/api/reservations?date=AAAA-MM-DD&status=` | mesa | Reservas da **noite de operação** `date` (sem data: hoje), com a madrugada junto (`after_midnight`), em ordem de horário, com `table_number`, `status_label`, `area_label`, `night` e `history`. `status=pending` sem data: todos os pedidos pendentes, de qualquer dia |
+| GET | `/api/reservations/occupancy?date=` | mesa | Pessoas por ambiente em cada horário da noite (`areas[{area, label, capacity, slots[{time, date, people}]}]`). Só equipe |
+| GET | `/api/reservations/upcoming?hours=2` | mesa | Confirmadas com mesa entre a tolerância atrás e daqui a `hours` (1 a 12). Só `id, table_id, date, time, people, customer_name` (sem telefone) |
+| POST | `/api/reservations` | mesa | `{customer_name, customer_phone?, date, time, people, area, table_id?, note?, force_reason?}` → 201 (confirmada, `origin: interna`). Data passada: 400. Conflito de mesa ou falta de lugar no ambiente: 409 com `detail = {message, can_force, window_minutes, conflicts, capacity}`. `force_reason`: admin e caixa salvam (`forced_conflict` / `forced_capacity` no `history`), garçom 403 |
+| PUT | `/api/reservations/{id}` | mesa | Mesmo corpo. Só pendente ou confirmada (senão 409). Pendente não recebe mesa por aqui (é na aprovação) |
+| PATCH | `/api/reservations/{id}/status` | mesa / caixa | `{status, note?, table_id?, force_reason?}`. `confirmed` (aprovar, caixa, só de `pending`, `table_id` obrigatório, com checagem de conflito e capacidade); `rejected` (caixa, só de `pending`, `note` obrigatório); `arrived` (mesa, só de `confirmed`, abre a mesa se ela não tiver comanda aberta; devolve `table` e `table_had_open_order`); `cancelled` e `no_show` (caixa, só de `confirmed`). Status de origem errado: 409 |
+| GET | `/api/reservations/settings` | mesa | Configuração completa (horário, datas fechadas, tolerância, janela, intervalo, último horário, capacidades, reservas online e limites) + `areas` |
+| PUT | `/api/reservations/settings` | admin | Qualquer parte da configuração; o que não vier fica como está |
+| PUT | `/api/tables/{id}` | admin | Agora aceita `area` (`salao`, `externa`, `calcada` ou `null`) |
+| PUT | `/api/settings` | admin | `restaurant.whatsapp`: WhatsApp da loja, 10 a 13 dígitos com DDD (sem o 55, ele é acrescentado; vazio apaga; inválido: 400 e nada é salvo). Copiado para `public_config.whatsapp`, de onde a página `/reservar` lê |
+| GET | `/api/public/reservas/config` | público | Só `{enabled, message, tolerance_minutes, max_people, areas[{key, label}], days[{date, times}], whatsapp, privacy_policy_version, form_token}`. **Nenhuma** reserva, mesa, contagem, capacidade ou ocupação. `whatsapp` só se estiver salvo em `public_config` |
+| POST | `/api/public/reservas` | público | `{customer_name, customer_phone, people, area, date (noite), time, note?, consent: true, form_token, website: ""}` → 201 `{ok: true}` (pendente, `origin: online`). 400 validação/token; 409 ambiente lotado ("Não temos lugar na <ambiente> nesse horário…" ou "Para um grupo maior, escolha o salão.", sem números); 429 mais de 5 pedidos por hora no mesmo IP ou 2 pendentes no mesmo telefone. `website` preenchido (campo isca): 201 falso, nada gravado |
 
 ## Promoções
 

@@ -168,3 +168,38 @@ def test_post_invoice_grava_cpf_e_devolve_mascarado(db):
     assert status == 200
     assert data["customer_cpf"] == "***.456.***-**"
     assert db.invoices.docs[0]["customer_cpf"] == CPF
+
+
+# ---------- WhatsApp da loja ----------
+
+def _doc(db, _id):
+    return next((d for d in db.settings.docs if d["_id"] == _id), {})
+
+
+def test_whatsapp_da_loja_vai_para_a_config_publica_com_55(db):
+    body = {"restaurant": {"name": "EMAÚS", "whatsapp": "(16) 99999-0000"}}
+    assert call("PUT", "/api/settings", token_for(ADMIN["id"]), body)[0] == 200
+    assert _doc(db, "public_config")["whatsapp"] == "5516999990000"
+    assert _doc(db, "restaurant_info")["whatsapp"] == "5516999990000"
+    status, cfg = call("GET", "/api/public/reservas/config")
+    assert status == 200 and cfg["whatsapp"] == "5516999990000"
+
+
+def test_whatsapp_da_loja_invalido_nao_salva_nada(db):
+    body = {"restaurant": {"name": "Outro", "whatsapp": "99999-0000"}}
+    status, data = call("PUT", "/api/settings", token_for(ADMIN["id"]), body)
+    assert status == 400 and "DDD" in data["detail"]
+    assert _doc(db, "restaurant_info") == {} and _doc(db, "public_config") == {}
+
+
+def test_whatsapp_da_loja_em_branco_tira_o_botao(db):
+    t = token_for(ADMIN["id"])
+    call("PUT", "/api/settings", t, {"restaurant": {"whatsapp": "5516999990000"}})
+    assert call("PUT", "/api/settings", t, {"restaurant": {"whatsapp": "  "}})[0] == 200
+    assert _doc(db, "public_config")["whatsapp"] == ""
+    assert call("GET", "/api/public/reservas/config")[1]["whatsapp"] is None
+
+
+def test_whatsapp_da_loja_so_admin(db):
+    body = {"restaurant": {"whatsapp": "16999990000"}}
+    assert call("PUT", "/api/settings", token_for(CAIXA["id"]), body)[0] == 403
