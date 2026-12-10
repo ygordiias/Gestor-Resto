@@ -310,6 +310,12 @@ export const reservationsAPI = {
   saveSettings: (data) => api.put('/reservations/settings', data),
 };
 
+// Horário único da loja (backend/store_hours.py): delivery, retirada e reservas
+export const storeHoursAPI = {
+  get: () => api.get('/settings/store-hours'),
+  save: (data) => api.put('/settings/store-hours', data),
+};
+
 export const promotionsAPI = {
   list: () => api.get('/promotions'),
   active: (channel = 'salao') => api.get('/promotions/active', { params: { channel } }),

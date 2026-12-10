@@ -186,7 +186,7 @@ Fonte: `reservations.py`, `server.py` (`/api/reservations`, `/api/public/reserva
 
 - **Agenda interna:** a equipe registra nome, telefone (opcional, com DDD: 10 a 13 dígitos), data, hora, pessoas, **ambiente** (Salão, Área externa, Calçada; obrigatório), mesa (opcional) e observação. Não dá para reservar em data passada.
 - **Página pública `/reservar`** (link da bio): sem login. Nome, telefone (WhatsApp, obrigatório, 10 a 13 dígitos), pessoas, ambiente, data e horário (só dias e horários de funcionamento), observações e consentimento. O cliente escolhe o ambiente, nunca a mesa. Entra como **Pendente**. A página mostra a tolerância acima do botão e, depois de salvar, "Reserva enviada! Lembre-se: tolerância de N minutos. Vamos confirmar pelo WhatsApp." e o botão "Avisar no WhatsApp do EMAÚS" (número das Configurações; sem número salvo, o botão não aparece).
-- **Horário de funcionamento:** vem das configurações de reservas (o admin edita na tela Reservas), nunca do código. Fechamento depois da meia-noite pertence à mesma noite (sexta 19h–01h). Horários oferecidos a cada `slot_interval_minutes` (padrão 30), da abertura até `last_slot_before_close_minutes` antes de fechar (padrão 60). Datas fechadas ficam numa lista. Pelo site: até 30 dias à frente, 2 h de antecedência e até 30 pessoas (configurável). Sem horário salvo, a página fica fechada.
+- **Horário de funcionamento:** é o horário único da loja (Configurações › Funcionamento, só admin), o mesmo do pedido pelo site; nunca vem do código. A tela Reservas só o mostra. Fechamento depois da meia-noite pertence à mesma noite (sexta 19h–01h). Horários oferecidos a cada `slot_interval_minutes` (padrão 30), da abertura até `last_slot_before_close_minutes` antes de fechar (padrão 60). Datas fechadas ficam numa lista. Pelo site: até 30 dias à frente, 2 h de antecedência e até 30 pessoas (configurável). Sem horário salvo, a página fica fechada.
 - **Noite de operação:** a lista da equipe agrupa a madrugada com a noite anterior (a reserva de sábado 00h00 aparece na sexta, marcada "madrugada").
 - **Quem faz o quê:** admin, caixa e garçom criam, editam e marcam **Chegou**. **Aprovar**, **Recusar**, **Cancelar** e **Não compareceu** só admin e caixa (garçom 403).
 - **Status:** Pendente → Confirmada (aprovar, escolhendo a mesa) ou Recusada (motivo obrigatório). Confirmada → Chegou, Cancelada ou Não compareceu. Recusada, Chegou, Cancelada e Não compareceu são finais. Na tela o status aparece sempre escrito, com ícone.
@@ -308,6 +308,14 @@ Fonte: `server.py` (`create_public_order`, `generate_order_code`).
 - O cliente acompanha pelo **link secreto** (`tracking_token`, aleatório, 22 caracteres), que mostra itens, status e total, sem nome, telefone ou endereço. O código sequencial não abre nada: link antigo ou inventado mostra "Peça o link do seu pedido pelo WhatsApp."
 - Limite por IP: 10 pedidos por hora e 120 consultas do acompanhar a cada 10 min (só o hash do IP vai para o banco, por até 1 h).
 - O cardápio público só devolve nome, descrição, preço, foto, categoria e disponibilidade.
+
+
+### Horário de funcionamento da loja
+
+- Um só horário para o pedido pelo site (entrega e retirada) e para as reservas: Configurações › Funcionamento (`GET/PUT /api/settings/store-hours`, só admin). Cada dia da semana abre e fecha num horário ou fica fechado; há uma lista de datas fechadas. Fechamento depois da meia-noite pertence à mesma noite (sexta 19h–01h).
+- Fora do horário o site mostra, escrito, "Fechado agora · abre <dia> às <hora>" e **não recebe pedido** (`POST /api/public/pedido` responde 409 com o mesmo texto). Aberto, `GET /api/public/config` traz `store_status` com "Aberto agora · fecha <dia> às <hora>".
+- Sem nenhum dia marcado, o site recebe pedidos a qualquer hora (como antes) e a página de reservas fica fechada.
+- O horário que já estava nas reservas virou o horário da loja, sem precisar preencher de novo. Ao salvar, ele é gravado também nas configurações de reservas, para um rollback do deploy continuar com o mesmo horário.
 
 ## Notas fiscais
 

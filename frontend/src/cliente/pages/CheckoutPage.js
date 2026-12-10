@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
+import StoreStatusBanner, { storeIsClosed } from '../components/StoreStatusBanner';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -86,6 +87,8 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
         </button>
         <h1 className="emaus-title text-lg font-bold">Finalizar Pedido</h1>
       </header>
+
+      <StoreStatusBanner config={config} />
 
       <form onSubmit={handleSubmit} className="px-4 py-4 pb-8 space-y-4">
         {/* Dados pessoais */}
@@ -182,7 +185,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
         <button
           type="submit"
           className="emaus-btn emaus-btn-primary w-full text-base"
-          disabled={sending}
+          disabled={sending || storeIsClosed(config)}
           data-testid="submit-order"
         >
           {sending ? <Loader2 size={20} className="animate-spin" /> : 'Confirmar Pedido'}

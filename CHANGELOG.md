@@ -4,6 +4,9 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (loja online: base do pedido direto)
+- Configurações › Funcionamento: um só horário da loja para o pedido pelo site e para as reservas, com datas fechadas e a situação escrita ("Aberto agora · fecha…" / "Fechado agora · abre…"). Fora do horário o site avisa e não recebe pedido. O horário que já estava nas reservas foi aproveitado; a tela Reservas passa a só mostrá-lo.
+
 ### Segurança (pedido do site)
 - Acompanhar pedido só pelo link secreto (aleatório); o código `EM-0001` deixou de mostrar itens e total de qualquer pedido. Link antigo mostra "Peça o link do seu pedido pelo WhatsApp."
 - Cardápio público só com os campos do site (sem campos internos).

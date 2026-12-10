@@ -1,0 +1,177 @@
+"""Horário único da loja (store_hours.py): delivery, retirada e reservas.
+
+Teste OFFLINE (banco falso em memória). Relógio fixado em reservations.now_local.
+Rodar: cd backend && python -m pytest tests/test_horario_loja.py
+"""
+from datetime import datetime
+
+import pytest
+
+import reservations
+import store_hours
+from _fake_mongo import FakeDB
+from _offline_app import call, server, token_for
+
+ADMIN = {"id": "u-admin", "name": "Admin Bia", "email": "admin@x", "role": "admin", "is_active": True}
+CAIXA = {"id": "u-caixa", "name": "Caixa Ana", "email": "caixa@x", "role": "cashier", "is_active": True}
+TZ = reservations.LOCAL_TZ
+
+HORARIO = {
+    "1": None,
+    "2": {"open": "19:00", "close": "00:00"}, "3": {"open": "19:00", "close": "00:00"},
+    "4": {"open": "19:00", "close": "00:00"},
+    "5": {"open": "19:00", "close": "01:00"}, "6": {"open": "19:00", "close": "01:00"},
+    "7": {"open": "19:00", "close": "01:00"},
+}
+HORAS = {"schedule": HORARIO, "closed_dates": []}
+
+QUARTA_15H = datetime(2026, 12, 9, 15, 0, tzinfo=TZ)
+QUARTA_20H = datetime(2026, 12, 9, 20, 0, tzinfo=TZ)
+SABADO_0030 = datetime(2026, 12, 12, 0, 30, tzinfo=TZ)   # madrugada da sexta
+SEGUNDA_0130 = datetime(2026, 12, 14, 1, 30, tzinfo=TZ)  # depois do fechamento de domingo; segunda fechada
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    state = {"now": QUARTA_20H}
+    monkeypatch.setattr(reservations, "now_local", lambda: state["now"])
+    return state
+
+
+@pytest.fixture
+def db(monkeypatch, clock):
+    fake = FakeDB()
+    fake.users.docs += [dict(ADMIN), dict(CAIXA)]
+    fake.categories.docs.append({"id": "c1", "name": "Lanches", "type": "food"})
+    fake.products.docs.append({"id": "p1", "name": "X-Emaús", "price": 30.0, "type": "food",
+                               "category_id": "c1", "is_available": True})
+
+    async def noop(*a, **k):
+        return None
+
+    monkeypatch.setattr(server, "db", fake)
+    monkeypatch.setattr(server.sio, "emit", noop)
+    return fake
+
+
+def admin(method, path, body=None):
+    return call(method, path, token=token_for(ADMIN["id"]), body=body)
+
+
+def pedido():
+    return call("POST", "/api/public/pedido", headers={"x-forwarded-for": "203.0.113.9"}, body={
+        "customer_name": "Cliente", "customer_phone": "16900000000", "delivery_type": "retirada",
+        "payment_method": "pix", "items": [{"product_id": "p1", "name": "x", "price": 1, "quantity": 1}]})
+
+
+# ---------------------------------------------------------------- status (puro)
+@pytest.mark.parametrize("agora, aberto, texto", [
+    (QUARTA_20H, True, "Aberto agora · fecha amanhã às 00:00"),
+    (QUARTA_15H, False, "Fechado agora · abre hoje às 19:00"),
+    (SABADO_0030, True, "Aberto agora · fecha hoje às 01:00"),
+    (SEGUNDA_0130, False, "Fechado agora · abre amanhã às 19:00"),
+])
+def test_status_com_texto(agora, aberto, texto):
+    st = store_hours.status(HORAS, agora)
+    assert st["configured"] is True
+    assert st["is_open"] is aberto
+    assert st["label"] == texto
+
+
+def test_data_fechada_pula_para_a_proxima_abertura():
+    horas = {"schedule": HORARIO, "closed_dates": ["2026-12-09"]}
+    st = store_hours.status(horas, QUARTA_15H)
+    assert st["is_open"] is False
+    assert st["label"] == "Fechado agora · abre amanhã às 19:00"
+
+
+def test_proxima_abertura_com_dia_da_semana():
+    horas = {"schedule": HORARIO, "closed_dates": ["2026-12-15"]}   # terça fechada
+    st = store_hours.status(horas, SEGUNDA_0130)
+    assert st["label"] == "Fechado agora · abre quarta às 19:00"
+    assert st["next_open"] == "2026-12-16T19:00:00-03:00"
+
+
+def test_sem_horario_configurado_conta_como_aberto():
+    vazio = {"schedule": {str(d): None for d in range(1, 8)}, "closed_dates": []}
+    st = store_hours.status(vazio, QUARTA_15H)
+    assert st == {"configured": False, "is_open": True, "label": "", "closes_at": None, "next_open": None}
+
+
+# ---------------------------------------------------------------- migração e espelho
+def test_horario_das_reservas_vira_o_da_loja_sem_perder_nada(db):
+    db.settings.docs.append({"_id": "reservations", "schedule": HORARIO, "closed_dates": ["2026-12-24"],
+                             "tolerance_minutes": 25})
+    status, body = admin("GET", "/api/settings/store-hours")
+    assert status == 200
+    assert body["schedule"] == HORARIO
+    assert body["closed_dates"] == ["2026-12-24"]
+    assert body["status"]["is_open"] is True
+
+
+def test_salvar_na_loja_espelha_nas_reservas_para_o_rollback(db):
+    status, _ = admin("PUT", "/api/settings/store-hours", {"schedule": HORARIO, "closed_dates": ["2026-12-31"]})
+    assert status == 200
+    res_doc = next(d for d in db.settings.docs if d["_id"] == "reservations")
+    assert res_doc["schedule"] == HORARIO
+    assert res_doc["closed_dates"] == ["2026-12-31"]
+    status, res = admin("GET", "/api/reservations/settings")
+    assert res["schedule"] == HORARIO and res["closed_dates"] == ["2026-12-31"]
+
+
+def test_salvar_pelas_reservas_tambem_muda_a_loja(db):
+    admin("PUT", "/api/settings/store-hours", {"schedule": HORARIO, "closed_dates": []})
+    outro = dict(HORARIO, **{"1": {"open": "18:00", "close": "22:00"}})
+    status, _ = admin("PUT", "/api/reservations/settings", {"schedule": outro})
+    assert status == 200
+    _, body = admin("GET", "/api/settings/store-hours")
+    assert body["schedule"]["1"] == {"open": "18:00", "close": "22:00"}
+
+
+def test_salvar_outra_configuracao_das_reservas_nao_apaga_o_horario(db):
+    admin("PUT", "/api/settings/store-hours", {"schedule": HORARIO, "closed_dates": ["2026-12-24"]})
+    status, _ = admin("PUT", "/api/reservations/settings", {"tolerance_minutes": 30})
+    assert status == 200
+    _, body = admin("GET", "/api/settings/store-hours")
+    assert body["schedule"] == HORARIO and body["closed_dates"] == ["2026-12-24"]
+
+
+def test_horario_invalido(db):
+    status, body = admin("PUT", "/api/settings/store-hours",
+                         {"schedule": dict(HORARIO, **{"2": {"open": "19:00", "close": "19:00"}})})
+    assert status == 400
+    assert "iguais" in body["detail"]
+
+
+def test_so_admin_altera(db):
+    status, _ = call("PUT", "/api/settings/store-hours", token=token_for(CAIXA["id"]), body=HORAS)
+    assert status == 403
+    status, _ = call("GET", "/api/settings/store-hours")
+    assert status in (401, 403)
+
+
+# ---------------------------------------------------------------- site
+def test_config_publica_mostra_aberto_ou_fechado(db, clock):
+    admin("PUT", "/api/settings/store-hours", HORAS)
+    clock["now"] = QUARTA_15H
+    status, cfg = call("GET", "/api/public/config")
+    assert status == 200
+    assert cfg["store_status"]["is_open"] is False
+    assert cfg["store_status"]["label"] == "Fechado agora · abre hoje às 19:00"
+
+
+def test_loja_fechada_nao_recebe_pedido(db, clock):
+    admin("PUT", "/api/settings/store-hours", HORAS)
+    clock["now"] = QUARTA_15H
+    status, body = pedido()
+    assert status == 409
+    assert body["detail"].startswith("Fechado agora · abre hoje às 19:00")
+    assert db.orders.docs == []
+
+
+def test_loja_aberta_recebe_pedido(db, clock):
+    admin("PUT", "/api/settings/store-hours", HORAS)
+    clock["now"] = QUARTA_20H
+    status, _ = pedido()
+    assert status == 200
+    assert len(db.orders.docs) == 1

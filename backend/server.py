@@ -38,6 +38,7 @@ import kiosk_sessions
 import promotions
 import reservations
 import reservations_notify
+import store_hours
 import sobre
 import cmv
 
@@ -4550,9 +4551,25 @@ def _reservation_event(action: str, user: Optional[dict], **extra) -> dict:
             "by_id": user.get("id"), "by_name": user.get("name") or "Página de reservas", **extra}
 
 
+async def _store_hours() -> dict:
+    """Horário único da loja (store_hours.py). Sem o documento novo, vem das reservas."""
+    store_doc = await db.settings.find_one({"_id": "store_hours"}, {"_id": 0})
+    res_doc = None if store_doc else await db.settings.find_one({"_id": "reservations"}, {"_id": 0})
+    return store_hours.from_docs(store_doc, res_doc)
+
+
+async def _save_store_hours(hours: dict, user_name: Optional[str]) -> None:
+    """Grava o horário e o espelha nas reservas (a versão anterior lê de lá: rollback seguro)."""
+    stamp = {"updated_at": datetime.now(timezone.utc).isoformat(), "updated_by_name": user_name}
+    await db.settings.update_one({"_id": "store_hours"}, {"$set": {**hours, **stamp}}, upsert=True)
+    await db.settings.update_one({"_id": "reservations"}, {"$set": dict(hours)}, upsert=True)
+
+
 async def _reservation_settings() -> dict:
     doc = await db.settings.find_one({"_id": "reservations"}, {"_id": 0})
-    return reservations.settings_from_doc(doc)
+    settings = reservations.settings_from_doc(doc)
+    settings.update(await _store_hours())
+    return settings
 
 
 async def _reservation_table_or_400(table_id: Optional[str]) -> Optional[dict]:
@@ -4669,6 +4686,10 @@ async def save_reservation_settings(data: dict, current_user: dict = Depends(req
     await db.settings.update_one({"_id": "reservations"}, {"$set": {
         **settings, "updated_at": datetime.now(timezone.utc).isoformat(),
         "updated_by_name": current_user.get("name")}}, upsert=True)
+    if "schedule" in data or "closed_dates" in data:
+        # Telas antigas ainda mandam o horário por aqui: vale para a loja toda.
+        await _save_store_hours({"schedule": settings["schedule"], "closed_dates": settings["closed_dates"]},
+                                current_user.get("name"))
     return settings
 
 
@@ -5115,6 +5136,23 @@ async def get_settings(current_user: dict = Depends(require_role([UserRole.ADMIN
         "fiscal": fiscal_settings_view(fiscal),
     }
 
+@api_router.get("/settings/store-hours")
+async def get_store_hours(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Horário de funcionamento (delivery, retirada e reservas) e a situação agora."""
+    hours = await _store_hours()
+    return {**hours, "status": store_hours.status(hours)}
+
+
+@api_router.put("/settings/store-hours")
+async def save_store_hours(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    try:
+        hours = store_hours.normalize(data)
+    except store_hours.HoursError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await _save_store_hours(hours, current_user.get("name"))
+    return {**hours, "status": store_hours.status(hours)}
+
+
 FISCAL_SECRET_FIELDS = ("taxApiKey",)
 
 def fiscal_settings_view(fiscal: Optional[dict]) -> dict:
@@ -5429,6 +5467,8 @@ async def get_public_config():
             "open": True,
             "hours": "18:00 - 23:00",
         }
+    # Situação pelo horário único da loja (Configurações › Funcionamento).
+    config["store_status"] = store_hours.status(await _store_hours())
     return config
 
 @api_router.get("/public/cardapio/categorias")
@@ -5451,6 +5491,9 @@ async def get_public_menu():
 async def create_public_order(order_data: PublicOrderCreate, request: Request):
     """Cria pedido online — integra com sistema existente."""
     await _public_limit(request, "pedido", PUBLIC_ORDER_LIMIT)
+    store_status = store_hours.status(await _store_hours())
+    if not store_status["is_open"]:
+        raise HTTPException(status_code=409, detail=f"{store_status['label']}. Não estamos recebendo pedidos agora.")
     if not order_data.items:
         raise HTTPException(status_code=400, detail="Pedido deve ter pelo menos 1 item")
 

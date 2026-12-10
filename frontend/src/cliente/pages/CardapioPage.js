@@ -4,6 +4,7 @@ import ProdutoCard from '../components/ProdutoCard';
 import CategoriaNav from '../components/CategoriaNav';
 import CarrinhoFlutuante from '../components/CarrinhoFlutuante';
 import FooterTecnoDias from '../components/FooterTecnoDias';
+import StoreStatusBanner from '../components/StoreStatusBanner';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -13,6 +14,7 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
   const [selectedCat, setSelectedCat] = useState(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [config, setConfig] = useState(null);
 
   useEffect(() => {
     fetch(`${API}/api/public/cardapio`)
@@ -23,6 +25,7 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
       })
       .catch(() => {})
       .finally(() => setLoading(false));
+    fetch(`${API}/api/public/config`).then(r => r.json()).then(setConfig).catch(() => {});
   }, []);
 
   const filtered = products.filter(p => {
@@ -39,6 +42,8 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
           Cardapio Digital
         </p>
       </header>
+
+      <StoreStatusBanner config={config} />
 
       <div className="px-4 py-3">
         <div className="relative mb-3">
