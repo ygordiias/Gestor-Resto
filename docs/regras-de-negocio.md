@@ -99,7 +99,6 @@ O dinheiro do pedido online **não entra na gaveta**: vem depois, por repasse da
 **Pontos de atenção:**
 - Não existe rota para registrar o repasse recebido (`settlement_net` fica sempre `null`) nem conciliação com o extrato das plataformas.
 - No cardápio público o cliente escolhe Pix, cartão ou dinheiro "na entrega", mas o pedido sempre é finalizado como repasse pendente. Se o motoboy recebe em dinheiro, esse valor não passa pelo caixa. A branch `feat/integracao-nostfood` trata isso para a NostFood ("cobrar na entrega" entra pelo fechamento normal e "Não recebido" vira perda).
-- `POST /api/public/pedido` usa o preço que vem do navegador (`items[].price`), sem conferir com o cadastro do produto.
 
 ## Cancelamento
 
@@ -303,10 +302,12 @@ Fonte: `employee_credit.py`. Tela: Caixa › "Consumo de funcionários".
 
 Fonte: `server.py` (`create_public_order`, `generate_order_code`).
 
-- Código sequencial `EM-0001`, `EM-0002`...
+- Código sequencial `EM-0001`, `EM-0002`... para a equipe e para o cliente falar do pedido. Preço e nome sempre do cadastro (o que vem do navegador é ignorado).
 - Entrega exige endereço. A taxa de entrega vem de `settings.public_config.delivery_fee` (padrão R$ 5,00). Sem 10%.
 - O pedido vai direto para cozinha e bar e avisa o caixa (`new_online_order`).
-- O cliente acompanha pelo código (`GET /api/public/pedido/{codigo}`), que mostra itens, status e total, sem nome, telefone ou endereço.
+- O cliente acompanha pelo **link secreto** (`tracking_token`, aleatório, 22 caracteres), que mostra itens, status e total, sem nome, telefone ou endereço. O código sequencial não abre nada: link antigo ou inventado mostra "Peça o link do seu pedido pelo WhatsApp."
+- Limite por IP: 10 pedidos por hora e 120 consultas do acompanhar a cada 10 min (só o hash do IP vai para o banco, por até 1 h).
+- O cardápio público só devolve nome, descrição, preço, foto, categoria e disponibilidade.
 
 ## Notas fiscais
 

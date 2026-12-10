@@ -8,6 +8,7 @@ import { MergeOrderDialog, TableMoveDialog } from '../components/MoveDialogs';
 import { changeFor } from '../lib/cashierTools';
 import PlatformTotals, { hasPlatformBreakdown } from '../components/PlatformTotals';
 import AddObservationDialog from '../components/AddObservationDialog';
+import CopySiteOrderLink from '../components/CopySiteOrderLink';
 import {
   BillingSummary,
   CourtesyDialog,
@@ -1685,6 +1686,8 @@ export default function CashierPage() {
                       </p>
                     </div>
                   )}
+
+                  <CopySiteOrderLink order={selectedOrder} />
 
                   {isAdmin && owesCash(selectedOrder) && !selectedOrder.is_closed && (
                     <Button

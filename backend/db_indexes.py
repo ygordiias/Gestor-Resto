@@ -33,6 +33,9 @@ INDEXES = [
     # os anteriores a este campo ficam fora do índice.
     ("orders", [("business_date", ASCENDING), ("order_number", ASCENDING)], "orders_business_date_number_unique",
      {"unique": True, "partialFilterExpression": {"order_number": {"$exists": True}}}),
+    # Link de acompanhar do pedido do site (só pedidos que têm o código).
+    ("orders", [("tracking_token", ASCENDING)], "orders_tracking_token_unique",
+     {"unique": True, "partialFilterExpression": {"tracking_token": {"$type": "string"}}}),
     ("payments", [("order_id", ASCENDING)], "payments_order_id"),
     ("payments", [("register_id", ASCENDING)], "payments_register_id"),
     ("payments", [("created_at", DESCENDING), ("_id", DESCENDING)], "payments_created_at"),

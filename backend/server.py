@@ -14,6 +14,7 @@ import sys
 import logging
 import json
 import hashlib
+import secrets
 import re
 import math
 from pathlib import Path
@@ -5389,6 +5390,30 @@ async def generate_order_code():
     seq = last.get("seq", 1) if last else 1
     return f"EM-{seq:04d}"
 
+# Campos do cardápio que o site pode ver (nada de custo, receita, estoque ou flags internas).
+PUBLIC_PRODUCT_FIELDS = ("id", "name", "description", "price", "image_url", "category_id", "is_available")
+PUBLIC_CATEGORY_FIELDS = ("id", "name", "icon")
+# Limites por IP (só o hash do IP vai para o banco, por no máximo 1 h).
+PUBLIC_ORDER_LIMIT = (10, 3600)        # criar pedido: 10 por hora
+PUBLIC_TRACKING_LIMIT = (120, 600)     # acompanhar: 120 a cada 10 min (a tela atualiza a cada 15 s)
+PUBLIC_ORDER_NOT_FOUND = "Peça o link do seu pedido pelo WhatsApp."
+TRACKING_TOKEN_MIN_LEN = 20
+
+
+def _projection(fields) -> dict:
+    return {"_id": 0, **{f: 1 for f in fields}}
+
+
+def _only(docs, fields) -> list:
+    """Resposta pública montada só com os campos permitidos (não depende da projeção do banco)."""
+    return [{f: d[f] for f in fields if f in d} for d in docs]
+
+
+async def _public_limit(request: Request, bucket: str, limit: tuple) -> None:
+    if await _rate_limited(bucket, _client_ip(request), *limit):
+        raise HTTPException(status_code=429, detail="Muitas tentativas. Espere alguns minutos e tente de novo.")
+
+
 @api_router.get("/public/config")
 async def get_public_config():
     """Configurações públicas do restaurante."""
@@ -5409,22 +5434,23 @@ async def get_public_config():
 @api_router.get("/public/cardapio/categorias")
 async def get_public_categories():
     """Lista categorias públicas."""
-    categories = await db.categories.find({}, {"_id": 0}).to_list(100)
-    return categories
+    categories = await db.categories.find({}, _projection(PUBLIC_CATEGORY_FIELDS)).to_list(100)
+    return _only(categories, PUBLIC_CATEGORY_FIELDS)
 
 @api_router.get("/public/cardapio")
 async def get_public_menu():
     """Retorna cardápio público (sem custo/margem)."""
     products = await db.products.find(
-        {"is_available": True, **NOT_DELETED},
-        {"_id": 0, "cost": 0, "deletion_history": 0, "deleted_by": 0}
+        {"is_available": True, **NOT_DELETED}, _projection(PUBLIC_PRODUCT_FIELDS)
     ).to_list(500)
-    categories = await db.categories.find({}, {"_id": 0}).to_list(100)
-    return {"products": products, "categories": categories}
+    categories = await db.categories.find({}, _projection(PUBLIC_CATEGORY_FIELDS)).to_list(100)
+    return {"products": _only(products, PUBLIC_PRODUCT_FIELDS),
+            "categories": _only(categories, PUBLIC_CATEGORY_FIELDS)}
 
 @api_router.post("/public/pedido")
-async def create_public_order(order_data: PublicOrderCreate):
+async def create_public_order(order_data: PublicOrderCreate, request: Request):
     """Cria pedido online — integra com sistema existente."""
+    await _public_limit(request, "pedido", PUBLIC_ORDER_LIMIT)
     if not order_data.items:
         raise HTTPException(status_code=400, detail="Pedido deve ter pelo menos 1 item")
 
@@ -5488,6 +5514,9 @@ async def create_public_order(order_data: PublicOrderCreate):
     order_dict = {
         "id": str(uuid.uuid4()),
         "order_code": order_code,
+        # Link de acompanhar: aleatório (não adivinhável). O order_code segue
+        # sequencial só para a equipe e para o cliente falar do pedido.
+        "tracking_token": secrets.token_urlsafe(16),
         "source": "online",
         "origin": "web",
         "table_id": None,
@@ -5530,6 +5559,7 @@ async def create_public_order(order_data: PublicOrderCreate):
 
     return {
         "order_code": order_code,
+        "tracking_token": order_dict["tracking_token"],
         "order_id": order_dict["id"],
         "total": total,
         "subtotal": subtotal,
@@ -5539,11 +5569,15 @@ async def create_public_order(order_data: PublicOrderCreate):
     }
 
 @api_router.get("/public/pedido/{codigo}")
-async def get_public_order_status(codigo: str):
-    """Consulta status do pedido pelo código."""
-    order = await db.orders.find_one({"order_code": codigo}, {"_id": 0})
+async def get_public_order_status(codigo: str, request: Request):
+    """Status do pedido pelo código secreto do link. O código sequencial (EM-0001)
+    não abre nada: qualquer código que não seja o do link recebe a mesma resposta."""
+    await _public_limit(request, "acompanhar", PUBLIC_TRACKING_LIMIT)
+    order = None
+    if len(codigo) >= TRACKING_TOKEN_MIN_LEN:
+        order = await db.orders.find_one({"tracking_token": codigo}, {"_id": 0})
     if not order:
-        raise HTTPException(status_code=404, detail="Pedido não encontrado")
+        raise HTTPException(status_code=404, detail=PUBLIC_ORDER_NOT_FOUND)
 
     items_status = []
     for item in order.get("items", []):

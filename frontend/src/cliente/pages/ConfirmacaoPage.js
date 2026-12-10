@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { CheckCircle, MessageCircle, Search } from 'lucide-react';
 import FooterTecnoDias from '../components/FooterTecnoDias';
+import { fetchPedido, PEDIDO_NAO_ENCONTRADO } from '../pedidoPublico';
+import { siteWhatsAppMessage, trackingLinkFromToken } from '../../lib/siteOrderLink';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -14,29 +16,19 @@ export default function ConfirmacaoPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch(`${API}/api/public/pedido/${codigo}`).then(r => r.json()),
+      fetchPedido(codigo),
       fetch(`${API}/api/public/config`).then(r => r.json()),
     ])
-      .then(([orderData, configData]) => {
-        setOrder(orderData);
+      .then(([result, configData]) => {
+        setOrder(result.order || null);
         setConfig(configData);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [codigo]);
 
-  const buildWhatsAppMsg = () => {
-    if (!order) return '';
-    let msg = `Pedido *${order.order_code}*\n\n`;
-    order.items.forEach(i => {
-      msg += `${i.quantity}x ${i.name}\n`;
-    });
-    msg += `\nTotal: *R$ ${order.total.toFixed(2)}*`;
-    if (order.delivery_type) {
-      msg += `\nEntrega: ${order.delivery_type === 'delivery' ? 'Delivery' : 'Retirada'}`;
-    }
-    return encodeURIComponent(msg);
-  };
+  // Com o link de acompanhar: a loja recebe o link na conversa e pode reenviar se o cliente perder.
+  const buildWhatsAppMsg = () => encodeURIComponent(siteWhatsAppMessage(order, trackingLinkFromToken(codigo)));
 
   const whatsappNumber = config?.whatsapp || '5516981214154';
 
@@ -51,7 +43,7 @@ export default function ConfirmacaoPage() {
   if (!order) {
     return (
       <div className="emaus-app flex flex-col items-center justify-center min-h-screen gap-4 px-4">
-        <p style={{ color: 'var(--emaus-text-muted)' }}>Pedido nao encontrado</p>
+        <p style={{ color: 'var(--emaus-text-muted)' }} data-testid="order-not-found">{PEDIDO_NAO_ENCONTRADO}</p>
         <button className="emaus-btn emaus-btn-outline" onClick={() => navigate('/cliente')}>
           Voltar ao cardapio
         </button>
@@ -72,7 +64,7 @@ export default function ConfirmacaoPage() {
           {order.order_code}
         </p>
         <p className="text-sm" style={{ color: 'var(--emaus-text-muted)' }}>
-          Guarde este codigo para acompanhar
+          Guarde o link desta página para acompanhar
         </p>
       </div>
 

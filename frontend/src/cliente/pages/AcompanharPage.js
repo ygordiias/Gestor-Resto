@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import FooterTecnoDias from '../components/FooterTecnoDias';
+import { fetchPedido, PEDIDO_NAO_ENCONTRADO } from '../pedidoPublico';
 
-const API = process.env.REACT_APP_BACKEND_URL;
 // Página pública: sem Socket.IO (ele exige login). Atualiza por consulta.
 const REFRESH_MS = 15000;
 
@@ -23,10 +23,10 @@ export default function AcompanharPage() {
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  // Erro de rede ou limite de tentativas: mantém o último status mostrado.
   const fetchOrder = () => {
-    fetch(`${API}/api/public/pedido/${codigo}`)
-      .then(r => r.json())
-      .then(setOrder)
+    fetchPedido(codigo)
+      .then(result => setOrder(result.order || null))
       .catch(() => {})
       .finally(() => setLoading(false));
   };
@@ -54,7 +54,7 @@ export default function AcompanharPage() {
   if (!order) {
     return (
       <div className="emaus-app flex flex-col items-center justify-center min-h-screen gap-4 px-4">
-        <p style={{ color: 'var(--emaus-text-muted)' }}>Pedido nao encontrado</p>
+        <p style={{ color: 'var(--emaus-text-muted)' }} data-testid="order-not-found">{PEDIDO_NAO_ENCONTRADO}</p>
         <button className="emaus-btn emaus-btn-outline" onClick={() => navigate('/cliente')}>
           Voltar ao cardapio
         </button>
