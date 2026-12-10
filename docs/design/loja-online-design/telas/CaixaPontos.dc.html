@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Gestor · Caixa com Pontos EMAÚS</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+.lbl{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#475569;font-weight:600}
+.in{box-sizing:border-box;height:48px;padding:0 14px;border-radius:10px;border:1px solid #CBD5E1;background:#fff;color:#0F172A;font:500 16px Inter,sans-serif}
+</style>
+</helmet>
+<div style="width: 1200px; height: 760px; box-sizing: border-box; background: #F1F5F9; color: #0F172A; font-family: Inter, system-ui, sans-serif; padding: 32px; display: flex; flex-direction: column; gap: 20px">
+
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<h1 style="margin: 0; font-size: 24px; font-weight: 800">Caixa · fechar comanda 214</h1>
+<span style="font-size: 14px; color: #475569">Mesa 5 · Nº 152 · tela interna do Gestor (ilustrativa)</span>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; flex: 1">
+
+<section style="background: #fff; border-radius: 16px; border: 1px solid #E2E8F0; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; justify-content: space-between; align-items: center">
+<h2 style="margin: 0; font-size: 18px; font-weight: 800">Pontuar cliente</h2>
+<span style="font-size: 12px; font-weight: 800; letter-spacing: .06em; color: #9A3412; background: #FFEDD5; padding: 4px 10px; border-radius: 10px">PONTOS EMAÚS</span>
+</div>
+<label class="lbl">Celular do cliente
+<input class="in" value="(16) 9 [NÚMERO]">
+</label>
+<div style="display: flex; gap: 12px; align-items: center; padding: 14px; border-radius: 12px; background: #F0FDF4; border: 1px solid #BBF7D0">
+<span style="width: 36px; height: 36px; border-radius: 18px; background: #16A34A; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800">A</span>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 700">Ana · cliente cadastrada</span><span style="font-size: 13px; color: #475569">Saldo atual: [SALDO] pontos</span></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; font-size: 15px">
+<div style="display: flex; justify-content: space-between"><span style="color: #475569">Total da comanda (sem os 10%)</span><span>R$ [VALOR]</span></div>
+<div style="display: flex; justify-content: space-between; font-weight: 800; color: #15803D"><span>Pontos que ela ganha</span><span>+[N] pontos</span></div>
+</div>
+<div style="font-size: 13px; color: #475569; line-height: 1.45">Os pontos entram quando a comanda for paga. Cliente sem cadastro: o Gestor envia pelo WhatsApp um link para ele se cadastrar e os pontos ficam guardados no número.</div>
+<button style="margin-top: auto; height: 50px; border: 0; border-radius: 12px; background: #0F172A; color: #fff; font: 700 15px Inter, sans-serif">Vincular à comanda</button>
+</section>
+
+<section style="background: #fff; border-radius: 16px; border: 1px solid #E2E8F0; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-size: 18px; font-weight: 800">Validar código de resgate</h2>
+<label class="lbl">Código mostrado pelo cliente
+<input class="in" value="[0000]" style="font-size: 22px; font-weight: 800; letter-spacing: .2em">
+</label>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 12px; border: 1px solid #E2E8F0">
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="font-weight: 700; font-size: 16px">Batata individual</span><span style="font-size: 12px; font-weight: 800; color: #15803D; background: #DCFCE7; padding: 4px 10px; border-radius: 10px">VÁLIDO</span></div>
+<div style="font-size: 14px; color: #475569">Ana · resgatado em [DATA] · válido até [DATA]</div>
+<div style="font-size: 14px; color: #475569">[PONTOS] pontos já descontados do saldo</div>
+</div>
+<div style="font-size: 13px; color: #475569; line-height: 1.45">Ao confirmar, a recompensa entra na comanda com valor R$ 0,00 como <strong>resgate de fidelidade</strong>: não conta como venda nem cortesia, baixa o estoque e vai para a cozinha se precisar de preparo. O código não pode ser usado de novo.</div>
+<div style="margin-top: auto; display: flex; gap: 10px">
+<button style="flex: 1; height: 50px; border-radius: 12px; border: 1px solid #CBD5E1; background: #fff; color: #0F172A; font: 600 15px Inter, sans-serif">Cancelar</button>
+<button style="flex: 2; height: 50px; border: 0; border-radius: 12px; background: #C2410C; color: #fff; font: 700 15px Inter, sans-serif">Entregar e marcar como usado</button>
+</div>
+</section>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":760}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
