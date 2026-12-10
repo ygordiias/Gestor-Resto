@@ -297,6 +297,17 @@ export const ordersAPI = {
 };
 
 // Promoções gerenciais (só admin cria/edita/desliga; "active" serve à tela de lançamento)
+// Reservas (backend/reservations.py)
+export const reservationsAPI = {
+  list: (date) => api.get('/reservations', { params: { date } }),
+  upcoming: (hours = 2) => api.get('/reservations/upcoming', { params: { hours } }),
+  create: (data) => api.post('/reservations', data),
+  update: (id, data) => api.put(`/reservations/${id}`, data),
+  setStatus: (id, status, note) => api.patch(`/reservations/${id}/status`, { status, note }),
+  getSettings: () => api.get('/reservations/settings'),
+  saveSettings: (data) => api.put('/reservations/settings', data),
+};
+
 export const promotionsAPI = {
   list: () => api.get('/promotions'),
   active: (channel = 'salao') => api.get('/promotions/active', { params: { channel } }),

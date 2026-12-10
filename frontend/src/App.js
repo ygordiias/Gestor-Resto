@@ -28,6 +28,7 @@ import ProductionPage from './pages/ProductionPage';
 import ClienteApp from './cliente/ClienteApp';
 import GrillPage from './pages/GrillPage';
 import TasksPage from './pages/TasksPage';
+import ReservationsPage from './pages/ReservationsPage';
 import InvoiceHistoryPage from './pages/InvoiceHistoryPage';
 
 // Protected Route Component
@@ -267,6 +268,16 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedRoles={['admin', 'kitchen', 'grill']}>
             <GrillPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Reservas: agenda interna do salão */}
+      <Route
+        path="/reservations"
+        element={
+          <ProtectedRoute allowedRoles={['admin', 'cashier', 'waiter']}>
+            <ReservationsPage />
           </ProtectedRoute>
         }
       />

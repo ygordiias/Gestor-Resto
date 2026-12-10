@@ -240,6 +240,20 @@ O fechamento do caixa (`/api/cash-register/preview` e `/close`) traz `employee_r
 | GET | `/api/settings` | admin | `{restaurant, operations, fiscal}`. Em `fiscal` a chave da API nunca volta: só `taxApiKeyConfigured` (true/false) |
 | PUT | `/api/settings` | admin | Salva os blocos enviados. Nome, endereço e CNPJ também vão para a configuração pública. Em `fiscal`, `taxApiKey` vazio mantém a chave salva e `taxApiKeyClear: true` a remove |
 
+## Reservas
+
+Fonte: `reservations.py`, `server.py` (`/api/reservations`). Ver [regras](regras-de-negocio.md#reservas).
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/reservations?date=AAAA-MM-DD` | mesa | Reservas do dia (sem data: hoje), em ordem de hora, com `table_number`, `status_label` e `history` |
+| GET | `/api/reservations/upcoming?hours=2` | mesa | Confirmadas com mesa entre 30 min atrás e daqui a `hours` (1 a 12). Só `id, table_id, date, time, people, customer_name` (sem telefone) |
+| POST | `/api/reservations` | mesa | `{customer_name, customer_phone?, date, time, people, table_id?, note?, force_reason?}` → 201. Data passada: 400. Conflito de mesa: 409 com `detail = {message, can_force, window_minutes, conflicts}`. `force_reason` com conflito: admin e caixa salvam (vai para o `history`), garçom recebe 403 |
+| PUT | `/api/reservations/{id}` | mesa | Mesmo corpo. Só reserva confirmada (senão 409) |
+| PATCH | `/api/reservations/{id}/status` | mesa / caixa | `{status: arrived\|cancelled\|no_show, note?}`. `arrived` (mesa): abre a mesa da reserva (status `occupied`) se ela não tiver comanda aberta; devolve `table` e `table_had_open_order`. `cancelled` e `no_show`: só caixa (garçom 403). Só a partir de `confirmed` (senão 409) |
+| GET | `/api/reservations/settings` | mesa | `{conflict_window_minutes, default_window_minutes, min_window_minutes, max_window_minutes}` |
+| PUT | `/api/reservations/settings` | admin | `{conflict_window_minutes}` de 15 a 480 (padrão 90) |
+
 ## Promoções
 
 | Método | Rota | Permissão | Descrição |

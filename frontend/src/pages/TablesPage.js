@@ -7,7 +7,7 @@ import { Badge } from '../components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { tablesAPI, ordersAPI } from '../lib/api';
+import { tablesAPI, ordersAPI, reservationsAPI } from '../lib/api';
 import { cn, getTableStatusColor, getTableStatusLabel, formatCurrency } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
 import socketService from '../lib/socket';
@@ -21,13 +21,16 @@ import {
   Plus,
   Trash2,
   Search,
-  ArrowRightLeft
+  ArrowRightLeft,
+  CalendarDays
 } from 'lucide-react';
 import { TableMoveDialog } from '../components/MoveDialogs';
 
 export default function TablesPage() {
   const [tables, setTables] = useState([]);
   const [orders, setOrders] = useState({});
+  // Reservas confirmadas nas próximas 2 horas, por mesa (só aviso; não bloqueia nada).
+  const [upcoming, setUpcoming] = useState({});
   const [loading, setLoading] = useState(true);
   const [selectedTable, setSelectedTable] = useState(null);
   const [showActionDialog, setShowActionDialog] = useState(false);
@@ -125,6 +128,20 @@ export default function TablesPage() {
     }
   };
 
+  const fetchUpcoming = useCallback(async () => {
+    try {
+      const res = await reservationsAPI.upcoming(2);
+      if (!isMountedRef.current) return;
+      const byTable = {};
+      res.data.forEach(r => {
+        (byTable[r.table_id] = byTable[r.table_id] || []).push(r);
+      });
+      setUpcoming(byTable);
+    } catch (e) {
+      // Aviso opcional: sem ele a tela de Mesas segue normal.
+    }
+  }, []);
+
   const fetchData = useCallback(async () => {
     if (!isMountedRef.current) return;
 
@@ -164,8 +181,12 @@ export default function TablesPage() {
     };
 
     fetchData();
+    fetchUpcoming();
+    const upcomingTimer = setInterval(fetchUpcoming, 5 * 60 * 1000);
 
     socketService.connect();
+
+    socketService.on('reservations_updated', fetchUpcoming);
 
     socketService.on(
       'tables_updated',
@@ -174,9 +195,11 @@ export default function TablesPage() {
 
     return () => {
       isMountedRef.current = false;
+      clearInterval(upcomingTimer);
       socketService.off('tables_updated');
+      socketService.off('reservations_updated');
     };
-  }, [fetchData]);
+  }, [fetchData, fetchUpcoming]);
 
   const handleTableClick = (table) => {
     if (table.status === 'reserved') {
@@ -494,6 +517,20 @@ export default function TablesPage() {
                           ? 'Cover'
                           : 'Evento'}
                       </Badge>
+                    )}
+
+                    {upcoming[table.id] && (
+                      <p
+                        className="flex items-center justify-center gap-1 text-[11px] sm:text-xs text-muted-foreground"
+                        title={upcoming[table.id].map(r => `${r.time} ${r.customer_name} (${r.people} pessoas)`).join('\n')}
+                        data-testid={`table-upcoming-reservation-${table.number}`}
+                      >
+                        <CalendarDays className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          Reserva {upcoming[table.id][0].time}
+                          {upcoming[table.id].length > 1 ? ` +${upcoming[table.id].length - 1}` : ''}
+                        </span>
+                      </p>
                     )}
 
                     {order && (

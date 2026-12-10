@@ -34,6 +34,7 @@ import db_indexes
 import order_numbers
 import kiosk_sessions
 import promotions
+import reservations
 import sobre
 import cmv
 
@@ -4512,6 +4513,249 @@ async def delete_production_recipe(recipe_id: str, current_user: dict = Depends(
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Receita não encontrada")
     return {"message": "Receita excluída"}
+
+# ==================== RESERVAS (reservations.py) ====================
+# Admin, caixa e garçom criam, editam e marcam "Chegou". Cancelar e "Não
+# compareceu" só admin e caixa. Conflito de mesa dá 409; admin e caixa podem
+# forçar informando um motivo, que vai para o `history`. Nada é apagado.
+RESERVATION_MANAGER_ROLES = (UserRole.ADMIN.value, UserRole.CASHIER.value, UserRole.SUPERADMIN.value)
+MAX_FORCE_REASON = 200
+
+
+def _reservation_or_400(data: dict) -> dict:
+    try:
+        return reservations.normalize(data)
+    except reservations.ReservationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+def _reservation_event(action: str, user: dict, **extra) -> dict:
+    return {"action": action, "at": datetime.now(timezone.utc).isoformat(),
+            "by_id": user.get("id"), "by_name": user.get("name"), **extra}
+
+
+async def _reservation_window() -> int:
+    doc = await db.settings.find_one({"_id": "reservations"}, {"_id": 0})
+    return reservations.window_from_settings(doc)
+
+
+async def _reservation_table_or_400(table_id: Optional[str]) -> Optional[dict]:
+    if not table_id:
+        return None
+    table = await db.tables.find_one({"id": table_id}, {"_id": 0})
+    if not table:
+        raise HTTPException(status_code=400, detail="Mesa não encontrada")
+    return table
+
+
+def _force_reason(data: dict) -> str:
+    reason = data.get("force_reason")
+    if reason is None:
+        return ""
+    if not isinstance(reason, str):
+        raise HTTPException(status_code=400, detail="Motivo inválido")
+    reason = " ".join(reason.split())
+    if len(reason) > MAX_FORCE_REASON:
+        raise HTTPException(status_code=400, detail=f"Motivo muito longo (máximo {MAX_FORCE_REASON} caracteres)")
+    return reason
+
+
+async def _reservation_conflicts(fields: dict, table: Optional[dict], user: dict, reason: str,
+                                 ignore_id: Optional[str] = None) -> list:
+    """Devolve os conflitos aceitos (forçados) ou levanta 409/403."""
+    if not fields.get("table_id"):
+        return []
+    window = await _reservation_window()
+    others = await db.reservations.find({
+        "table_id": fields["table_id"],
+        "date": {"$in": reservations.neighbor_days(fields["date"])},
+        "status": {"$in": list(reservations.ACTIVE_STATUSES)},
+    }, {"_id": 0}).to_list(None)
+    found = reservations.conflicts(fields, others, window, ignore_id=ignore_id)
+    if not found:
+        return []
+    can_force = user.get("role") in RESERVATION_MANAGER_ROLES
+    if reason:
+        if not can_force:
+            raise HTTPException(status_code=403, detail="Só admin e caixa podem forçar uma reserva com conflito")
+        return found
+    raise HTTPException(status_code=409, detail={
+        "message": reservations.conflict_message(found, (table or {}).get("number")),
+        "can_force": can_force,
+        "window_minutes": window,
+        "conflicts": [{"id": r["id"], "date": r["date"], "time": r["time"],
+                       "customer_name": r.get("customer_name")} for r in found],
+    })
+
+
+async def _reservation_view(res: dict, tables_by_id: Optional[dict] = None) -> dict:
+    if tables_by_id is None and res.get("table_id"):
+        table = await db.tables.find_one({"id": res["table_id"]}, {"_id": 0, "number": 1})
+        tables_by_id = {res["table_id"]: table} if table else {}
+    table = (tables_by_id or {}).get(res.get("table_id")) or {}
+    return {**res, "table_number": table.get("number"),
+            "status_label": reservations.STATUS_LABELS.get(res.get("status"), res.get("status"))}
+
+
+async def _emit_reservations_changed():
+    # Sem dados pessoais: as telas só recarregam a lista.
+    await emit_staff("reservations_updated", {})
+
+
+def _reservation_day_or_400(value: str):
+    try:
+        return reservations.parse_day(value)
+    except reservations.ReservationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@api_router.get("/reservations/settings")
+async def get_reservation_settings(current_user: dict = Depends(require_role(TABLE_ROLES))):
+    return {"conflict_window_minutes": await _reservation_window(),
+            "default_window_minutes": reservations.DEFAULT_WINDOW_MINUTES,
+            "min_window_minutes": reservations.MIN_WINDOW_MINUTES,
+            "max_window_minutes": reservations.MAX_WINDOW_MINUTES}
+
+
+@api_router.put("/reservations/settings")
+async def save_reservation_settings(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    try:
+        window = reservations.normalize_window(data.get("conflict_window_minutes"))
+    except reservations.ReservationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await db.settings.update_one({"_id": "reservations"}, {"$set": {
+        "conflict_window_minutes": window, "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_by_name": current_user.get("name")}}, upsert=True)
+    return {"conflict_window_minutes": window}
+
+
+@api_router.get("/reservations/upcoming")
+async def upcoming_reservations(hours: int = 2, current_user: dict = Depends(require_role(TABLE_ROLES))):
+    """Reservas confirmadas com mesa nas próximas `hours` horas (aviso na tela de Mesas).
+    Inclui as atrasadas até 30 min, que ainda podem chegar."""
+    if not 1 <= hours <= 12:
+        raise HTTPException(status_code=400, detail="Horas inválidas (de 1 a 12)")
+    now = reservations.now_local()
+    since, until = now - timedelta(minutes=30), now + timedelta(hours=hours)
+    days = sorted({since.date().isoformat(), now.date().isoformat(), until.date().isoformat()})
+    found = await db.reservations.find({
+        "date": {"$in": days}, "status": "confirmed", "table_id": {"$ne": None},
+    }, {"_id": 0}).to_list(None)
+    found = [r for r in found if since <= reservations.starts_at(r) <= until]
+    found.sort(key=reservations.starts_at)
+    keep = ("id", "table_id", "date", "time", "people", "customer_name")
+    return [{k: r.get(k) for k in keep} for r in found]
+
+
+@api_router.get("/reservations")
+async def list_reservations(date: Optional[str] = None, current_user: dict = Depends(require_role(TABLE_ROLES))):
+    day = _reservation_day_or_400(date) if date else reservations.now_local().date()
+    found = await db.reservations.find({"date": day.isoformat()}, {"_id": 0}).to_list(None)
+    found.sort(key=lambda r: (r.get("time") or "", r.get("created_at") or ""))
+    tables = await db.tables.find({}, {"_id": 0, "id": 1, "number": 1}).to_list(None)
+    tables_by_id = {t["id"]: t for t in tables}
+    return [await _reservation_view(r, tables_by_id) for r in found]
+
+
+@api_router.post("/reservations", status_code=201)
+async def create_reservation(data: dict, current_user: dict = Depends(require_role(TABLE_ROLES))):
+    fields = _reservation_or_400(data)
+    if fields["date"] < reservations.now_local().date().isoformat():
+        raise HTTPException(status_code=400, detail="Não dá para reservar numa data que já passou")
+    table = await _reservation_table_or_400(fields["table_id"])
+    reason = _force_reason(data)
+    forced = await _reservation_conflicts(fields, table, current_user, reason)
+    history = [_reservation_event("created", current_user)]
+    if forced:
+        history.append(_reservation_event("forced_conflict", current_user, reason=reason,
+                                          conflict_ids=[r["id"] for r in forced]))
+    now_iso = datetime.now(timezone.utc).isoformat()
+    res = {
+        "id": str(uuid.uuid4()), **fields, "status": "confirmed",
+        "created_at": now_iso, "created_by_id": current_user.get("id"), "created_by_name": current_user.get("name"),
+        "updated_at": now_iso, "updated_by_id": current_user.get("id"), "updated_by_name": current_user.get("name"),
+        "history": history,
+    }
+    await db.reservations.insert_one(dict(res))
+    await _emit_reservations_changed()
+    return await _reservation_view(res)
+
+
+@api_router.put("/reservations/{reservation_id}")
+async def update_reservation(reservation_id: str, data: dict, current_user: dict = Depends(require_role(TABLE_ROLES))):
+    existing = await db.reservations.find_one({"id": reservation_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    if existing.get("status") != "confirmed":
+        raise HTTPException(status_code=409, detail="Só reserva confirmada pode ser editada")
+    fields = _reservation_or_400(data)
+    if fields["date"] != existing.get("date") and fields["date"] < reservations.now_local().date().isoformat():
+        raise HTTPException(status_code=400, detail="Não dá para mover a reserva para uma data que já passou")
+    table = await _reservation_table_or_400(fields["table_id"])
+    reason = _force_reason(data)
+    forced = await _reservation_conflicts(fields, table, current_user, reason, ignore_id=reservation_id)
+    changed = sorted(k for k, v in fields.items() if existing.get(k) != v)
+    events = [_reservation_event("edited", current_user, fields=changed,
+                                 before={k: existing.get(k) for k in changed})]
+    if forced:
+        events.append(_reservation_event("forced_conflict", current_user, reason=reason,
+                                         conflict_ids=[r["id"] for r in forced]))
+    result = await db.reservations.update_one({"id": reservation_id, "status": "confirmed"}, {
+        "$set": {**fields, "updated_at": events[0]["at"], "updated_by_id": current_user.get("id"),
+                 "updated_by_name": current_user.get("name")},
+        "$push": {"history": {"$each": events}},
+    })
+    if result.matched_count == 0:
+        raise HTTPException(status_code=409, detail="A reserva mudou de status; recarregue a lista")
+    await _emit_reservations_changed()
+    return await _reservation_view(await db.reservations.find_one({"id": reservation_id}, {"_id": 0}))
+
+
+@api_router.patch("/reservations/{reservation_id}/status")
+async def set_reservation_status(reservation_id: str, data: dict,
+                                 current_user: dict = Depends(require_role(TABLE_ROLES))):
+    """Chegou (abre a mesa), Cancelada ou Não compareceu. Só a partir de Confirmada."""
+    new_status = data.get("status")
+    if new_status not in ("arrived", "cancelled", "no_show"):
+        raise HTTPException(status_code=400, detail="Status inválido (use arrived, cancelled ou no_show)")
+    if new_status != "arrived" and current_user.get("role") not in RESERVATION_MANAGER_ROLES:
+        raise HTTPException(status_code=403, detail="Só admin e caixa podem cancelar ou marcar 'Não compareceu'")
+    note = data.get("note")
+    if note is not None and (not isinstance(note, str) or len(note) > MAX_FORCE_REASON):
+        raise HTTPException(status_code=400, detail="Observação inválida")
+    existing = await db.reservations.find_one({"id": reservation_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Reserva não encontrada")
+    if existing.get("status") != "confirmed":
+        label = reservations.STATUS_LABELS.get(existing.get("status"), existing.get("status"))
+        raise HTTPException(status_code=409, detail=f"A reserva já está como '{label}'")
+
+    table = None
+    table_had_open_order = False
+    if new_status == "arrived" and existing.get("table_id"):
+        table = await db.tables.find_one({"id": existing["table_id"]}, {"_id": 0})
+        if table:
+            table_had_open_order = bool(await db.orders.find_one(
+                {"table_id": table["id"], "is_closed": False}, {"_id": 0, "id": 1}))
+
+    event = _reservation_event(new_status, current_user, **({"note": " ".join(note.split())} if note else {}))
+    result = await db.reservations.update_one({"id": reservation_id, "status": "confirmed"}, {
+        "$set": {"status": new_status, "updated_at": event["at"], "updated_by_id": current_user.get("id"),
+                 "updated_by_name": current_user.get("name")},
+        "$push": {"history": event},
+    })
+    if result.matched_count == 0:
+        raise HTTPException(status_code=409, detail="A reserva mudou de status; recarregue a lista")
+
+    # "Chegou" abre a mesa escolhida. Se ela já tem comanda aberta, fica como está.
+    if table and not table_had_open_order:
+        await db.tables.update_one({"id": table["id"]}, {"$set": {"status": TableStatus.OCCUPIED.value}})
+        table["status"] = TableStatus.OCCUPIED.value
+        await emit_staff("tables_updated", await get_tables())
+    await _emit_reservations_changed()
+    view = await _reservation_view(await db.reservations.find_one({"id": reservation_id}, {"_id": 0}))
+    return {**view, "table": table, "table_had_open_order": table_had_open_order}
+
 
 # ==================== PROMOÇÕES (promotions.py) ====================
 # Só admin cria, edita, liga e desliga. Nada é apagado: cada mudança vai para o

@@ -181,6 +181,20 @@ Fonte: `promotions.py`, `server.py` (`/api/promotions`, `_apply_launch_promotion
 - Os 10% são calculados sobre o valor cobrado, já com a promoção.
 - Relatórios: total próprio no pedido (`item_promo_total`), separado do desconto manual e da cortesia; `GET /api/reports/promotions?start=&end=` dá o total concedido por promoção e por dia.
 
+## Reservas
+
+Fonte: `reservations.py`, `server.py` (`/api/reservations`), tela Reservas (`ReservationsPage.js`).
+
+- Agenda interna: a equipe registra nome, telefone (opcional), data, hora, nº de pessoas, mesa (opcional) e observação. Data e hora são as do restaurante (America/Sao_Paulo). Não dá para reservar em data passada.
+- **Quem faz o quê:** admin, caixa e garçom criam, editam e marcam **Chegou**. **Cancelar** e **Não compareceu** só admin e caixa (garçom recebe 403).
+- **Status:** Confirmada → Chegou, Cancelada ou Não compareceu. Os três são finais: não voltam e não editam. Na tela o status aparece sempre escrito, com ícone, e não só pela cor.
+- **Conflito de mesa:** outra reserva ativa (Confirmada ou Chegou) na mesma mesa a menos da **janela de conflito** (padrão 90 min, o admin muda na tela Reservas, de 15 a 480 min) dá 409. Exatamente a janela de distância não conflita. Vale também na virada do dia (23h30 x 00h15). Reserva sem mesa não entra na checagem.
+- **Forçar:** admin e caixa podem salvar mesmo com conflito informando um motivo, que vai para o `history` (`forced_conflict`, com o motivo e as reservas em conflito). Garçom não pode forçar.
+- **Chegou abre a mesa:** a mesa da reserva passa a Ocupada e o garçom vai direto para o lançamento. Se a mesa já tem comanda aberta, ela fica como está e a tela avisa. Não há mudança automática de status da mesa por horário.
+- **Aviso na tela de Mesas:** a mesa com reserva confirmada nas próximas 2 horas (ou atrasada até 30 min) mostra "Reserva 20:00" discreto no cartão. Só avisa: não bloqueia abrir, lançar nem liberar a mesa.
+- Nada é apagado: criação, edição, motivo de forçar e mudanças de status ficam no `history` com quem fez e quando.
+- Nome e telefone são dados pessoais: ver [`lgpd/inventario-de-dados.md`](lgpd/inventario-de-dados.md).
+
 ## Cortesia ou permuta do pedido inteiro
 
 Fonte: `server.py` (`mark_order_comp`).

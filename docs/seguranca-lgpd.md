@@ -17,6 +17,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 | Funcionário com crédito | Nome, limite mensal, desconto, consumos, acertos e saldo devedor | `employee_credit_employees`, `employee_credit_accounts` | Admin e caixa | Consumo interno a prazo |
 | Funcionário | Fotos de comprovação de tarefas (podem mostrar pessoas) e observações | GridFS (`fs.files`, `fs.chunks`), `operational_tasks.events` | Tela de tarefas | Comprovar a execução |
 | Restaurante | CNPJ, endereço, WhatsApp | `settings` | Admin | Configuração |
+| Cliente que reserva mesa **[branch `feat/reservas`]** | Nome e telefone (opcional) | `reservations.customer_name`, `customer_phone` | Tela Reservas (admin, caixa, garçom) | Guardar a mesa e falar com o cliente sobre a reserva. Detalhes em [`lgpd/inventario-de-dados.md`](lgpd/inventario-de-dados.md) |
 
 ### Fora do banco
 
@@ -66,6 +67,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 | Eventos da NostFood **[branch]** | 30 dias (índice TTL) | Manter |
 | Usuários desativados | Indefinida (nunca são apagados, para preservar a autoria) | Manter nome e e-mail enquanto houver registros ligados; avaliar anonimizar o e-mail |
 | Crédito de funcionários | Indefinida | Manter até o acerto e pelo prazo trabalhista aplicável |
+| Reservas **[branch `feat/reservas`]** | Indefinida | Anonimizar nome, telefone e observação 90 dias depois da data da reserva |
 | Fotos das tarefas | Indefinida | Apagar após 90 dias da aprovação |
 | Backups manuais | Conforme quem guardou | Prazo definido e apagar os antigos |
 

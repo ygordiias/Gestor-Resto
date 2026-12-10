@@ -41,6 +41,9 @@ INDEXES = [
     ("invoices", [("status", ASCENDING), ("created_at", DESCENDING)], "invoices_status_created_at"),
     ("cash_registers", [("closed_at", DESCENDING)], "cash_registers_closed_at"),
     ("payment_reversals", [("order_id", ASCENDING)], "payment_reversals_order_id"),
+    # Reservas (reservations.py): coleção nova. Lista por dia e checagem de conflito por mesa.
+    ("reservations", [("date", ASCENDING), ("time", ASCENDING)], "reservations_date_time"),
+    ("reservations", [("table_id", ASCENDING), ("date", ASCENDING)], "reservations_table_date"),
     # Sessões das telas fixas (kiosk_sessions.py). Coleção nova: o único não tem legado.
     ("sessions", [("token_hash", ASCENDING)], "sessions_token_hash_unique", {"unique": True}),
     ("sessions", [("user_id", ASCENDING)], "sessions_user_id"),
