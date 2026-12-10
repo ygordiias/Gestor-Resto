@@ -4871,11 +4871,23 @@ async def _rate_limited(bucket: str, ip: str, limit: int, seconds: int) -> bool:
     return int((doc or {}).get("count") or 0) > limit
 
 
+def _whatsapp_digits(value) -> str:
+    """WhatsApp da loja: só dígitos, com DDD (10 a 13). Vazio apaga. Sem o 55, acrescenta."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return ""
+    digits = re.sub(r"\D", "", str(value))
+    if not 10 <= len(digits) <= 13:
+        raise HTTPException(status_code=400, detail="WhatsApp da loja: coloque o DDD e o número, ex.: (16) 99999-9999.")
+    return "55" + digits if len(digits) <= 11 else digits
+
+
 async def _store_whatsapp() -> Optional[str]:
     """Número da loja salvo nas configurações públicas (nunca um número do código)."""
     config = await db.settings.find_one({"_id": "public_config"}, {"_id": 0, "whatsapp": 1})
     digits = re.sub(r"\D", "", str((config or {}).get("whatsapp") or ""))
-    return digits if 10 <= len(digits) <= 13 else None
+    if not 10 <= len(digits) <= 13:
+        return None
+    return "55" + digits if len(digits) <= 11 else digits
 
 
 @api_router.get("/public/reservas/config")
@@ -5136,8 +5148,11 @@ async def save_settings(data: dict, current_user: dict = Depends(require_role([U
         if hour is None:
             raise HTTPException(status_code=400, detail="Virada do dia de operação: hora inteira de 0 a 23")
         ops[order_numbers.SETTING_KEY] = hour
+    restaurant = dict(data.get("restaurant") or {})
+    if "whatsapp" in restaurant:
+        restaurant["whatsapp"] = _whatsapp_digits(restaurant["whatsapp"])
     if "restaurant" in data:
-        await db.settings.update_one({"_id": "restaurant_info"}, {"$set": data["restaurant"]}, upsert=True)
+        await db.settings.update_one({"_id": "restaurant_info"}, {"$set": restaurant}, upsert=True)
         # Sincronizar nome e endereço na config pública
         pub_update = {}
         if "name" in data["restaurant"]:
@@ -5146,6 +5161,9 @@ async def save_settings(data: dict, current_user: dict = Depends(require_role([U
             pub_update["address"] = data["restaurant"]["address"]
         if "cnpj" in data["restaurant"]:
             pub_update["cnpj"] = data["restaurant"]["cnpj"]
+        if "whatsapp" in restaurant:
+            # Número da loja usado pela página /reservar (e, depois, pelo cardápio online).
+            pub_update["whatsapp"] = restaurant["whatsapp"]
         if pub_update:
             await db.settings.update_one({"_id": "public_config"}, {"$set": pub_update}, upsert=True)
     if "operations" in data:

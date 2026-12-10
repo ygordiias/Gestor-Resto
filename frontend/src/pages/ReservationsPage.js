@@ -736,7 +736,7 @@ function SettingsDialog({ open, onClose, settings, tables, onSaved }) {
               {field('online_max_days_ahead', 'Dias à frente')}
               {field('online_min_notice_minutes', 'Antecedência mínima (min)')}
             </div>
-            <p className="text-xs text-muted-foreground mt-1">O WhatsApp da loja vem de Configurações › Restaurante.</p>
+            <p className="text-xs text-muted-foreground mt-1">O WhatsApp da loja é o de Configurações › Restaurante › "WhatsApp da loja (com DDD)".</p>
           </section>
 
           <section>

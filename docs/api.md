@@ -255,6 +255,7 @@ Fonte: `reservations.py`, `server.py` (`/api/reservations`, `/api/public/reserva
 | GET | `/api/reservations/settings` | mesa | Configuração completa (horário, datas fechadas, tolerância, janela, intervalo, último horário, capacidades, reservas online e limites) + `areas` |
 | PUT | `/api/reservations/settings` | admin | Qualquer parte da configuração; o que não vier fica como está |
 | PUT | `/api/tables/{id}` | admin | Agora aceita `area` (`salao`, `externa`, `calcada` ou `null`) |
+| PUT | `/api/settings` | admin | `restaurant.whatsapp`: WhatsApp da loja, 10 a 13 dígitos com DDD (sem o 55, ele é acrescentado; vazio apaga; inválido: 400 e nada é salvo). Copiado para `public_config.whatsapp`, de onde a página `/reservar` lê |
 | GET | `/api/public/reservas/config` | público | Só `{enabled, message, tolerance_minutes, max_people, areas[{key, label}], days[{date, times}], whatsapp, privacy_policy_version, form_token}`. **Nenhuma** reserva, mesa, contagem, capacidade ou ocupação. `whatsapp` só se estiver salvo em `public_config` |
 | POST | `/api/public/reservas` | público | `{customer_name, customer_phone, people, area, date (noite), time, note?, consent: true, form_token, website: ""}` → 201 `{ok: true}` (pendente, `origin: online`). 400 validação/token; 409 ambiente lotado ("Não temos lugar na <ambiente> nesse horário…" ou "Para um grupo maior, escolha o salão.", sem números); 429 mais de 5 pedidos por hora no mesmo IP ou 2 pendentes no mesmo telefone. `website` preenchido (campo isca): 201 falso, nada gravado |
 

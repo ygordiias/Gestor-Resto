@@ -101,7 +101,7 @@ def test_config_publica_so_tem_horario_tolerancia_e_whatsapp(db, clock):
     assert status == 200
     assert set(cfg) == {"enabled", "message", "tolerance_minutes", "max_people", "areas", "days", "whatsapp",
                         "privacy_policy_version", "form_token"}
-    assert cfg["enabled"] is True and cfg["tolerance_minutes"] == 40 and cfg["whatsapp"] == "16988887777"
+    assert cfg["enabled"] is True and cfg["tolerance_minutes"] == 40 and cfg["whatsapp"] == "5516988887777"  # wa.me precisa do 55
     assert [a["label"] for a in cfg["areas"]] == ["Salão", "Área externa", "Calçada"]
     assert all(set(a) == {"key", "label"} for a in cfg["areas"])  # sem capacidade
     texto = str(cfg)
