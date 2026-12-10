@@ -37,9 +37,10 @@ def test_indices_criados_com_nome_e_unicos_so_em_id(db):
               for f, opts in db[col].indexes if opts["unique"]}
     # Só os conferidos pelo verificar_duplicados.py na produção.
     # Os em `id` foram conferidos pelo verificar_duplicados.py na produção; o do Nº do
-    # pedido é de um campo novo (os pedidos antigos ficam fora do índice parcial).
+    # pedido e o do link secreto do site são de campos novos (os pedidos antigos ficam
+    # fora do índice parcial).
     assert unicos == {("orders", ("id",)), ("cash_registers", ("id",)),
-                      ("orders", ("business_date", "order_number"))}
+                      ("orders", ("business_date", "order_number")), ("orders", ("tracking_token",))}
     for col in ("orders", "payments", "invoices", "cash_registers", "payment_reversals"):
         assert all(opts["name"] for _, opts in db[col].indexes)
 
@@ -61,7 +62,7 @@ def test_unico_que_falha_nao_impede_os_demais(db):
         return await real(keys, **kw)
     db.orders.create_index = falha_no_unico
     ok, failed = asyncio.run(db_indexes.ensure_indexes(db, logging.getLogger("teste")))
-    assert failed == ["orders_id_unique", "orders_business_date_number_unique"]
+    assert failed == ["orders_id_unique", "orders_business_date_number_unique", "orders_tracking_token_unique"]
     assert "orders_is_closed_closed_at" in ok and "cash_registers_id_unique" in ok
 
 

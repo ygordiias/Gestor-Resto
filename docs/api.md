@@ -276,10 +276,10 @@ Sem autenticação. Usadas por `/cliente`.
 | Método | Rota | Descrição |
 |---|---|---|
 | GET | `/api/public/config` | Nome, WhatsApp, taxa de entrega, pedido mínimo, horário |
-| GET | `/api/public/cardapio` | Produtos disponíveis (sem o custo) e categorias |
-| GET | `/api/public/cardapio/categorias` | Categorias |
-| POST | `/api/public/pedido` | Cria pedido online `{customer_name, customer_phone, delivery_type, address, payment_method, change_for, items}` e devolve o código `EM-0001` |
-| GET | `/api/public/pedido/{codigo}` | Status do pedido pelo código (sem dados do cliente) |
+| GET | `/api/public/cardapio` | Produtos disponíveis só com `id, name, description, price, image_url, category_id, is_available` e categorias só com `id, name, icon`. Nenhum campo interno (custo, receita, tempo de preparo, item de balcão, histórico) |
+| GET | `/api/public/cardapio/categorias` | Categorias (`id, name, icon`) |
+| POST | `/api/public/pedido` | Cria pedido online `{customer_name, customer_phone, delivery_type, address, payment_method, change_for, items}` e devolve `order_code` (`EM-0001`, para falar do pedido) e `tracking_token` (código secreto do link de acompanhar). Até 10 pedidos por hora por IP (429) |
+| GET | `/api/public/pedido/{tracking_token}` | Status do pedido pelo código secreto (itens, status e total, sem dados do cliente). O código `EM-0001` e qualquer outro código recebem 404 "Peça o link do seu pedido pelo WhatsApp.", sem dizer se o pedido existe. Até 120 consultas a cada 10 min por IP (429) |
 
 ## Bot EMAÚS (teste)
 

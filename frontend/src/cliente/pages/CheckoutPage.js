@@ -68,7 +68,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
 
       const data = await res.json();
       clearCart();
-      navigate(`/cliente/confirmacao/${data.order_code}`);
+      navigate(`/cliente/confirmacao/${data.tracking_token}`);
     } catch (err) {
       setError(err.message);
     } finally {

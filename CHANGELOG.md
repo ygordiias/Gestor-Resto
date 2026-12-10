@@ -4,6 +4,12 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Segurança (pedido do site)
+- Acompanhar pedido só pelo link secreto (aleatório); o código `EM-0001` deixou de mostrar itens e total de qualquer pedido. Link antigo mostra "Peça o link do seu pedido pelo WhatsApp."
+- Cardápio público só com os campos do site (sem campos internos).
+- Limite de requisições por IP para criar e acompanhar pedido.
+- Caixa: botão "Copiar link do pedido" no pedido do site; a mensagem pronta para o WhatsApp da loja leva o link de acompanhar.
+
 ### Adicionado (reservas públicas)
 - Página pública de reservas `/reservar` (link da bio): pedido pendente com nome, WhatsApp, pessoas, ambiente (Salão, Área externa, Calçada), data e horário de funcionamento (das configurações), tolerância de atraso escrita, consentimento e botão "Avisar no WhatsApp do EMAÚS". Visual vermelho e mostarda com a fonte Archivo embutida. Limite por IP, campo isca e tempo mínimo de preenchimento; a rota pública não expõe nenhuma reserva nem ocupação.
 - Reservas: status Pendente e Recusada, aprovação com escolha da mesa, capacidade por ambiente (Área externa 20), ocupação por ambiente e horário, filtro e aviso de pendentes, noite de operação (madrugada junto da noite anterior), configurações de horário, datas fechadas, tolerância e capacidades, e ambiente nas mesas.
