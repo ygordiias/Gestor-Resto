@@ -11,6 +11,7 @@ import Assinatura from './Assinatura';
 
 import {
   LayoutDashboard,
+  CalendarDays,
   UtensilsCrossed,
   ChefHat,
   Wine,
@@ -39,6 +40,7 @@ import { Logo } from './Logo';
 const adminNavigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Mesas', href: '/tables', icon: UtensilsCrossed },
+  { name: 'Reservas', href: '/reservations', icon: CalendarDays },
   { name: 'Cozinha', href: '/kitchen', icon: ChefHat },
   { name: 'Bar', href: '/bar', icon: Wine },
   { name: 'Caixa', href: '/cashier', icon: CreditCard },
@@ -67,6 +69,7 @@ const navigation = {
 
   waiter: [
     { name: 'Mesas', href: '/tables', icon: UtensilsCrossed },
+    { name: 'Reservas', href: '/reservations', icon: CalendarDays },
     { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
     {
       name: 'Fichas Tecnicas',
@@ -80,6 +83,7 @@ const navigation = {
     { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
     { name: 'Histórico de Notas', href: '/invoices/history', icon: FileText },
     { name: 'Mesas', href: '/tables', icon: UtensilsCrossed },
+    { name: 'Reservas', href: '/reservations', icon: CalendarDays },
     { name: 'Notas Fiscais', href: '/invoices', icon: FileText },
     {
       name: 'Fichas Tecnicas',

@@ -189,7 +189,10 @@ class Collection:
                 elif op == "$inc":
                     doc[k] = doc.get(k, 0) + v
                 elif op == "$push":
-                    doc.setdefault(k, []).append(copy.deepcopy(v))
+                    if isinstance(v, dict) and "$each" in v:
+                        doc.setdefault(k, []).extend(copy.deepcopy(v["$each"]))
+                    else:
+                        doc.setdefault(k, []).append(copy.deepcopy(v))
                 elif op == "$pull":
                     # Só a forma usada no Gestor: {"lista": {"campo": valor}}.
                     doc[k] = [x for x in doc.get(k, []) if not (isinstance(x, dict) and match(x, v))]

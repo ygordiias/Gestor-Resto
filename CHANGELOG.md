@@ -17,6 +17,8 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 - Nova tela de CMV: por categoria, margem por canal (Salão, Web/WhatsApp, 99, iFood), selos "sem custo" e "receita incompleta", custo manual editável e receita na própria linha, filtros e versão para celular.
 
 ### Adicionado
+- Reservas: agenda interna (tela Reservas para admin, caixa e garçom), com conflito de mesa por janela configurável (padrão 90 min), forçar com motivo (admin e caixa), "Chegou" que abre a mesa, cancelar e "Não compareceu" só admin e caixa, histórico de tudo e aviso discreto na tela de Mesas para reservas nas próximas 2 horas.
+- `docs/lgpd/inventario-de-dados.md`: inventário de dados pessoais por funcionalidade, começando pelas reservas (retenção sugerida: anonimizar 90 dias após a data).
 - `LICENSE` proprietário e `AUTHORS.md`: criado e desenvolvido por Ygor Dias, Tecno Dias; primeiro restaurante: EMAÚS (São Carlos/SP).
 - `GET /api/versao`: sistema, versão, autor, empresa e hash do commit em execução.
 - Rodapé de autoria discreto no painel interno e na tela de login.
