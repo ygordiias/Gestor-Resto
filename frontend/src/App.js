@@ -26,6 +26,8 @@ import BotPage from './pages/BotPage';
 import FinanceiroPage from './pages/FinanceiroPage';
 import ProductionPage from './pages/ProductionPage';
 import ClienteApp from './cliente/ClienteApp';
+import ReservarPage from './reservar/ReservarPage';
+import PrivacidadePage from './reservar/PrivacidadePage';
 import GrillPage from './pages/GrillPage';
 import TasksPage from './pages/TasksPage';
 import ReservationsPage from './pages/ReservationsPage';
@@ -88,6 +90,9 @@ function AppRoutes() {
     <Routes>
       {/* Frontend Cliente — público, sem auth */}
       <Route path="/cliente/*" element={<ClienteApp />} />
+      {/* Página pública de reservas (link da bio) e política de privacidade: sem login */}
+      <Route path="/reservar" element={<ReservarPage />} />
+      <Route path="/privacidade" element={<PrivacidadePage />} />
 
       <Route path="/login" element={<LoginPage />} />
 

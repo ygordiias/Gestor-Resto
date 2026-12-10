@@ -183,17 +183,23 @@ Fonte: `promotions.py`, `server.py` (`/api/promotions`, `_apply_launch_promotion
 
 ## Reservas
 
-Fonte: `reservations.py`, `server.py` (`/api/reservations`), tela Reservas (`ReservationsPage.js`).
+Fonte: `reservations.py`, `server.py` (`/api/reservations`, `/api/public/reservas`), telas Reservas (`ReservationsPage.js`) e `/reservar` (`reservar/ReservarPage.js`).
 
-- Agenda interna: a equipe registra nome, telefone (opcional), data, hora, nº de pessoas, mesa (opcional) e observação. Data e hora são as do restaurante (America/Sao_Paulo). Não dá para reservar em data passada.
-- **Quem faz o quê:** admin, caixa e garçom criam, editam e marcam **Chegou**. **Cancelar** e **Não compareceu** só admin e caixa (garçom recebe 403).
-- **Status:** Confirmada → Chegou, Cancelada ou Não compareceu. Os três são finais: não voltam e não editam. Na tela o status aparece sempre escrito, com ícone, e não só pela cor.
-- **Conflito de mesa:** outra reserva ativa (Confirmada ou Chegou) na mesma mesa a menos da **janela de conflito** (padrão 90 min, o admin muda na tela Reservas, de 15 a 480 min) dá 409. Exatamente a janela de distância não conflita. Vale também na virada do dia (23h30 x 00h15). Reserva sem mesa não entra na checagem.
-- **Forçar:** admin e caixa podem salvar mesmo com conflito informando um motivo, que vai para o `history` (`forced_conflict`, com o motivo e as reservas em conflito). Garçom não pode forçar.
-- **Chegou abre a mesa:** a mesa da reserva passa a Ocupada e o garçom vai direto para o lançamento. Se a mesa já tem comanda aberta, ela fica como está e a tela avisa. Não há mudança automática de status da mesa por horário.
-- **Aviso na tela de Mesas:** a mesa com reserva confirmada nas próximas 2 horas (ou atrasada até 30 min) mostra "Reserva 20:00" discreto no cartão. Só avisa: não bloqueia abrir, lançar nem liberar a mesa.
-- Nada é apagado: criação, edição, motivo de forçar e mudanças de status ficam no `history` com quem fez e quando.
-- Nome e telefone são dados pessoais: ver [`lgpd/inventario-de-dados.md`](lgpd/inventario-de-dados.md).
+- **Agenda interna:** a equipe registra nome, telefone (opcional, com DDD: 10 a 13 dígitos), data, hora, pessoas, **ambiente** (Salão, Área externa, Calçada; obrigatório), mesa (opcional) e observação. Não dá para reservar em data passada.
+- **Página pública `/reservar`** (link da bio): sem login. Nome, telefone (WhatsApp, obrigatório, 10 a 13 dígitos), pessoas, ambiente, data e horário (só dias e horários de funcionamento), observações e consentimento. O cliente escolhe o ambiente, nunca a mesa. Entra como **Pendente**. A página mostra a tolerância acima do botão e, depois de salvar, "Reserva enviada! Lembre-se: tolerância de N minutos. Vamos confirmar pelo WhatsApp." e o botão "Avisar no WhatsApp do EMAÚS" (número das Configurações; sem número salvo, o botão não aparece).
+- **Horário de funcionamento:** vem das configurações de reservas (o admin edita na tela Reservas), nunca do código. Fechamento depois da meia-noite pertence à mesma noite (sexta 19h–01h). Horários oferecidos a cada `slot_interval_minutes` (padrão 30), da abertura até `last_slot_before_close_minutes` antes de fechar (padrão 60). Datas fechadas ficam numa lista. Pelo site: até 30 dias à frente, 2 h de antecedência e até 30 pessoas (configurável). Sem horário salvo, a página fica fechada.
+- **Noite de operação:** a lista da equipe agrupa a madrugada com a noite anterior (a reserva de sábado 00h00 aparece na sexta, marcada "madrugada").
+- **Quem faz o quê:** admin, caixa e garçom criam, editam e marcam **Chegou**. **Aprovar**, **Recusar**, **Cancelar** e **Não compareceu** só admin e caixa (garçom 403).
+- **Status:** Pendente → Confirmada (aprovar, escolhendo a mesa) ou Recusada (motivo obrigatório). Confirmada → Chegou, Cancelada ou Não compareceu. Recusada, Chegou, Cancelada e Não compareceu são finais. Na tela o status aparece sempre escrito, com ícone.
+- **Conflito de mesa:** outra reserva Confirmada ou Chegou na mesma mesa a menos da **janela** (padrão 90 min, configurável) dá 409. Pendente não tem mesa e não entra.
+- **Capacidade do ambiente:** soma as pessoas das reservas Pendente, Confirmada e Chegou do mesmo ambiente a menos da janela (inclusive na virada do dia). Passou da capacidade: "Não temos lugar na <ambiente> nesse horário. Escolha outro ambiente ou horário." Grupo maior que a capacidade: "Para um grupo maior, escolha o salão." As mensagens nunca dizem quantos lugares restam. Capacidades configuráveis; padrão: Área externa 20, Salão e Calçada sem limite. Vale ao criar (site e equipe), editar e aprovar.
+- **Forçar:** admin e caixa podem salvar ou aprovar com conflito de mesa ou acima da capacidade informando um motivo (`forced_conflict` / `forced_capacity` no `history`). Garçom não pode.
+- **Chegou abre a mesa:** a mesa passa a Ocupada e o garçom vai para o lançamento. Mesa com comanda aberta fica como está, com aviso. Sem mudança automática por horário.
+- **Aviso na tela de Mesas:** reserva confirmada nas próximas 2 horas (ou atrasada dentro da tolerância) mostra "Reserva 20:00" no cartão. Não bloqueia nada.
+- **Tela Reservas:** filtro por status, faixa "N pedidos de reserva aguardando aprovação", ocupação por ambiente e horário (ex.: "20:00: 14 de 20") e configurações (admin), incluindo o ambiente de cada mesa (na aprovação, as mesas do ambiente pedido vêm primeiro).
+- **Proteção da página pública:** só cria pedido pendente e não lista, não conta e não expõe nenhuma reserva, mesa ou ocupação. Limite de 5 pedidos por hora por IP (só o hash do IP vai para o banco, por 1 h), no máximo 2 pendentes por telefone, campo isca e tempo mínimo de 4 s de preenchimento (token assinado).
+- **Aviso por WhatsApp** para operador e cliente: depois do PR do WhatsApp oficial (#21), em `reservations_notify.py`.
+- Nada é apagado: tudo fica no `history` com quem fez e quando. Nome e telefone são dados pessoais: ver [`lgpd/inventario-de-dados.md`](lgpd/inventario-de-dados.md).
 
 ## Cortesia ou permuta do pedido inteiro
 

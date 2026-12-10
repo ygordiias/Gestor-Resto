@@ -51,7 +51,8 @@ def as_(user, method, path, body=None):
 
 def reserva(**over):
     body = {"customer_name": "Maria Souza", "customer_phone": "(11) 98888-7777", "date": "2026-12-09",
-            "time": "20:00", "people": 4, "table_id": "t-5", "note": "aniversário"}
+            "time": "20:00", "people": 4, "area": "salao", "table_id": "t-5",
+            "note": "aniversário"}
     body.update(over)
     return body
 
@@ -80,6 +81,9 @@ def test_cria_reserva_confirmada_com_historico(db):
     ({"people": 0}, "pessoas"),
     ({"people": "4"}, "pessoas"),
     ({"customer_phone": "123"}, "Telefone"),
+    ({"customer_phone": "99999-9999"}, "DDD"),
+    ({"area": None}, "ambiente"),
+    ({"area": "terraço"}, "ambiente"),
     ({"date": "2026-12-08"}, "já passou"),
     ({"table_id": "t-nao-existe"}, "Mesa"),
 ])
@@ -260,7 +264,9 @@ def test_chegou_continua_ocupando_a_mesa_na_checagem(db):
 
 def test_status_invalido_e_reserva_inexistente(db):
     res = criar()
-    assert as_(ADMIN, "PATCH", f"/api/reservations/{res['id']}/status", {"status": "confirmed"})[0] == 400
+    assert as_(ADMIN, "PATCH", f"/api/reservations/{res['id']}/status", {"status": "bogus"})[0] == 400
+    # Já confirmada: aprovar de novo não vale.
+    assert as_(ADMIN, "PATCH", f"/api/reservations/{res['id']}/status", {"status": "confirmed", "table_id": "t-5"})[0] == 409
     assert as_(ADMIN, "PATCH", "/api/reservations/nao-existe/status", {"status": "cancelled"})[0] == 404
     assert as_(ADMIN, "PUT", "/api/reservations/nao-existe", reserva())[0] == 404
 
