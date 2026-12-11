@@ -5,6 +5,9 @@
   "author": "Ygor Dias — Tecno Dias",
   "dependencies": {
     "@fontsource/archivo": "5.3.0",
+    "@fontsource/dm-sans": "5.3.1",
+    "@fontsource/playfair-display": "5.3.1",
+    "@fontsource/plus-jakarta-sans": "5.3.1",
     "@hookform/resolvers": "^5.0.1",
     "@radix-ui/react-accordion": "^1.2.8",
     "@radix-ui/react-alert-dialog": "^1.1.11",

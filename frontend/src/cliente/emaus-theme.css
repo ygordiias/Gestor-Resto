@@ -1,5 +1,8 @@
 /* Tema Emaús — Gospel + Rústico + Moderno */
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&display=swap');
+/* Fonte embutida (@fontsource), sem Google Fonts. */
+@import '@fontsource/playfair-display/400.css';
+@import '@fontsource/playfair-display/600.css';
+@import '@fontsource/playfair-display/700.css';
 
 .emaus-app {
   --emaus-bg: #1a1510;

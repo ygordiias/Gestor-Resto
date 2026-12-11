@@ -4,6 +4,9 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Privacidade (LGPD)
+- O site e o sistema não enviam mais dados de navegação para terceiros: saíram o PostHog, os scripts e o plugin "visual-edits" da plataforma de desenvolvimento usada no início e o Google Fonts (fontes agora embutidas com `@fontsource`).
+
 ### Adicionado (loja online: base do pedido direto)
 - Configurações › Funcionamento: um só horário da loja para o pedido pelo site e para as reservas, com datas fechadas e a situação escrita ("Aberto agora · fecha…" / "Fechado agora · abre…"). Fora do horário o site avisa e não recebe pedido. O horário que já estava nas reservas foi aproveitado; a tela Reservas passa a só mostrá-lo.
 
