@@ -303,7 +303,9 @@ Fonte: `employee_credit.py`. Tela: Caixa › "Consumo de funcionários".
 Fonte: `server.py` (`create_public_order`, `generate_order_code`).
 
 - Código sequencial `EM-0001`, `EM-0002`... para a equipe e para o cliente falar do pedido. Preço e nome sempre do cadastro (o que vem do navegador é ignorado).
-- Entrega exige endereço. A taxa de entrega vem de `settings.public_config.delivery_fee` (padrão R$ 5,00). Sem 10%.
+- **Entrega ou retirada.** Entrega exige endereço e um **bairro** da lista de Configurações › Entrega (só admin cadastra, edita, desativa e exclui). A taxa de entrega é a do bairro; o valor enviado pelo navegador é ignorado. Sem nenhum bairro ativo, o site oferece **só retirada**, que nunca depende de bairro. Sem 10%.
+- O pedido guarda uma cópia do bairro (`delivery_zone: {id, name}`) e da taxa (`delivery_fee`): mudar a taxa ou excluir o bairro depois não altera pedidos feitos.
+- Nome da loja, WhatsApp e endereço da `GET /api/public/config` vêm só das Configurações. Sem WhatsApp da loja, a confirmação do pedido não mostra o botão do WhatsApp (e avisa no console do navegador).
 - O pedido vai direto para cozinha e bar e avisa o caixa (`new_online_order`).
 - O cliente acompanha pelo **link secreto** (`tracking_token`, aleatório, 22 caracteres), que mostra itens, status e total, sem nome, telefone ou endereço. O código sequencial não abre nada: link antigo ou inventado mostra "Peça o link do seu pedido pelo WhatsApp."
 - Limite por IP: 10 pedidos por hora e 120 consultas do acompanhar a cada 10 min (só o hash do IP vai para o banco, por até 1 h).

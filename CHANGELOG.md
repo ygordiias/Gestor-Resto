@@ -8,6 +8,9 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 - O site e o sistema não enviam mais dados de navegação para terceiros: saíram o PostHog, os scripts e o plugin "visual-edits" da plataforma de desenvolvimento usada no início e o Google Fonts (fontes agora embutidas com `@fontsource`).
 
 ### Adicionado (loja online: base do pedido direto)
+- Configurações › Entrega: bairros atendidos e a taxa de cada um. No site, a entrega pede o bairro e cobra a taxa dele; sem bairro cadastrado, só retirada. O pedido guarda cópia do bairro e da taxa.
+- Site: depois de confirmar o pedido, o cliente vai para a tela de confirmação (antes podia voltar para o cardápio ao esvaziar a sacola). O status dos itens na confirmação aparece em português.
+- Configuração pública sem dados fixos no código (WhatsApp, taxa de entrega e nome da loja só das Configurações). Sem WhatsApp da loja, a confirmação do pedido não mostra o botão do WhatsApp.
 - Configurações › Funcionamento: um só horário da loja para o pedido pelo site e para as reservas, com datas fechadas e a situação escrita ("Aberto agora · fecha…" / "Fechado agora · abre…"). Fora do horário o site avisa e não recebe pedido. O horário que já estava nas reservas foi aproveitado; a tela Reservas passa a só mostrá-lo.
 
 ### Segurança (pedido do site)

@@ -316,6 +316,14 @@ export const storeHoursAPI = {
   save: (data) => api.put('/settings/store-hours', data),
 };
 
+// Bairros e taxas de entrega do pedido direto (backend/delivery_zones.py)
+export const deliveryZonesAPI = {
+  list: () => api.get('/delivery-zones'),
+  create: (data) => api.post('/delivery-zones', data),
+  update: (id, data) => api.put(`/delivery-zones/${id}`, data),
+  remove: (id) => api.delete(`/delivery-zones/${id}`),
+};
+
 export const promotionsAPI = {
   list: () => api.get('/promotions'),
   active: (channel = 'salao') => api.get('/promotions/active', { params: { channel } }),

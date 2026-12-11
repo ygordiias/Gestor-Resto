@@ -10,10 +10,11 @@ import { toast } from 'sonner';
 import NostfoodPanel from '../components/NostfoodPanel';
 import PromotionsPanel from '../components/PromotionsPanel';
 import StoreHoursPanel from '../components/StoreHoursPanel';
-import { Settings, Store, Receipt, Database, Save, Loader2, Bike, Tag, Clock } from 'lucide-react';
+import DeliveryZonesPanel from '../components/DeliveryZonesPanel';
+import { Settings, Store, Receipt, Database, Save, Loader2, Bike, Tag, Clock, MapPin } from 'lucide-react';
 
 const API = process.env.REACT_APP_BACKEND_URL;
-const SELF_SAVING_TABS = ['hours', 'nostfood', 'promotions'];
+const SELF_SAVING_TABS = ['hours', 'delivery', 'nostfood', 'promotions'];
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -106,6 +107,10 @@ export default function SettingsPage() {
               <Clock className="h-4 w-4 mr-2" />
               Funcionamento
             </TabsTrigger>
+            <TabsTrigger value="delivery" data-testid="settings-tab-delivery">
+              <MapPin className="h-4 w-4 mr-2" />
+              Entrega
+            </TabsTrigger>
             <TabsTrigger value="operation">
               <Settings className="h-4 w-4 mr-2" />
               Operação
@@ -130,6 +135,10 @@ export default function SettingsPage() {
 
           <TabsContent value="hours">
             <StoreHoursPanel />
+          </TabsContent>
+
+          <TabsContent value="delivery">
+            <DeliveryZonesPanel />
           </TabsContent>
 
           <TabsContent value="promotions">

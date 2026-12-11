@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { CheckCircle, MessageCircle, Search } from 'lucide-react';
 import FooterTecnoDias from '../components/FooterTecnoDias';
-import { fetchPedido, PEDIDO_NAO_ENCONTRADO } from '../pedidoPublico';
+import { fetchPedido, PEDIDO_NAO_ENCONTRADO, statusLabel } from '../pedidoPublico';
 import { siteWhatsAppMessage, trackingLinkFromToken } from '../../lib/siteOrderLink';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -30,7 +30,13 @@ export default function ConfirmacaoPage() {
   // Com o link de acompanhar: a loja recebe o link na conversa e pode reenviar se o cliente perder.
   const buildWhatsAppMsg = () => encodeURIComponent(siteWhatsAppMessage(order, trackingLinkFromToken(codigo)));
 
-  const whatsappNumber = config?.whatsapp || '5516981214154';
+  // Número da loja só das Configurações (Restaurante › "WhatsApp da loja"); nada fixo no código.
+  const whatsappNumber = config?.whatsapp || '';
+  useEffect(() => {
+    if (config && !config.whatsapp) {
+      console.warn('[confirmação] WhatsApp da loja não configurado: o botão do WhatsApp não aparece.');
+    }
+  }, [config]);
 
   if (loading) {
     return (
@@ -75,7 +81,7 @@ export default function ConfirmacaoPage() {
           {order.items.map((i, idx) => (
             <div key={idx} className="flex justify-between text-sm mb-1">
               <span style={{ color: 'var(--emaus-text-muted)' }}>{i.quantity}x {i.name}</span>
-              <span style={{ color: 'var(--emaus-cream)' }}>{i.status}</span>
+              <span style={{ color: 'var(--emaus-cream)' }}>{statusLabel(i.status)}</span>
             </div>
           ))}
           <div className="flex justify-between mt-2 pt-2 font-bold"
@@ -85,7 +91,8 @@ export default function ConfirmacaoPage() {
           </div>
         </div>
 
-        {/* Botão WhatsApp */}
+        {/* Botão WhatsApp (só com o número da loja configurado) */}
+        {whatsappNumber && (
         <a
           href={`https://wa.me/${whatsappNumber}?text=${buildWhatsAppMsg()}`}
           target="_blank"
@@ -95,6 +102,7 @@ export default function ConfirmacaoPage() {
         >
           <MessageCircle size={20} /> Enviar para WhatsApp
         </a>
+        )}
 
         {/* Acompanhar */}
         <button

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import StoreStatusBanner, { storeIsClosed } from '../components/StoreStatusBanner';
@@ -14,21 +14,27 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
     customer_phone: '',
     delivery_type: 'retirada',
     address: '',
+    delivery_zone_id: '',
     payment_method: 'pix',
     change_for: '',
   });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  // Pedido enviado: a sacola esvazia, mas o cliente vai para a confirmação, não para o cardápio.
+  const sent = useRef(false);
 
   useEffect(() => {
     fetch(`${API}/api/public/config`).then(r => r.json()).then(setConfig).catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (cart.length === 0) navigate('/cliente');
+    if (cart.length === 0 && !sent.current) navigate('/cliente');
   }, [cart, navigate]);
 
-  const deliveryFee = form.delivery_type === 'delivery' ? (config?.delivery_fee || 5) : 0;
+  // Bairros e taxas vêm das Configurações (sem bairro cadastrado, só retirada).
+  const zones = config?.delivery_zones || [];
+  const zone = zones.find(z => z.id === form.delivery_zone_id);
+  const deliveryFee = form.delivery_type === 'delivery' && zone ? zone.fee : 0;
   const total = cartTotal + deliveryFee;
 
   const handleSubmit = async (e) => {
@@ -37,7 +43,8 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
 
     if (!form.customer_name.trim()) { setError('Informe seu nome'); return; }
     if (!form.customer_phone.trim()) { setError('Informe seu telefone'); return; }
-    if (form.delivery_type === 'delivery' && !form.address.trim()) { setError('Informe o endereco'); return; }
+    if (form.delivery_type === 'delivery' && !zone) { setError('Escolha o bairro'); return; }
+    if (form.delivery_type === 'delivery' && !form.address.trim()) { setError('Informe o endereço'); return; }
 
     setSending(true);
     try {
@@ -46,6 +53,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
         customer_phone: form.customer_phone.trim(),
         delivery_type: form.delivery_type,
         address: form.delivery_type === 'delivery' ? form.address.trim() : null,
+        delivery_zone_id: form.delivery_type === 'delivery' ? form.delivery_zone_id : null,
         payment_method: form.payment_method,
         change_for: form.payment_method === 'cash' && form.change_for ? parseFloat(form.change_for) : null,
         items: cart.map(i => ({
@@ -68,6 +76,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
       }
 
       const data = await res.json();
+      sent.current = true;
       clearCart();
       navigate(`/cliente/confirmacao/${data.tracking_token}`);
     } catch (err) {
@@ -107,7 +116,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
         <div>
           <label className="emaus-label">Tipo de entrega</label>
           <div className="flex gap-2">
-            {['retirada', 'delivery'].map(t => (
+            {(config?.delivery_enabled ? ['retirada', 'delivery'] : ['retirada']).map(t => (
               <button key={t} type="button"
                 className={`emaus-cat-pill flex-1 text-center ${form.delivery_type === t ? 'active' : ''}`}
                 onClick={() => set('delivery_type', t)}
@@ -119,10 +128,24 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
           </div>
         </div>
 
+        {config && !config.delivery_enabled && (
+          <p className="text-sm" style={{ color: 'var(--emaus-text-muted)' }} data-testid="pickup-only">
+            Por enquanto, só retirada no local.
+          </p>
+        )}
+
         {form.delivery_type === 'delivery' && (
           <div className="emaus-fade-in">
-            <label className="emaus-label">Endereco</label>
-            <input className="emaus-input" placeholder="Rua, numero, bairro..."
+            <label className="emaus-label" htmlFor="input-zone">Bairro</label>
+            <select id="input-zone" className="emaus-input mb-3" value={form.delivery_zone_id}
+              onChange={e => set('delivery_zone_id', e.target.value)} data-testid="input-zone">
+              <option value="">Escolha o bairro</option>
+              {zones.map(z => (
+                <option key={z.id} value={z.id}>{z.name} · entrega R$ {z.fee.toFixed(2)}</option>
+              ))}
+            </select>
+            <label className="emaus-label">Endereço</label>
+            <input className="emaus-input" placeholder="Rua, número, complemento"
               value={form.address} onChange={e => set('address', e.target.value)} data-testid="input-address" />
           </div>
         )}
@@ -164,7 +187,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
               <span style={{ color: 'var(--emaus-cream)' }}>R$ {(i.price * i.quantity).toFixed(2)}</span>
             </div>
           ))}
-          {deliveryFee > 0 && (
+          {form.delivery_type === 'delivery' && zone && (
             <div className="flex justify-between text-sm mt-2 pt-2" style={{ borderTop: '1px solid var(--emaus-border)' }}>
               <span style={{ color: 'var(--emaus-text-muted)' }}>Taxa de entrega</span>
               <span style={{ color: 'var(--emaus-cream)' }}>R$ {deliveryFee.toFixed(2)}</span>

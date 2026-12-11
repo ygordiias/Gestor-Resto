@@ -28,13 +28,14 @@ def db(monkeypatch):
     fake = FakeDB()
     fake.products.docs.extend([dict(PRODUTO), dict(OCULTO)])
     fake.categories.docs.append(dict(CATEGORIA))
+    fake.delivery_zones.docs.append({"id": "z-centro", "name": "Centro", "fee": 5.0, "is_active": True})
     monkeypatch.setattr(server, "db", fake)
     return fake
 
 
 def pedido(ip="203.0.113.10", **extra):
     body = {"customer_name": "Ana Cliente", "customer_phone": "16999990000", "delivery_type": "delivery",
-            "address": "Rua das Flores, 10", "payment_method": "pix",
+            "address": "Rua das Flores, 10", "delivery_zone_id": "z-centro", "payment_method": "pix",
             "items": [{"product_id": "p-sansao", "name": "x", "price": 0, "quantity": 1}], **extra}
     return call("POST", "/api/public/pedido", body=body, headers={"x-forwarded-for": ip})
 

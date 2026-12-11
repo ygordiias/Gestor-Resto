@@ -39,6 +39,7 @@ import promotions
 import reservations
 import reservations_notify
 import store_hours
+import delivery_zones
 import sobre
 import cmv
 
@@ -5153,6 +5154,62 @@ async def save_store_hours(data: dict, current_user: dict = Depends(require_role
     return {**hours, "status": store_hours.status(hours)}
 
 
+# ---- Bairros e taxas de entrega (delivery_zones.py) ----
+async def _zone_name_taken(name: str, ignore_id: Optional[str] = None) -> bool:
+    key = delivery_zones.name_key(name)
+    for z in await db.delivery_zones.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(1000):
+        if z.get("id") != ignore_id and delivery_zones.name_key(z.get("name", "")) == key:
+            return True
+    return False
+
+
+@api_router.get("/delivery-zones")
+async def list_delivery_zones(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    zones = await db.delivery_zones.find({}, {"_id": 0}).to_list(1000)
+    zones.sort(key=lambda z: delivery_zones.name_key(z.get("name", "")))
+    return zones
+
+
+@api_router.post("/delivery-zones", status_code=201)
+async def create_delivery_zone(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    try:
+        zone = delivery_zones.normalize(data)
+    except delivery_zones.ZoneError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if await _zone_name_taken(zone["name"]):
+        raise HTTPException(status_code=409, detail="Esse bairro já está cadastrado")
+    now = datetime.now(timezone.utc).isoformat()
+    zone.update({"id": str(uuid.uuid4()), "created_at": now, "updated_at": now,
+                 "updated_by_name": current_user.get("name")})
+    await db.delivery_zones.insert_one(dict(zone))
+    return zone
+
+
+@api_router.put("/delivery-zones/{zone_id}")
+async def update_delivery_zone(zone_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    current = await db.delivery_zones.find_one({"id": zone_id}, {"_id": 0})
+    if not current:
+        raise HTTPException(status_code=404, detail="Bairro não encontrado")
+    try:
+        zone = delivery_zones.normalize(data, current)
+    except delivery_zones.ZoneError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if await _zone_name_taken(zone["name"], ignore_id=zone_id):
+        raise HTTPException(status_code=409, detail="Esse bairro já está cadastrado")
+    zone.update({"updated_at": datetime.now(timezone.utc).isoformat(), "updated_by_name": current_user.get("name")})
+    await db.delivery_zones.update_one({"id": zone_id}, {"$set": zone})
+    return {**current, **zone}
+
+
+@api_router.delete("/delivery-zones/{zone_id}")
+async def delete_delivery_zone(zone_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Pedidos antigos guardam cópia do bairro e da taxa: excluir não mexe neles."""
+    result = await db.delivery_zones.delete_one({"id": zone_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Bairro não encontrado")
+    return {"message": "Bairro excluído"}
+
+
 FISCAL_SECRET_FIELDS = ("taxApiKey",)
 
 def fiscal_settings_view(fiscal: Optional[dict]) -> dict:
@@ -5412,6 +5469,7 @@ class PublicOrderCreate(BaseModel):
     customer_phone: str
     delivery_type: str  # "retirada" | "delivery"
     address: Optional[str] = None
+    delivery_zone_id: Optional[str] = None  # bairro (delivery_zones); obrigatório na entrega
     payment_method: str  # "pix" | "card" | "cash"
     change_for: Optional[float] = None
     items: List[PublicOrderItem]
@@ -5452,24 +5510,27 @@ async def _public_limit(request: Request, bucket: str, limit: tuple) -> None:
         raise HTTPException(status_code=429, detail="Muitas tentativas. Espere alguns minutos e tente de novo.")
 
 
+async def _public_delivery_zones() -> list:
+    return delivery_zones.public_view(await db.delivery_zones.find({}, {"_id": 0}).to_list(1000))
+
+
 @api_router.get("/public/config")
 async def get_public_config():
-    """Configurações públicas do restaurante."""
-    config = await db.settings.find_one({"_id": "public_config"}, {"_id": 0})
-    if not config:
-        config = {
-            "restaurant_name": "Gestor Restô",
-            "whatsapp": "5516981214154",
-            "delivery_fee": 5.00,
-            "delivery_enabled": True,
-            "pickup_enabled": True,
-            "min_order": 15.00,
-            "open": True,
-            "hours": "18:00 - 23:00",
-        }
-    # Situação pelo horário único da loja (Configurações › Funcionamento).
-    config["store_status"] = store_hours.status(await _store_hours())
-    return config
+    """Configurações públicas da loja. Nada da loja fica no código: nome, WhatsApp,
+    endereço, bairros e taxas vêm das Configurações (vazio se não preenchido)."""
+    doc = await db.settings.find_one({"_id": "public_config"}, {"_id": 0}) or {}
+    zones = await _public_delivery_zones()
+    return {
+        "restaurant_name": doc.get("restaurant_name") or "",
+        "whatsapp": doc.get("whatsapp") or "",
+        "address": doc.get("address") or "",
+        "delivery_zones": zones,
+        # Sem bairro cadastrado, só retirada.
+        "delivery_enabled": bool(zones),
+        "pickup_enabled": True,
+        # Situação pelo horário único da loja (Configurações › Funcionamento).
+        "store_status": store_hours.status(await _store_hours()),
+    }
 
 @api_router.get("/public/cardapio/categorias")
 async def get_public_categories():
@@ -5497,8 +5558,15 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
     if not order_data.items:
         raise HTTPException(status_code=400, detail="Pedido deve ter pelo menos 1 item")
 
-    if order_data.delivery_type == "delivery" and not order_data.address:
-        raise HTTPException(status_code=400, detail="Endereço obrigatório para delivery")
+    if order_data.delivery_type not in ("delivery", "retirada"):
+        raise HTTPException(status_code=400, detail="Escolha entrega ou retirada")
+    zone = None
+    if order_data.delivery_type == "delivery":
+        if not (order_data.address or "").strip():
+            raise HTTPException(status_code=400, detail="Endereço obrigatório para entrega")
+        zone = next((z for z in await _public_delivery_zones() if z["id"] == order_data.delivery_zone_id), None)
+        if not zone:
+            raise HTTPException(status_code=400, detail="Escolha um bairro atendido pela entrega")
 
     # Preço e nome vêm SEMPRE do cadastro: o "price" e o "name" enviados pelo
     # navegador são ignorados. Produto inexistente ou indisponível é recusado.
@@ -5546,11 +5614,8 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
 
     subtotal = sum(i["unit_price"] * i["quantity"] for i in order_items)
 
-    # Buscar taxa de entrega
-    config = await db.settings.find_one({"_id": "public_config"})
-    delivery_fee = 0.0
-    if order_data.delivery_type == "delivery":
-        delivery_fee = config.get("delivery_fee", 5.0) if config else 5.0
+    # Taxa de entrega do bairro escolhido (retirada: sem taxa).
+    delivery_fee = zone["fee"] if zone else 0.0
 
     total = subtotal + delivery_fee
 
@@ -5580,6 +5645,8 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         "customer_phone": order_data.customer_phone,
         "delivery_type": order_data.delivery_type,
         "address": order_data.address,
+        # Cópia do bairro: mudar ou excluir o bairro depois não mexe no pedido.
+        "delivery_zone": {"id": zone["id"], "name": zone["name"]} if zone else None,
         "payment_method": order_data.payment_method,
         "payment_status": "pending",
         "change_for": order_data.change_for,
