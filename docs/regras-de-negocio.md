@@ -236,6 +236,7 @@ Itens cancelados antes da baixa nunca têm baixa.
 - **Unidade do ingrediente** (opcional: g, kg, ml, L, un): a quantidade é convertida para a unidade do insumo (150 g num insumo em kg baixa 0,15). Sem unidade (receitas antigas), vale a unidade do insumo, como antes. A receita só é salva com unidade compatível com o insumo. A mesma conversão vale no custo e na devolução.
 - Produto **sem receita**, mas com item de estoque ligado por `product_id`: baixa do próprio item.
 - Produto sem receita e sem estoque: nada acontece.
+- **Escolhas do item** (ex.: "+ batata + refri"): cada opção ligada a um produto do cadastro baixa esse produto do mesmo jeito (receita ou estoque próprio), na mesma quantidade do item. Ex.: 2 Amós "+ batata + refri" com Coca baixam 2 lanches, 2 batatas individuais e 2 Cocas. Cancelar o item com devolução devolve tudo.
 - Item de estoque **excluído** não recebe baixa nem devolução e não gera alerta.
 
 ### Saldo insuficiente: nunca bloqueia
@@ -309,7 +310,22 @@ Fonte: `server.py` (`create_public_order`, `generate_order_code`).
 - O pedido vai direto para cozinha e bar e avisa o caixa (`new_online_order`).
 - O cliente acompanha pelo **link secreto** (`tracking_token`, aleatório, 22 caracteres), que mostra itens, status e total, sem nome, telefone ou endereço. O código sequencial não abre nada: link antigo ou inventado mostra "Peça o link do seu pedido pelo WhatsApp."
 - Limite por IP: 10 pedidos por hora e 120 consultas do acompanhar a cada 10 min (só o hash do IP vai para o banco, por até 1 h).
-- O cardápio público só devolve nome, descrição, preço, foto, categoria e disponibilidade.
+- O cardápio público só devolve nome, descrição, preço, foto, categoria, disponibilidade e as escolhas (nome e acréscimo de cada opção).
+
+### Adicionais e escolhas do produto
+
+Fonte: `product_options.py`. Editor: Cardápio › botão **Escolhas** de cada produto (só admin).
+
+- Cada produto pode ter grupos de escolha. O grupo tem nome, se é **obrigatório**, quantas opções o cliente pode marcar ("escolhe até") e, se quiser, a opção de um grupo anterior que o faz **aparecer** (o grupo "Refrigerante" só aparece com "+ batata + refri").
+- Cada opção tem nome, **acréscimo em R$** (0,00 se não muda o preço), o produto que ela **baixa no estoque** (opcional) e a marca **inclui batata**.
+- Combo dos hambúrgueres: o botão "Usar modelo 'Como você quer?'" cria "Só o lanche / + batata / + batata + refri" e o grupo "Refrigerante". O admin preenche os acréscimos, liga as batatas ao produto da batata individual e escolhe os refrigerantes do cadastro ("+ Bebida do cadastro"). "Copiar de outro produto" repete as escolhas em outro hambúrguer.
+- **Refrigerante do estoque:** opção ligada a produto que controla estoque próprio (sem receita) e está com saldo zero ou negativo some do site. Se todas as opções de um grupo obrigatório somem, some também a opção que faz o grupo aparecer (sem refri com saldo, o site oferece só "Só o lanche" e "+ batata"). Grupo obrigatório sem nenhuma opção e sem condição tira o produto do site.
+- **Preço:** produto + acréscimos, sempre do cadastro. Promoção do cardápio vale para o preço do produto; os acréscimos somam por cima.
+- O servidor confere tudo de novo: obrigatório sem escolha, escolha a mais, opção que acabou e escolha em grupo que não aparece são recusados com a mensagem escrita (ex.: "Escolha uma opção em “Refrigerante” (Amós)").
+- **Observação para a cozinha:** até 140 letras por item, no site.
+- O item do pedido guarda a cópia das escolhas (`options`: grupo, opção, acréscimo, produto do estoque, inclui batata) e `options_total`. Mudar o cadastro depois não altera pedidos feitos.
+- Cozinha, bar, churrasqueira, caixa e a pré-conta impressa mostram as escolhas por grupo ("Como você quer?: + batata + refri", "Refrigerante: Coca-Cola lata") e a observação. O acompanhar do cliente mostra os nomes das opções.
+- Ainda não: escolhas no lançamento do garçom e no Caixa (o item sai sem escolhas, como antes), e o custo das opções no CMV.
 
 
 ### Horário de funcionamento da loja

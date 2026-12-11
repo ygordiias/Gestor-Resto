@@ -5,33 +5,37 @@ import CarrinhoPage from './pages/CarrinhoPage';
 import CheckoutPage from './pages/CheckoutPage';
 import ConfirmacaoPage from './pages/ConfirmacaoPage';
 import AcompanharPage from './pages/AcompanharPage';
+import { lineKey, selectedOptions, unitPrice } from './escolhas';
 import './emaus-theme.css';
 
 export default function ClienteApp() {
   const [cart, setCart] = useState([]);
 
-  const addToCart = useCallback((product) => {
+  // Uma linha por combinação de produto + escolhas + observação (escolhas.lineKey).
+  const addToCart = useCallback((product, { selected = {}, notes = '', quantity = 1 } = {}) => {
+    const key = lineKey(product.id, selected, notes);
     setCart(prev => {
-      const existing = prev.find(i => i.product_id === product.id);
-      if (existing) {
-        return prev.map(i =>
-          i.product_id === product.id ? { ...i, quantity: i.quantity + 1 } : i
-        );
+      if (prev.some(i => i.key === key)) {
+        return prev.map(i => (i.key === key ? { ...i, quantity: i.quantity + quantity } : i));
       }
       return [...prev, {
+        key,
         product_id: product.id,
         name: product.name,
-        price: product.price,
-        quantity: 1,
+        price: unitPrice(product, selected),
+        quantity,
         image_url: product.image_url,
+        choices: selected,
+        notes,
+        option_names: selectedOptions(product.option_groups, selected).map(o => o.name),
       }];
     });
   }, []);
 
-  const updateQuantity = useCallback((product_id, delta) => {
+  const updateQuantity = useCallback((key, delta) => {
     setCart(prev =>
       prev
-        .map(i => i.product_id === product_id ? { ...i, quantity: i.quantity + delta } : i)
+        .map(i => (i.key === key ? { ...i, quantity: i.quantity + delta } : i))
         .filter(i => i.quantity > 0)
     );
   }, []);

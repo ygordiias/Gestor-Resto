@@ -79,8 +79,11 @@ export default function ConfirmacaoPage() {
         <div className="rounded-xl p-4"
           style={{ background: 'var(--emaus-bg-card)', border: '1px solid var(--emaus-border)' }}>
           {order.items.map((i, idx) => (
-            <div key={idx} className="flex justify-between text-sm mb-1">
-              <span style={{ color: 'var(--emaus-text-muted)' }}>{i.quantity}x {i.name}</span>
+            <div key={idx} className="flex justify-between gap-3 text-sm mb-1">
+              <span style={{ color: 'var(--emaus-text-muted)' }}>
+                {i.quantity}x {i.name}
+                {i.options?.length > 0 && <span className="block text-xs">{i.options.join(' · ')}</span>}
+              </span>
               <span style={{ color: 'var(--emaus-cream)' }}>{statusLabel(i.status)}</span>
             </div>
           ))}

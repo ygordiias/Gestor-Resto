@@ -20,6 +20,7 @@ import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import { toast } from 'sonner';
 
+import ItemOptions from '../components/ItemOptions';
 import {
   Clock,
   Check,
@@ -978,6 +979,8 @@ export default function KitchenPage() {
                                   </p>
 
                                   <UnlinkedItemBadge item={item} />
+
+                                  <ItemOptions item={item} className="text-base font-semibold" />
 
                                   {item.notes && (
                                     <p className="mt-1 bg-white text-slate-900 rounded p-2 text-sm font-bold">

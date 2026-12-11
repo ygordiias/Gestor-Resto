@@ -19,7 +19,7 @@ import re
 import math
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict, field_validator
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 import uuid
 from datetime import datetime, timezone, timedelta
 from passlib.context import CryptContext
@@ -40,6 +40,7 @@ import reservations
 import reservations_notify
 import store_hours
 import delivery_zones
+import product_options
 import sobre
 import cmv
 
@@ -268,6 +269,8 @@ class ProductBase(BaseModel):
     # Item de balcão (água, trufa...): entregue na hora, não vai para Cozinha,
     # Bar nem Churrasqueira e não paga os 10% (order_billing.fee_base_cents).
     counter_item: bool = False
+    # Adicionais e escolhas (product_options.py). Vazio: produto sem escolhas, como antes.
+    option_groups: List[dict] = []
 
 class Product(ProductBase):
     model_config = ConfigDict(extra="ignore")
@@ -766,8 +769,39 @@ async def get_product(product_id: str):
         raise HTTPException(status_code=404, detail="Product not found")
     return product
 
+async def _checked_option_groups(groups, product_id: Optional[str] = None) -> list:
+    """Valida as escolhas do produto e confere se os produtos ligados existem."""
+    try:
+        groups = product_options.normalize_groups(groups)
+    except product_options.OptionsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    for pid in product_options.linked_product_ids(groups):
+        if pid == product_id:
+            raise HTTPException(status_code=422, detail="Uma opção não pode consumir o próprio produto")
+        if not await db.products.find_one({"id": pid, **NOT_DELETED}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=422, detail="Uma opção está ligada a um produto que não existe mais")
+    return groups
+
+
+async def _option_availability(product_ids) -> dict:
+    """{product_id: pode sair}: produto à venda e, se controla estoque próprio (sem
+    receita, ex.: refrigerante), com saldo maior que zero. Usado nas escolhas do site."""
+    out = {}
+    for pid in set(product_ids):
+        product = await db.products.find_one({"id": pid}, {"_id": 0})
+        ok = _sellable(product)
+        recipe = await db.recipes.find_one({"product_id": pid}, {"_id": 0}) if ok else None
+        if ok and not (recipe and recipe.get("ingredients")):
+            own = await db.stock.find_one({"product_id": pid, **NOT_DELETED}, {"_id": 0})
+            if own is not None and float(own.get("quantity") or 0) <= 0:
+                ok = False
+        out[pid] = ok
+    return out
+
+
 @api_router.post("/products", response_model=dict)
 async def create_product(product_data: ProductBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    product_data.option_groups = await _checked_option_groups(product_data.option_groups)
     product = Product(**product_data.model_dump())
     prod_dict = product.model_dump()
     prod_dict["created_at"] = prod_dict["created_at"].isoformat()
@@ -785,6 +819,8 @@ async def update_product(product_id: str, product_data: dict, current_user: dict
             raise HTTPException(status_code=422, detail="Custo inválido")
         if product_data["cost"] < 0:
             raise HTTPException(status_code=422, detail="Custo não pode ser negativo")
+    if "option_groups" in product_data:
+        product_data["option_groups"] = await _checked_option_groups(product_data["option_groups"], product_id)
     if product_data:
         await db.products.update_one({"id": product_id}, {"$set": product_data})
     return {"message": "Product updated"}
@@ -1402,7 +1438,7 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
         if nostfood.is_nostfood(order):
             await nostfood.safe_deduct(order, target_item)  # falha vira pendência, não trava o KDS
         else:
-            await deduct_stock(target_item["product_id"], target_item["quantity"])
+            await deduct_item_stock(target_item, target_item["quantity"])
             target_item["stock_deducted"] = True
     
     await db.orders.update_one({"id": order_id}, {"$set": {"items": order["items"]}})
@@ -2125,7 +2161,7 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
     stock_restored = False
     if stock_was_deducted and restore_flag:
         try:
-            await restore_stock(item["product_id"], cancel_qty, order_code=order.get("id", ""))
+            await restore_item_stock(item, cancel_qty, order_code=order.get("id", ""))
             stock_restored = True
         except Exception as e:
             logger.exception(f"[CANCEL-ITEM] falha ao devolver estoque: {e}")
@@ -2200,7 +2236,7 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
         if stock_restored:
             # Nada foi cancelado: desfaz a devolução de estoque feita acima.
             try:
-                await deduct_stock(item["product_id"], cancel_qty, order_code=order.get("id", ""))
+                await deduct_item_stock(item, cancel_qty, order_code=order.get("id", ""))
             except Exception:
                 logger.exception(f"[CANCEL-ITEM] pedido={order_id}: falha ao desfazer a devolução de estoque")
         raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
@@ -2256,7 +2292,7 @@ async def complete_online_order(
         if nostfood.is_nostfood(order):
             await nostfood.safe_deduct(order, item)  # falha vira pendência, não trava o caixa
             continue
-        await deduct_stock(item["product_id"], item["quantity"], order_code=order_id)
+        await deduct_item_stock(item, item["quantity"], order_code=order_id)
         item["stock_deducted"] = True
 
     closed_at = datetime.now(timezone.utc).isoformat()
@@ -2489,7 +2525,7 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
                 changed = True
                 continue
             try:
-                await deduct_stock(item["product_id"], item["quantity"], order_code=order.get("id", ""))
+                await deduct_item_stock(item, item["quantity"], order_code=order.get("id", ""))
                 item["stock_deducted"] = True
                 changed = True
             except Exception as e:  # noqa: BLE001 - a comanda já está fechada; a falha fica registrada
@@ -2929,6 +2965,19 @@ async def restore_stock(product_id: str, quantity: int, order_code: str = ""):
     )
     await check_stock_alert(stock_item["id"])
     logger.info(f"[STOCK] Devolucao direta - Pedido {order_code or '-'} produto={product_id} x{quantity}")
+
+async def deduct_item_stock(item: dict, quantity, order_code: str = ""):
+    """Baixa do item do pedido: o produto e os produtos ligados às escolhas
+    (batata do combo, refrigerante escolhido). Item sem escolhas: igual a deduct_stock."""
+    for pid in product_options.stock_parts(item):
+        await deduct_stock(pid, quantity, order_code=order_code)
+
+
+async def restore_item_stock(item: dict, quantity, order_code: str = ""):
+    """Devolução inversa de deduct_item_stock."""
+    for pid in product_options.stock_parts(item):
+        await restore_stock(pid, quantity, order_code=order_code)
+
 
 @api_router.get("/stock", response_model=List[dict], dependencies=[Depends(require_role([UserRole.ADMIN]))])
 async def get_stock(stock_type: Optional[str] = None):
@@ -5463,6 +5512,9 @@ class PublicOrderItem(BaseModel):
     name: str
     price: float
     quantity: int
+    # Escolhas do cliente {group_id: [option_id, ...]} e observação para a cozinha.
+    choices: Optional[Dict[str, List[str]]] = None
+    notes: Optional[str] = None
 
 class PublicOrderCreate(BaseModel):
     customer_name: str
@@ -5542,10 +5594,20 @@ async def get_public_categories():
 async def get_public_menu():
     """Retorna cardápio público (sem custo/margem)."""
     products = await db.products.find(
-        {"is_available": True, **NOT_DELETED}, _projection(PUBLIC_PRODUCT_FIELDS)
+        {"is_available": True, **NOT_DELETED}, _projection(PUBLIC_PRODUCT_FIELDS + ("option_groups",))
     ).to_list(500)
     categories = await db.categories.find({}, _projection(PUBLIC_CATEGORY_FIELDS)).to_list(100)
-    return {"products": _only(products, PUBLIC_PRODUCT_FIELDS),
+    # Escolhas: só nome e acréscimo das opções que podem sair agora (sem custo nem estoque).
+    available = await _option_availability(
+        pid for p in products for pid in product_options.linked_product_ids(p.get("option_groups")))
+    public = []
+    for product, view in zip(products, _only(products, PUBLIC_PRODUCT_FIELDS)):
+        groups = product_options.public_groups(product.get("option_groups") or [], available)
+        if groups is None:
+            continue  # escolha obrigatória sem nenhuma opção disponível: produto sai do site
+        view["option_groups"] = groups
+        public.append(view)
+    return {"products": public,
             "categories": _only(categories, PUBLIC_CATEGORY_FIELDS)}
 
 @api_router.post("/public/pedido")
@@ -5570,23 +5632,32 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
 
     # Preço e nome vêm SEMPRE do cadastro: o "price" e o "name" enviados pelo
     # navegador são ignorados. Produto inexistente ou indisponível é recusado.
-    products = []
+    # Escolhas e acréscimos também vêm do cadastro (product_options.resolve).
+    products, selections, notes = [], [], []
     for item in order_data.items:
         if item.quantity < 1:
             raise HTTPException(status_code=400, detail="Quantidade inválida")
         product = await db.products.find_one({"id": item.product_id}, {"_id": 0})
         if not _sellable(product):
             raise HTTPException(status_code=400, detail="Produto indisponível no cardápio")
+        groups = product.get("option_groups") or []
+        try:
+            available = await _option_availability(product_options.linked_product_ids(groups))
+            selections.append(product_options.resolve(product.get("name") or "", groups, item.choices, available))
+            notes.append(product_options.clean_notes(item.notes))
+        except product_options.OptionsError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
         products.append(product)
 
     # Validar estoque usando items como dicts compatíveis com validate_stock
     stock_items = []
-    for item, product in zip(order_data.items, products):
-        stock_items.append(type('obj', (object,), {
-            'product_id': item.product_id,
-            'quantity': item.quantity,
-            'product_name': product.get("name") or item.product_id,
-        })())
+    for item, product, selected in zip(order_data.items, products, selections):
+        for pid in product_options.stock_parts({"product_id": item.product_id, "options": selected}):
+            stock_items.append(type('obj', (object,), {
+                'product_id': pid,
+                'quantity': item.quantity,
+                'product_name': product.get("name") or item.product_id,
+            })())
     # Falta de saldo não recusa o pedido do site (só registra no log).
     for warning in (await validate_stock(stock_items)) or []:
         logger.warning("[STOCK] pedido do site: %s", warning)
@@ -5596,7 +5667,7 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
 
     # Montar items no formato do sistema existente
     order_items = []
-    for item, product in zip(order_data.items, products):
+    for item, product, selected, note in zip(order_data.items, products, selections, notes):
         order_items.append({
             "id": str(uuid.uuid4()),
             "product_id": item.product_id,
@@ -5605,12 +5676,24 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
             "unit_price": float(product.get("price", 0) or 0),
             "type": product.get("type", "food"),
             "status": "pending",
-            "notes": None,
+            "notes": note,
+            # Cópia das escolhas (nome, acréscimo, produto que baixa no estoque).
+            "options": selected,
+            "options_total": product_options.options_total(selected),
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
     # Cardápio próprio: promoção do canal "cardapio" sobre o preço do cadastro.
     await _apply_launch_promotions(order_items, "cardapio")
     await _apply_counter_flags(order_items)
+    # Acréscimos das escolhas somam depois da promoção (a promoção vale para o lanche).
+    # Com promoção, soma também no preço cheio e no promocional: o desconto fica o mesmo.
+    for oi in order_items:
+        extra = oi["options_total"]
+        if extra:
+            oi["unit_price"] = round(float(oi["unit_price"]) + extra, 2)
+            if oi.get("promo_id"):
+                oi["promo_original_price"] = round(float(oi["promo_original_price"]) + extra, 2)
+                oi["promo_price"] = oi["unit_price"]
 
     subtotal = sum(i["unit_price"] * i["quantity"] for i in order_items)
 
@@ -5691,11 +5774,14 @@ async def get_public_order_status(codigo: str, request: Request):
 
     items_status = []
     for item in order.get("items", []):
-        items_status.append({
+        line = {
             "name": item["product_name"],
             "quantity": item["quantity"],
             "status": item["status"],
-        })
+        }
+        if item.get("options"):
+            line["options"] = [o.get("name") for o in item["options"]]
+        items_status.append(line)
 
     return {
         "order_code": order["order_code"],

@@ -5,6 +5,8 @@ import CategoriaNav from '../components/CategoriaNav';
 import CarrinhoFlutuante from '../components/CarrinhoFlutuante';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 import StoreStatusBanner from '../components/StoreStatusBanner';
+import ProdutoSheet from '../components/ProdutoSheet';
+import { hasChoices } from '../escolhas';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -15,6 +17,7 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState(null);
+  const [open, setOpen] = useState(null);
 
   useEffect(() => {
     fetch(`${API}/api/public/cardapio`)
@@ -72,11 +75,14 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
         ) : (
           <div className="grid grid-cols-2 gap-3">
             {filtered.map(p => (
-              <ProdutoCard key={p.id} product={p} onAdd={addToCart} />
+              <ProdutoCard key={p.id} product={p} onOpen={setOpen}
+                onAdd={(product) => (hasChoices(product) ? setOpen(product) : addToCart(product))} />
             ))}
           </div>
         )}
       </main>
+
+      {open && <ProdutoSheet product={open} onClose={() => setOpen(null)} onAdd={addToCart} />}
 
       <CarrinhoFlutuante count={cartCount} />
       <FooterTecnoDias />

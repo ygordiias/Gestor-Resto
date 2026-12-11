@@ -31,7 +31,7 @@ export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCar
             <div className="space-y-3">
               {cart.map(item => (
                 <div
-                  key={item.product_id}
+                  key={item.key}
                   className="flex items-center gap-3 p-3 rounded-xl emaus-fade-in"
                   style={{ background: 'var(--emaus-bg-card)', border: '1px solid var(--emaus-border)' }}
                   data-testid={`cart-item-${item.product_id}`}
@@ -48,6 +48,14 @@ export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCar
                     <p className="font-semibold text-sm truncate" style={{ color: 'var(--emaus-cream)' }}>
                       {item.name}
                     </p>
+                    {item.option_names?.length > 0 && (
+                      <p className="text-xs" style={{ color: 'var(--emaus-text-muted)' }} data-testid="cart-item-options">
+                        {item.option_names.join(' · ')}
+                      </p>
+                    )}
+                    {item.notes && (
+                      <p className="text-xs" style={{ color: 'var(--emaus-gold-light)' }}>Obs.: {item.notes}</p>
+                    )}
                     <p className="text-sm font-bold" style={{ color: 'var(--emaus-gold)' }}>
                       R$ {(item.price * item.quantity).toFixed(2)}
                     </p>
@@ -56,7 +64,7 @@ export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCar
                     <button
                       className="w-8 h-8 rounded-lg flex items-center justify-center"
                       style={{ background: 'var(--emaus-bg-elevated)', color: 'var(--emaus-gold)' }}
-                      onClick={() => updateQuantity(item.product_id, -1)}
+                      onClick={() => updateQuantity(item.key, -1)}
                       data-testid={`minus-${item.product_id}`}
                     >
                       {item.quantity === 1 ? <Trash2 size={14} /> : <Minus size={14} />}
@@ -65,7 +73,7 @@ export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCar
                     <button
                       className="w-8 h-8 rounded-lg flex items-center justify-center"
                       style={{ background: 'var(--emaus-gold)', color: '#1a1510' }}
-                      onClick={() => updateQuantity(item.product_id, 1)}
+                      onClick={() => updateQuantity(item.key, 1)}
                       data-testid={`plus-${item.product_id}`}
                     >
                       <Plus size={14} />

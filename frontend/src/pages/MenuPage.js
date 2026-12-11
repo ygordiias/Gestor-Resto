@@ -13,6 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { productsAPI, categoriesAPI, cmvAPI } from '../lib/api';
 import RecipeDialog from '../components/RecipeDialog';
+import ProductOptionsDialog from '../components/ProductOptionsDialog';
+import { summary as optionsSummary } from '../lib/productOptionsEditor';
 import { DeleteReasonDialog, DeletedItemsList } from '../components/SoftDelete';
 import { COST_SOURCE_LABEL } from '../lib/cmv';
 import { cn, formatCurrency } from '../lib/utils';
@@ -28,6 +30,7 @@ import {
   DollarSign,
   FileText,
   Calculator,
+  ListChecks,
 } from 'lucide-react';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -68,6 +71,7 @@ export default function MenuPage() {
 
   // Receita técnica (CMV)
   const [recipeProduct, setRecipeProduct] = useState(null);
+  const [optionsProduct, setOptionsProduct] = useState(null);
   // Exclusão lógica
   const [deletingProduct, setDeletingProduct] = useState(null);
   const [deletedProducts, setDeletedProducts] = useState([]);
@@ -484,6 +488,17 @@ export default function MenuPage() {
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full mt-2 justify-start"
+                      onClick={() => setOptionsProduct(product)}
+                      data-testid={`options-btn-${product.id}`}
+                      title="Adicionais e escolhas do site (ex.: Como você quer?)"
+                    >
+                      <ListChecks className="h-4 w-4 mr-2 shrink-0" />
+                      <span className="truncate">Escolhas: {optionsSummary(product.option_groups)}</span>
+                    </Button>
                   </CardContent>
                 </Card>
               ))}
@@ -750,6 +765,14 @@ export default function MenuPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <ProductOptionsDialog
+          open={!!optionsProduct}
+          onOpenChange={(v) => { if (!v) setOptionsProduct(null); }}
+          product={optionsProduct}
+          products={products}
+          onSaved={fetchData}
+        />
 
         <RecipeDialog
           open={!!recipeProduct}

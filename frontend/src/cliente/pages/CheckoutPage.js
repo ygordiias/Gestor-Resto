@@ -61,6 +61,8 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
           name: i.name,
           price: i.price,
           quantity: i.quantity,
+          choices: i.choices || {},
+          notes: i.notes || null,
         })),
       };
 
@@ -182,8 +184,11 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
         <div className="rounded-xl p-4" style={{ background: 'var(--emaus-bg-card)', border: '1px solid var(--emaus-border)' }}>
           <p className="font-semibold mb-2" style={{ color: 'var(--emaus-gold-light)' }}>Resumo</p>
           {cart.map(i => (
-            <div key={i.product_id} className="flex justify-between text-sm mb-1">
-              <span style={{ color: 'var(--emaus-text-muted)' }}>{i.quantity}x {i.name}</span>
+            <div key={i.key || i.product_id} className="flex justify-between gap-3 text-sm mb-1">
+              <span style={{ color: 'var(--emaus-text-muted)' }}>
+                {i.quantity}x {i.name}
+                {i.option_names?.length > 0 && <span className="block text-xs">{i.option_names.join(' · ')}</span>}
+              </span>
               <span style={{ color: 'var(--emaus-cream)' }}>R$ {(i.price * i.quantity).toFixed(2)}</span>
             </div>
           ))}

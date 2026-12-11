@@ -118,6 +118,11 @@ export default function AcompanharPage() {
               <div key={idx} className="flex items-center justify-between">
                 <span className="text-sm" style={{ color: 'var(--emaus-cream)' }}>
                   {item.quantity}x {item.name}
+                  {item.options?.length > 0 && (
+                    <span className="block text-xs" style={{ color: 'var(--emaus-text-muted)' }}>
+                      {item.options.join(' · ')}
+                    </span>
+                  )}
                 </span>
                 <span className="emaus-status" style={{ background: st.bg, color: st.color }}>
                   {st.label}

@@ -20,6 +20,7 @@ import {
 
 const STATION = 'grill';
 import { AlertTriangle, ChefHat, Clock, Flame } from 'lucide-react';
+import ItemOptions from '../components/ItemOptions';
 
 // Produtos que não devem aparecer na tela da chapa
 const EXCLUDED = [
@@ -369,6 +370,8 @@ export default function GrillPage() {
                         </div>
 
                         <UnlinkedItemBadge item={item} />
+
+                        <ItemOptions item={item} className="text-base font-bold" />
 
                         {/* OBSERVAÇÕES EM DESTAQUE */}
                         {item.notes && (
