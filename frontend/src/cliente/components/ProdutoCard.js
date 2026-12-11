@@ -19,6 +19,12 @@ export default function ProdutoCard({ product, onAdd, onOpen }) {
           {product.description && (
             <p className="text-xs mt-0.5" style={{ color: 'var(--emaus-text-muted)' }}>{product.description}</p>
           )}
+          {product.accompaniment && (
+            <p className="text-[11px] mt-0.5 font-semibold" style={{ color: 'var(--emaus-gold-light)' }}
+              data-testid={`accompaniment-${product.id}`}>
+              Acompanha {product.accompaniment}
+            </p>
+          )}
           {choices && (
             <p className="text-[11px] mt-0.5" style={{ color: 'var(--emaus-gold-light)' }}>Tem opções para escolher</p>
           )}

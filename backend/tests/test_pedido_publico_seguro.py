@@ -20,7 +20,9 @@ OCULTO = {"id": "p-off", "name": "Fora do cardápio", "price": 1.0, "category_id
 CATEGORIA = {"id": "c-hamb", "name": "Hambúrgueres", "type": "food", "icon": "🍔",
              "description": "nota interna", "created_at": "2026-01-01T00:00:00+00:00"}
 # option_groups: só id, nome, acréscimo e regras das escolhas (product_options.public_groups).
-CAMPOS_PRODUTO = {"id", "name", "description", "price", "image_url", "category_id", "is_available", "option_groups"}
+# accompaniment: o que vem incluso no site ("batata 100 g") ou None.
+CAMPOS_PRODUTO = {"id", "name", "description", "price", "image_url", "category_id", "is_available", "option_groups",
+                  "accompaniment"}
 NAO_ENCONTRADO = "Peça o link do seu pedido pelo WhatsApp."
 
 

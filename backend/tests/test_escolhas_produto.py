@@ -9,7 +9,6 @@ from datetime import datetime
 
 import pytest
 
-import product_options
 import promotions
 from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
@@ -22,8 +21,8 @@ IP = {"x-forwarded-for": "203.0.113.30"}
 GRUPOS = [
     {"id": "g-como", "name": "Como você quer?", "required": True, "max": 1, "options": [
         {"id": "o-so", "name": "Só o lanche", "price": 0},
-        {"id": "o-bat", "name": "+ batata", "price": 8, "product_id": "p-bat", "includes_fries": True},
-        {"id": "o-combo", "name": "+ batata + refri", "price": "14,00", "product_id": "p-bat", "includes_fries": True},
+        {"id": "o-bat", "name": "+ batata", "price": 8, "product_id": "p-bat"},
+        {"id": "o-combo", "name": "+ batata + refri", "price": "14,00", "product_id": "p-bat"},
     ]},
     {"id": "g-refri", "name": "Refrigerante", "required": True, "max": 1, "show_if": "o-combo", "options": [
         {"id": "o-coca", "name": "Coca-Cola lata", "price": 0, "product_id": "p-coca"},
@@ -100,7 +99,7 @@ def test_admin_salva_as_escolhas_e_o_preco_com_virgula(db):
     salvo = next(p for p in db.products.docs if p["id"] == "p-amos")["option_groups"]
     assert [g["name"] for g in salvo] == ["Como você quer?", "Refrigerante", "Adicionais"]
     assert salvo[0]["options"][2] == {"id": "o-combo", "name": "+ batata + refri", "price": 14.0,
-                                      "product_id": "p-bat", "includes_fries": True}
+                                      "product_id": "p-bat"}
     assert salvo[1]["show_if"] == "o-combo"
 
 
@@ -149,7 +148,7 @@ def test_cardapio_mostra_so_nome_e_acrescimo_das_opcoes_com_saldo(db):
     assert refri == {"id": "g-refri", "name": "Refrigerante", "required": True, "max": 1, "show_if": "o-combo",
                      "options": [{"id": "o-coca", "name": "Coca-Cola lata", "price": 0.0}]}
     texto = str(amos_)
-    for interno in ("p-bat", "p-coca", "includes_fries", "product_id", "Guaraná"):
+    for interno in ("p-bat", "p-coca", "product_id", "Guaraná"):
         assert interno not in texto
     # Produto sem escolhas continua igual, com a lista vazia.
     assert next(p for p in body["products"] if p["id"] == "p-bat")["option_groups"] == []
@@ -182,14 +181,12 @@ def test_combo_com_refri_e_adicional_soma_o_preco_do_cadastro(db):
     assert item["options_total"] == 18.0 and item["notes"] == "sem cebola"
     assert [(o["group_name"], o["name"], o["price"]) for o in item["options"]] == [
         ("Como você quer?", "+ batata + refri", 14.0), ("Refrigerante", "Coca-Cola lata", 0.0), ("Adicionais", "Bacon", 4.0)]
-    assert product_options.has_combo_fries(pedido_salvo(db)["items"]) is True
 
 
 def test_so_o_lanche_custa_o_preco_do_lanche(db):
     salvar_grupos()
     status, body = pedido(amos({"g-como": ["o-so"]}))
     assert status == 200 and body["subtotal"] == 30.0
-    assert product_options.has_combo_fries(pedido_salvo(db)["items"]) is False
 
 
 @pytest.mark.parametrize("choices, trecho", [

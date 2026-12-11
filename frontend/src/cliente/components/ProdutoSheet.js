@@ -40,6 +40,12 @@ export default function ProdutoSheet({ product, onClose, onAdd }) {
             {product.description && (
               <p className="text-sm mt-1" style={{ color: 'var(--emaus-text-muted)' }}>{product.description}</p>
             )}
+            {product.accompaniment && (
+              <p className="text-sm font-semibold mt-1" style={{ color: 'var(--emaus-gold-light)' }}
+                data-testid="sheet-accompaniment">
+                Acompanha {product.accompaniment}
+              </p>
+            )}
             <p className="font-bold mt-1" style={{ color: 'var(--emaus-gold)' }}>{money(product.price)}</p>
           </div>
           <button onClick={onClose} aria-label="Fechar" data-testid="sheet-close">

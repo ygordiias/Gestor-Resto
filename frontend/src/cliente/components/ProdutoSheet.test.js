@@ -42,3 +42,10 @@ test('pede o refri quando escolhe o combo e só então adiciona, com o preço so
   expect(onAdd).toHaveBeenCalledWith(AMOS, { selected: { 'g-como': ['o-combo'], 'g-refri': ['o-coca'] }, notes: '', quantity: 2 });
   expect(onClose).toHaveBeenCalled();
 });
+
+test('lanche do site com batata inclusa mostra "Acompanha batata 100 g"', async () => {
+  const product = { id: 'p-davi', name: 'Davi', price: 38, option_groups: [], accompaniment: 'batata 100 g' };
+  await act(async () => { root.render(<ProdutoSheet product={product} onAdd={() => {}} onClose={() => {}} />); });
+  expect(q('sheet-accompaniment').textContent).toBe('Acompanha batata 100 g');
+  expect(q('sheet-add').textContent).toBe('Adicionar · R$ 38,00');
+});

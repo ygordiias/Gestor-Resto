@@ -278,7 +278,7 @@ Regras puras em `cmv.py`.
 - **Custo da receita** = soma de (quantidade convertida para a unidade do insumo × `unit_cost`).
 - **Receita incompleta:** ingrediente com insumo excluído (mantém o último custo, nome com "(excluído)"), inexistente, com custo 0 ou unidade incompatível (esses três entram com custo 0) e aparece em `incomplete_ingredients` com o nome. Receita cujo total dá 0 fica "sem custo".
 - **Sem custo:** `cost`, lucro e margens vêm `null` ("—" na tela) e o produto fica fora de CMV médio, margem média e mais lucrativo. Os cards mostram "X de N com custo". Não existe mais "margem 100%" para quem não tem custo.
-- **Margem por canal** (Salão, Web/WhatsApp, 99, iFood) = preço − taxa da plataforma configurada no Financeiro − custo, em R$ e % do preço. Os 10% de serviço ficam de fora.
+- **Margem por canal** (Salão, Web/WhatsApp, 99, iFood) = preço − taxa da plataforma configurada no Financeiro − custo, em R$ e % do preço. Os 10% de serviço ficam de fora. Web/WhatsApp usa o preço do site (se preenchido) e soma o custo da batata inclusa.
 - `GET /api/recipes/unit-check` lista receitas antigas com quantidade suspeita (ex.: 150 sem unidade num insumo em kg). Nada é corrigido automaticamente.
 - A **ficha técnica** (`technical_sheets`, modo de montagem) é separada da **receita de custo** (`recipes`). Só a receita entra no CMV e na baixa.
 
@@ -317,15 +317,24 @@ Fonte: `server.py` (`create_public_order`, `generate_order_code`).
 Fonte: `product_options.py`. Editor: Cardápio › botão **Escolhas** de cada produto (só admin).
 
 - Cada produto pode ter grupos de escolha. O grupo tem nome, se é **obrigatório**, quantas opções o cliente pode marcar ("escolhe até") e, se quiser, a opção de um grupo anterior que o faz **aparecer** (o grupo "Refrigerante" só aparece com "+ batata + refri").
-- Cada opção tem nome, **acréscimo em R$** (0,00 se não muda o preço), o produto que ela **baixa no estoque** (opcional) e a marca **inclui batata**.
-- Combo dos hambúrgueres: o botão "Usar modelo 'Como você quer?'" cria "Só o lanche / + batata / + batata + refri" e o grupo "Refrigerante". O admin preenche os acréscimos, liga as batatas ao produto da batata individual e escolhe os refrigerantes do cadastro ("+ Bebida do cadastro"). "Copiar de outro produto" repete as escolhas em outro hambúrguer.
+- Cada opção tem nome, **acréscimo em R$** (0,00 se não muda o preço), e o produto que ela **baixa no estoque** (opcional).
+- Dois modelos prontos:
+  - **"Lanche com batata"** (site): um grupo opcional "Quer bebida?" com as bebidas do cadastro a R$ 6,00 cada (o admin apaga as que não são refrigerante e ajusta os valores). A batata vem inclusa no lanche (ver "Preço do site e batata inclusa").
+  - **"Como você quer?"** (como na 99 e no iFood): "Só o lanche / + batata / + batata + refri" e o grupo "Refrigerante". Os acréscimos ficam em branco para o admin preencher; as batatas são ligadas ao produto da batata individual.
+- "+ Bebida do cadastro" acrescenta uma bebida ligada ao produto, com o acréscimo da última bebida do grupo. "Copiar de outro produto" repete as escolhas em outro hambúrguer.
 - **Refrigerante do estoque:** opção ligada a produto que controla estoque próprio (sem receita) e está com saldo zero ou negativo some do site. Se todas as opções de um grupo obrigatório somem, some também a opção que faz o grupo aparecer (sem refri com saldo, o site oferece só "Só o lanche" e "+ batata"). Grupo obrigatório sem nenhuma opção e sem condição tira o produto do site.
 - **Preço:** produto + acréscimos, sempre do cadastro. Promoção do cardápio vale para o preço do produto; os acréscimos somam por cima.
 - O servidor confere tudo de novo: obrigatório sem escolha, escolha a mais, opção que acabou e escolha em grupo que não aparece são recusados com a mensagem escrita (ex.: "Escolha uma opção em “Refrigerante” (Amós)").
 - **Observação para a cozinha:** até 140 letras por item, no site.
-- O item do pedido guarda a cópia das escolhas (`options`: grupo, opção, acréscimo, produto do estoque, inclui batata) e `options_total`. Mudar o cadastro depois não altera pedidos feitos.
+- O item do pedido guarda a cópia das escolhas (`options`: grupo, opção, acréscimo, produto do estoque) e `options_total`. Mudar o cadastro depois não altera pedidos feitos.
 - Cozinha, bar, churrasqueira, caixa e a pré-conta impressa mostram as escolhas por grupo ("Como você quer?: + batata + refri", "Refrigerante: Coca-Cola lata") e a observação. O acompanhar do cliente mostra os nomes das opções.
 - Ainda não: escolhas no lançamento do garçom e no Caixa (o item sai sem escolhas, como antes), e o custo das opções no CMV.
+
+### Preço do site e batata inclusa
+
+- **Preço no site (delivery próprio)**, em Cardápio › Editar, opcional. Vazio: o site usa o preço de venda. O cardápio público, o pedido do site e o cálculo do servidor usam o preço do site; salão, garçom e caixa continuam com o preço de venda. Promoção do canal "cardápio" é calculada sobre o preço do site.
+- **Acompanha no site (incluso no preço)**, em Cardápio › Editar, por produto (ex.: Batata 100 g). Em cada lanche do pedido direto, o servidor acrescenta esse produto a R$ 0,00 como "Acompanha: Batata 100 g": baixa no estoque e aparece na cozinha, na pré-conta e no acompanhar. O site escreve "Acompanha batata 100 g". Nunca nos pedidos do salão, garçom, caixa ou plataformas.
+- **CMV:** o canal Web/WhatsApp usa o preço do site e soma ao custo o custo do acompanhamento incluso; se o acompanhamento não tem custo cadastrado, a margem do canal fica em branco. Os outros canais seguem com o preço de venda.
 
 
 ### Horário de funcionamento da loja

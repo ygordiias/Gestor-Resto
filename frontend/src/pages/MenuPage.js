@@ -19,6 +19,7 @@ import { DeleteReasonDialog, DeletedItemsList } from '../components/SoftDelete';
 import { COST_SOURCE_LABEL } from '../lib/cmv';
 import { cn, formatCurrency } from '../lib/utils';
 import { toast } from 'sonner';
+import { buildProductPayload } from '../lib/productForm';
 import { 
   Plus, 
   Pencil, 
@@ -123,6 +124,8 @@ export default function MenuPage() {
         is_available: product.is_available,
         preparation_time: product.preparation_time,
         counter_item: !!product.counter_item,
+        site_price: product.site_price != null ? product.site_price.toString() : '',
+        site_side_product_id: product.site_side_product_id || '',
       });
     } else {
       setEditingProduct(null);
@@ -137,22 +140,25 @@ export default function MenuPage() {
         is_available: true,
         preparation_time: 10,
         counter_item: false,
+        site_price: '',
+        site_side_product_id: '',
       });
     }
     setIsProductDialogOpen(true);
   };
 
   const handleSaveProduct = async () => {
-    if (!productForm.name || !productForm.price || !productForm.category_id) {
+    if (!productForm.name || !String(productForm.price ?? '').trim() || !productForm.category_id) {
       toast.error('Preencha os campos obrigatórios');
       return;
     }
 
-    const data = {
-      ...productForm,
-      price: parseFloat(productForm.price),
-      cost: parseFloat(productForm.cost) || 0,
-    };
+    // Aceita vírgula: "38,90" -> 38.9 (antes o parseFloat cortava para 38).
+    const { data, error } = buildProductPayload(productForm);
+    if (error) {
+      toast.error(error);
+      return;
+    }
 
     try {
       if (editingProduct) {
@@ -395,7 +401,17 @@ export default function MenuPage() {
                           <span className="text-lg font-bold text-primary">
                             {formatCurrency(product.price)}
                           </span>
+                          {product.site_price != null && (
+                            <span className="text-sm text-muted-foreground" data-testid={`site-price-${product.id}`}>
+                              · site {formatCurrency(product.site_price)}
+                            </span>
+                          )}
                         </div>
+                        {product.site_side_product_id && (
+                          <p className="mt-1 text-xs text-muted-foreground" data-testid={`site-side-${product.id}`}>
+                            No site acompanha: {products.find(p => p.id === product.site_side_product_id)?.name || '—'}
+                          </p>
+                        )}
                         <div className="mt-2 flex items-center gap-2">
                           <Badge variant={product.is_available ? 'default' : 'destructive'}>
                             {product.is_available ? 'Disponível' : 'Indisponível'}
@@ -578,7 +594,7 @@ export default function MenuPage() {
 
         {/* Product Dialog */}
         <Dialog open={isProductDialogOpen} onOpenChange={setIsProductDialogOpen}>
-          <DialogContent className="max-w-lg">
+          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="font-heading">
                 {editingProduct ? 'Editar Produto' : 'Novo Produto'}
@@ -637,8 +653,8 @@ export default function MenuPage() {
                 <div className="space-y-2">
                   <Label>Preço de Venda *</Label>
                   <Input
-                    type="number"
-                    step="0.01"
+                    inputMode="decimal"
+                    placeholder="ex.: 38,90"
                     value={productForm.price}
                     onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
                     data-testid="product-price-input"
@@ -647,15 +663,46 @@ export default function MenuPage() {
                 <div className="space-y-2">
                   <Label>Custo manual</Label>
                   <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    inputMode="decimal"
+                    placeholder="ex.: 12,50"
                     value={productForm.cost}
                     onChange={(e) => setProductForm({ ...productForm, cost: e.target.value })}
                     data-testid="product-cost-input"
                   />
                   <p className="text-[11px] text-muted-foreground">
                     Usado só se o produto não tiver receita nem item de estoque com custo.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="product-site-price">Preço no site (delivery próprio)</Label>
+                  <Input
+                    id="product-site-price"
+                    inputMode="decimal"
+                    placeholder={productForm.price ? `Vazio = ${productForm.price}` : 'Vazio = preço de venda'}
+                    value={productForm.site_price}
+                    onChange={(e) => setProductForm({ ...productForm, site_price: e.target.value })}
+                    data-testid="product-site-price-input"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Site e WhatsApp. Salão, garçom e caixa usam o preço de venda.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="product-site-side">Acompanha no site (incluso no preço)</Label>
+                  <select
+                    id="product-site-side"
+                    className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
+                    value={productForm.site_side_product_id}
+                    onChange={(e) => setProductForm({ ...productForm, site_side_product_id: e.target.value })}
+                    data-testid="product-site-side-select"
+                  >
+                    <option value="">Nada</option>
+                    {products.filter(p => p.id !== editingProduct?.id).map(p => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Ex.: Batata 100 g. Entra a R$ 0,00 em cada lanche do site, baixa no estoque e aparece na cozinha.
                   </p>
                 </div>
                 <div className="col-span-2 space-y-2">

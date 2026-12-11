@@ -7,13 +7,14 @@ import { productsAPI } from '../lib/api';
 import { toast } from 'sonner';
 import { Plus, Trash2 } from 'lucide-react';
 import {
-  comboTemplate, dropTriggers, emptyGroup, emptyOption, fromSaved, toPayload, triggerChoices,
+  comboTemplate, drinkTemplate, dropTriggers, emptyGroup, emptyOption, fromSaved, nextDrinkPrice, toPayload,
+  triggerChoices,
 } from '../lib/productOptionsEditor';
 
 const selectClass = 'h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm';
 
-// Adicionais e escolhas do produto: grupos ("Como você quer?", "Refrigerante", "Adicionais")
-// com acréscimo em R$, produto que baixa no estoque e a marca "inclui batata".
+// Adicionais e escolhas do produto: grupos ("Como você quer?", "Quer bebida?", "Adicionais")
+// com acréscimo em R$ e o produto que baixa no estoque.
 export default function ProductOptionsDialog({ open, onOpenChange, product, products = [], onSaved }) {
   const [groups, setGroups] = useState([]);
   const [error, setError] = useState('');
@@ -44,7 +45,7 @@ export default function ProductOptionsDialog({ open, onOpenChange, product, prod
   })));
   const addDrink = (gi, productId) => {
     const drink = drinks.find((p) => p.id === productId);
-    if (drink) addOption(gi, { name: drink.name, price: '0', product_id: drink.id });
+    if (drink) addOption(gi, { name: drink.name, price: nextDrinkPrice(groups[gi]), product_id: drink.id });
   };
   const copyFrom = (productId) => {
     const source = withChoices.find((p) => p.id === productId);
@@ -75,13 +76,18 @@ export default function ProductOptionsDialog({ open, onOpenChange, product, prod
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
           O acréscimo soma ao preço do produto. “Baixa no estoque” desconta aquele produto (receita ou estoque
-          próprio) quando o item sai. Opção ligada a produto sem saldo não aparece no site.
+          próprio) quando o item sai. Opção ligada a produto sem saldo não aparece no site. A batata que já vem
+          no lanche do site é marcada em Editar › “Acompanha no site”.
         </p>
 
         <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => setGroups((gs) => [...gs, ...drinkTemplate(drinks)])}
+            data-testid="options-template-drink" title="Site: o lanche já vem com batata; bebida opcional a R$ 6,00">
+            Modelo “Lanche com batata”
+          </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => setGroups((gs) => [...gs, ...comboTemplate()])}
-            data-testid="options-template">
-            Usar modelo “Como você quer?”
+            data-testid="options-template" title="Como na 99 e no iFood: só o lanche / + batata / + batata + refri">
+            Modelo “Como você quer?”
           </Button>
           {withChoices.length > 0 && (
             <select className={`${selectClass} sm:w-auto`} value="" onChange={(e) => copyFrom(e.target.value)}
@@ -154,19 +160,12 @@ export default function ProductOptionsDialog({ open, onOpenChange, product, prod
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
-                      <div className="grid grid-cols-[1fr_auto] gap-2 items-center">
-                        <select className={selectClass} value={o.product_id}
-                          onChange={(e) => setOption(gi, oi, { product_id: e.target.value })}
-                          aria-label={`Baixa no estoque de ${o.name || 'opção'}`}>
-                          <option value="">Não baixa no estoque</option>
-                          {others.map((p) => <option key={p.id} value={p.id}>Baixa: {p.name}</option>)}
-                        </select>
-                        <label className="flex items-center gap-1.5 text-xs whitespace-nowrap">
-                          <input type="checkbox" checked={o.includes_fries}
-                            onChange={(e) => setOption(gi, oi, { includes_fries: e.target.checked })} />
-                          Inclui batata
-                        </label>
-                      </div>
+                      <select className={selectClass} value={o.product_id}
+                        onChange={(e) => setOption(gi, oi, { product_id: e.target.value })}
+                        aria-label={`Baixa no estoque de ${o.name || 'opção'}`}>
+                        <option value="">Não baixa no estoque</option>
+                        {others.map((p) => <option key={p.id} value={p.id}>Baixa: {p.name}</option>)}
+                      </select>
                     </div>
                   ))}
                 </div>

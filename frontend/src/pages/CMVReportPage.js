@@ -34,12 +34,39 @@ function marginColor(margin) {
   return 'text-destructive';
 }
 
-function MarginCell({ channel }) {
-  if (!channel || channel.margin == null) return <span className="text-muted-foreground">—</span>;
+// Canal com preço próprio (site) ou custo extra (batata inclusa no site): mostra os dois.
+function ChannelExtras({ channel, row }) {
+  if (!channel) return null;
+  const ownPrice = channel.price != null && channel.price !== row.sale_price;
+  const extra = row.site_side && channel.extra_cost !== 0;
+  if (!ownPrice && !extra) return null;
+  return (
+    <div className="text-[10px] text-muted-foreground leading-tight">
+      {ownPrice && <div>preço {formatCurrency(channel.price)}</div>}
+      {extra && (
+        <div>
+          + {row.site_side.name}{' '}
+          {channel.extra_cost == null ? '(sem custo)' : formatCurrency(channel.extra_cost)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MarginCell({ channel, row }) {
+  if (!channel || channel.margin == null) {
+    return (
+      <div className="leading-tight">
+        <span className="text-muted-foreground">—</span>
+        {row && <ChannelExtras channel={channel} row={row} />}
+      </div>
+    );
+  }
   return (
     <div className="leading-tight">
       <span className={cn('font-semibold', marginColor(channel.margin))}>{channel.margin.toFixed(1)}%</span>
       <div className="text-[11px] text-muted-foreground">{formatCurrency(channel.profit)}</div>
+      {row && <ChannelExtras channel={channel} row={row} />}
     </div>
   );
 }
@@ -435,7 +462,14 @@ export default function CMVReportPage() {
                           <span className="font-medium">{r.product_name}</span>
                           <CostBadges row={r} />
                         </td>
-                        <td className="px-3 py-2 text-right align-top whitespace-nowrap">{formatCurrency(r.sale_price)}</td>
+                        <td className="px-3 py-2 text-right align-top whitespace-nowrap">
+                          {formatCurrency(r.sale_price)}
+                          {r.site_price_set && (
+                            <div className="text-[11px] text-muted-foreground" data-testid={`cmv-site-price-${r.product_id}`}>
+                              site {formatCurrency(r.site_price)}
+                            </div>
+                          )}
+                        </td>
                         <td className="px-3 py-2 text-right align-top whitespace-nowrap">
                           <CostCell
                             row={r}
@@ -449,7 +483,7 @@ export default function CMVReportPage() {
                         </td>
                         {CHANNELS.map(c => (
                           <td key={c.key} className="px-3 py-2 text-right align-top whitespace-nowrap">
-                            <MarginCell channel={r.channels[c.key]} />
+                            <MarginCell channel={r.channels[c.key]} row={r} />
                           </td>
                         ))}
                         <td className="px-3 py-2 align-top">{actions(r)}</td>
@@ -472,6 +506,9 @@ export default function CMVReportPage() {
                       </div>
                       <div className="text-right shrink-0">
                         <p className="font-semibold">{formatCurrency(r.sale_price)}</p>
+                        {r.site_price_set && (
+                          <p className="text-[11px] text-muted-foreground">site {formatCurrency(r.site_price)}</p>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-sm">
@@ -490,7 +527,7 @@ export default function CMVReportPage() {
                       {CHANNELS.map(c => (
                         <div key={c.key} className="rounded-md bg-muted/40 border border-border p-1.5">
                           <p className="text-[10px] text-muted-foreground">{c.label}</p>
-                          <MarginCell channel={r.channels[c.key]} />
+                          <MarginCell channel={r.channels[c.key]} row={r} />
                         </div>
                       ))}
                     </div>

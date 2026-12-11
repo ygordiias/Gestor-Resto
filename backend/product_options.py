@@ -1,15 +1,17 @@
-"""Adicionais e escolhas do produto (ex.: "Como você quer?": só o lanche / + batata / + batata + refri).
+"""Adicionais e escolhas do produto (ex.: "Como você quer?": só o lanche / + batata / + batata + refri;
+"Quer bebida?" no lanche que já vem com batata).
 
 Cada produto pode ter `option_groups` (opcional; produto sem o campo funciona como antes):
 
     {"id", "name", "required": bool, "max": int, "show_if": option_id | None,
-     "options": [{"id", "name", "price", "product_id": str | None, "includes_fries": bool}]}
+     "options": [{"id", "name", "price", "product_id": str | None}]}
 
 - `show_if`: o grupo só aparece quando aquela opção (de um grupo anterior) foi escolhida.
   Ex.: o grupo "Refrigerante" aparece só com "+ batata + refri".
 - `product_id`: produto do cadastro que a opção consome (batata do combo, o refri escolhido);
   a baixa de estoque segue a receita ou o estoque próprio desse produto.
-- `includes_fries`: a opção já traz batata (a batata de cortesia do pedido direto não entra).
+- O acompanhamento incluso no site (batata 100 g) é do produto (`site_side_product_id`),
+  não de uma opção: ver `included_side`.
 
 O preço da opção soma ao preço do lanche e é sempre o do cadastro, nunca o do navegador.
 """
@@ -85,7 +87,6 @@ def normalize_groups(data) -> list:
                 "name": oname,
                 "price": _price(ro.get("price"), oname),
                 "product_id": (str(ro.get("product_id")).strip() or None) if ro.get("product_id") else None,
-                "includes_fries": bool(ro.get("includes_fries")),
             }
             options.append(option)
         try:
@@ -195,7 +196,6 @@ def resolve(product_name: str, groups: list, choices, available: dict) -> list:
                 "group_id": g["id"], "group_name": g["name"],
                 "option_id": oid, "name": option["name"], "price": option["price"],
                 "product_id": option.get("product_id"),
-                "includes_fries": bool(option.get("includes_fries")),
             })
     return selected
 
@@ -218,7 +218,19 @@ def stock_parts(item: dict) -> list:
     return parts
 
 
-def has_combo_fries(items: list) -> bool:
-    """O pedido já tem batata de combo (alguma escolha com "inclui batata")."""
-    return any(o.get("includes_fries") for i in items or [] if i.get("status") != "cancelled"
-               for o in i.get("options") or [])
+SIDE_GROUP_ID = "acompanha"
+SIDE_GROUP_NAME = "Acompanha"
+
+
+def included_side(side_product: dict) -> dict:
+    """Acompanhamento incluso no preço do site (ex.: batata 100 g): entra no item como uma
+    escolha de R$ 0,00 ligada ao produto, para baixar no estoque e aparecer na cozinha."""
+    return {"group_id": SIDE_GROUP_ID, "group_name": SIDE_GROUP_NAME, "option_id": SIDE_GROUP_ID,
+            "name": side_product.get("name") or "", "price": 0.0, "product_id": side_product["id"],
+            "included": True}
+
+
+def side_label(name: str) -> str:
+    """"Batata 100 g" -> "batata 100 g", para o site escrever "Acompanha batata 100 g"."""
+    name = (name or "").strip()
+    return name[:1].lower() + name[1:] if name else ""

@@ -271,6 +271,10 @@ class ProductBase(BaseModel):
     counter_item: bool = False
     # Adicionais e escolhas (product_options.py). Vazio: produto sem escolhas, como antes.
     option_groups: List[dict] = []
+    # Pedido direto (site/WhatsApp): preço próprio (vazio = preço do salão) e acompanhamento
+    # incluso nesse preço (ex.: batata 100 g), que entra no pedido a R$ 0,00 e baixa no estoque.
+    site_price: Optional[float] = None
+    site_side_product_id: Optional[str] = None
 
 class Product(ProductBase):
     model_config = ConfigDict(extra="ignore")
@@ -799,9 +803,53 @@ async def _option_availability(product_ids) -> dict:
     return out
 
 
+async def _checked_site_fields(data: dict, product_id: Optional[str] = None) -> dict:
+    """Preço no site (vazio = preço do salão) e acompanhamento incluso no site."""
+    out = {}
+    if "site_price" in data:
+        raw = data["site_price"]
+        if raw in (None, ""):
+            out["site_price"] = None
+        else:
+            try:
+                price = round(float(str(raw).replace(",", ".")), 2)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="Preço no site inválido")
+            if price <= 0 or price > 100000:
+                raise HTTPException(status_code=422, detail="Preço no site deve ser maior que zero (ou deixe vazio)")
+            out["site_price"] = price
+    if "site_side_product_id" in data:
+        side = str(data["site_side_product_id"] or "").strip() or None
+        if side:
+            if side == product_id:
+                raise HTTPException(status_code=422, detail="O produto não pode acompanhar ele mesmo")
+            if not await db.products.find_one({"id": side, **NOT_DELETED}, {"_id": 0, "id": 1}):
+                raise HTTPException(status_code=422, detail="O acompanhamento escolhido não existe mais")
+        out["site_side_product_id"] = side
+    return out
+
+
+def _site_price(product: dict) -> float:
+    """Preço do pedido direto (site/WhatsApp): o do site, se preenchido; senão o do salão."""
+    site = product.get("site_price")
+    return float(site) if site not in (None, "") else float(product.get("price", 0) or 0)
+
+
+async def _site_side(product: dict) -> Optional[dict]:
+    """Produto que acompanha o lanche no site (ex.: batata 100 g), se ainda existe."""
+    side_id = product.get("site_side_product_id")
+    if not side_id:
+        return None
+    side = await db.products.find_one({"id": side_id}, {"_id": 0})
+    return side if side and not side.get("deleted") else None
+
+
 @api_router.post("/products", response_model=dict)
 async def create_product(product_data: ProductBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
     product_data.option_groups = await _checked_option_groups(product_data.option_groups)
+    site = await _checked_site_fields(product_data.model_dump(include={"site_price", "site_side_product_id"}))
+    product_data.site_price = site["site_price"]
+    product_data.site_side_product_id = site["site_side_product_id"]
     product = Product(**product_data.model_dump())
     prod_dict = product.model_dump()
     prod_dict["created_at"] = prod_dict["created_at"].isoformat()
@@ -821,6 +869,7 @@ async def update_product(product_id: str, product_data: dict, current_user: dict
             raise HTTPException(status_code=422, detail="Custo não pode ser negativo")
     if "option_groups" in product_data:
         product_data["option_groups"] = await _checked_option_groups(product_data["option_groups"], product_id)
+    product_data.update(await _checked_site_fields(product_data, product_id))
     if product_data:
         await db.products.update_one({"id": product_id}, {"$set": product_data})
     return {"message": "Product updated"}
@@ -4240,11 +4289,15 @@ async def _platform_fee_pcts() -> dict:
 
 
 def _cmv_row(product: dict, recipe: Optional[dict], detail: Optional[dict], own_stock: Optional[dict],
-             fee_pcts: dict, category: Optional[dict]) -> dict:
+             fee_pcts: dict, category: Optional[dict], side: Optional[dict] = None) -> dict:
+    """side = {"name", "cost"} do acompanhamento incluso no site (custo None se sem custo)."""
     price = float(product.get("price", 0) or 0)
     origin = cmv.product_cost(product, recipe, detail, own_stock)
     cost = origin["cost"]
-    channels = cmv.channel_margins(price, cost, fee_pcts)
+    # Pedido direto: preço do site e o custo do acompanhamento incluso (batata 100 g).
+    channels = cmv.channel_margins(price, cost, fee_pcts,
+                                   site_price=_site_price(product),
+                                   site_extra_cost=(side or {}).get("cost") if side else 0.0)
     has_recipe = bool(recipe and recipe.get("ingredients"))
     return {
         "product_id": product["id"],
@@ -4253,6 +4306,9 @@ def _cmv_row(product: dict, recipe: Optional[dict], detail: Optional[dict], own_
         "category_name": (category or {}).get("name") or "Sem categoria",
         "category_icon": (category or {}).get("icon"),
         "sale_price": price,
+        "site_price": _site_price(product),
+        "site_price_set": product.get("site_price") not in (None, ""),
+        "site_side": side,
         "cost": cost,
         "has_cost": cost is not None,
         "cost_source": origin["cost_source"],
@@ -4278,7 +4334,15 @@ async def get_product_cmv(product_id: str, current_user: dict = Depends(get_curr
     detail = await _compute_recipe_cost(recipe) if recipe else None
     own_stock = await db.stock.find_one({"product_id": product_id, **NOT_DELETED}, {"_id": 0})
     category = await db.categories.find_one({"id": product.get("category_id")}, {"_id": 0})
-    return _cmv_row(product, recipe, detail, own_stock, await _platform_fee_pcts(), category)
+    side = None
+    side_product = await _site_side(product)
+    if side_product:
+        s_recipe = await db.recipes.find_one({"product_id": side_product["id"]}, {"_id": 0})
+        s_detail = await _compute_recipe_cost(s_recipe) if s_recipe else None
+        s_stock = await db.stock.find_one({"product_id": side_product["id"], **NOT_DELETED}, {"_id": 0})
+        side = {"name": side_product.get("name", ""),
+                "cost": cmv.product_cost(side_product, s_recipe, s_detail, s_stock)["cost"]}
+    return _cmv_row(product, recipe, detail, own_stock, await _platform_fee_pcts(), category, side)
 
 
 @api_router.get("/cmv/report")
@@ -4298,11 +4362,23 @@ async def cmv_report(current_user: dict = Depends(require_role([UserRole.ADMIN])
     own_stock = {s["product_id"]: s for s in stock_items if s.get("product_id") and not s.get("deleted")}
     categories = {c["id"]: c for c in await db.categories.find({}, {"_id": 0}).to_list(None)}
     fee_pcts = await _platform_fee_pcts()
-    rows = []
+    details = {}
     for p in products:
         recipe = recipe_map.get(p["id"])
-        detail = await _compute_recipe_cost(recipe, stock_by_id, names) if recipe else None
-        rows.append(_cmv_row(p, recipe, detail, own_stock.get(p["id"]), fee_pcts, categories.get(p.get("category_id"))))
+        details[p["id"]] = await _compute_recipe_cost(recipe, stock_by_id, names) if recipe else None
+    by_id = {p["id"]: p for p in products}
+
+    def side_of(p):
+        sp = by_id.get(p.get("site_side_product_id") or "")
+        if not sp:
+            return None
+        origin = cmv.product_cost(sp, recipe_map.get(sp["id"]), details.get(sp["id"]), own_stock.get(sp["id"]))
+        return {"name": sp.get("name", ""), "cost": origin["cost"]}
+
+    rows = []
+    for p in products:
+        rows.append(_cmv_row(p, recipe_map.get(p["id"]), details[p["id"]], own_stock.get(p["id"]), fee_pcts,
+                             categories.get(p.get("category_id")), side_of(p)))
     return rows
 
 # ==================== PRODUCTION ROUTES ====================
@@ -5594,7 +5670,8 @@ async def get_public_categories():
 async def get_public_menu():
     """Retorna cardápio público (sem custo/margem)."""
     products = await db.products.find(
-        {"is_available": True, **NOT_DELETED}, _projection(PUBLIC_PRODUCT_FIELDS + ("option_groups",))
+        {"is_available": True, **NOT_DELETED},
+        _projection(PUBLIC_PRODUCT_FIELDS + ("option_groups", "site_price", "site_side_product_id"))
     ).to_list(500)
     categories = await db.categories.find({}, _projection(PUBLIC_CATEGORY_FIELDS)).to_list(100)
     # Escolhas: só nome e acréscimo das opções que podem sair agora (sem custo nem estoque).
@@ -5606,6 +5683,10 @@ async def get_public_menu():
         if groups is None:
             continue  # escolha obrigatória sem nenhuma opção disponível: produto sai do site
         view["option_groups"] = groups
+        # Preço do pedido direto e o que acompanha ("Acompanha batata 100 g").
+        view["price"] = _site_price(product)
+        side = await _site_side(product)
+        view["accompaniment"] = product_options.side_label(side["name"]) if side else None
         public.append(view)
     return {"products": public,
             "categories": _only(categories, PUBLIC_CATEGORY_FIELDS)}
@@ -5652,7 +5733,10 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
     # Validar estoque usando items como dicts compatíveis com validate_stock
     stock_items = []
     for item, product, selected in zip(order_data.items, products, selections):
-        for pid in product_options.stock_parts({"product_id": item.product_id, "options": selected}):
+        parts = product_options.stock_parts({"product_id": item.product_id, "options": selected})
+        if product.get("site_side_product_id"):
+            parts.append(product["site_side_product_id"])
+        for pid in parts:
             stock_items.append(type('obj', (object,), {
                 'product_id': pid,
                 'quantity': item.quantity,
@@ -5668,12 +5752,17 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
     # Montar items no formato do sistema existente
     order_items = []
     for item, product, selected, note in zip(order_data.items, products, selections, notes):
+        side = await _site_side(product)
+        if side:
+            # Acompanhamento incluso no preço do site (batata 100 g): R$ 0,00, baixa no estoque.
+            selected = selected + [product_options.included_side(side)]
         order_items.append({
             "id": str(uuid.uuid4()),
             "product_id": item.product_id,
             "product_name": product.get("name") or item.product_id,
             "quantity": item.quantity,
-            "unit_price": float(product.get("price", 0) or 0),
+            # Preço do pedido direto (site/WhatsApp); vazio = preço do salão.
+            "unit_price": _site_price(product),
             "type": product.get("type", "food"),
             "status": "pending",
             "notes": note,

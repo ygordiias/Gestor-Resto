@@ -27,7 +27,10 @@ export default function ClienteApp() {
         image_url: product.image_url,
         choices: selected,
         notes,
-        option_names: selectedOptions(product.option_groups, selected).map(o => o.name),
+        option_names: [
+          ...selectedOptions(product.option_groups, selected).map(o => o.name),
+          ...(product.accompaniment ? [`Acompanha ${product.accompaniment}`] : []),
+        ],
       }];
     });
   }, []);

@@ -129,7 +129,8 @@ def test_cost_source_order():
 
 def test_channel_margins():
     m = cmv.channel_margins(50.0, 20.0, {"ifood": 23, "99food": 15})
-    assert m["salao"] == {"label": "Salão", "fee_pct": 0.0, "fee": 0.0, "profit": 30.0, "margin": 60.0}
+    assert m["salao"] == {"label": "Salão", "price": 50.0, "extra_cost": 0.0, "fee_pct": 0.0, "fee": 0.0,
+                          "profit": 30.0, "margin": 60.0}
     assert m["site_whatsapp"]["profit"] == 30.0
     assert m["99food"]["fee"] == 7.5 and m["99food"]["profit"] == 22.5 and m["99food"]["margin"] == 45.0
     assert m["ifood"]["fee"] == 11.5 and m["ifood"]["profit"] == 18.5 and m["ifood"]["margin"] == 37.0
