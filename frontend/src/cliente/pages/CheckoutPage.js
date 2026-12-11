@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import FooterTecnoDias from '../components/FooterTecnoDias';
@@ -18,13 +18,15 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
   });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  // Depois de enviar, a sacola esvazia: não pode voltar ao cardápio no lugar da confirmação.
+  const sent = useRef(false);
 
   useEffect(() => {
     fetch(`${API}/api/public/config`).then(r => r.json()).then(setConfig).catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (cart.length === 0) navigate('/cliente');
+    if (cart.length === 0 && !sent.current) navigate('/cliente');
   }, [cart, navigate]);
 
   const deliveryFee = form.delivery_type === 'delivery' ? (config?.delivery_fee || 5) : 0;
@@ -67,6 +69,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
       }
 
       const data = await res.json();
+      sent.current = true;
       clearCart();
       navigate(`/cliente/confirmacao/${data.tracking_token}`);
     } catch (err) {
