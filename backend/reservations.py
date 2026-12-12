@@ -72,6 +72,9 @@ DEFAULT_SETTINGS = {
     "online_min_notice_minutes": 120,
 }
 
+# Ambientes que NUNCA ficam sem limite de pessoas (regra do restaurante).
+REQUIRED_CAPACITIES = {"externa": 20}
+
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -214,6 +217,9 @@ def _capacities(value) -> dict:
     out = {}
     for area in AREAS:
         cap = value.get(area)
+        if cap is None:
+            # A área externa nunca fica sem limite: campo em branco volta ao padrão (20).
+            cap = REQUIRED_CAPACITIES.get(area)
         out[area] = None if cap is None else _int_in(cap, f"Capacidade de {AREA_LABELS[area]}", 1, 1000)
     return out
 
