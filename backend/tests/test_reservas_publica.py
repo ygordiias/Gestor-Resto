@@ -367,6 +367,18 @@ def test_equipe_acima_da_capacidade_so_forca_com_motivo(db, clock):
     assert status == 201 and res["history"][-1]["action"] == "forced_capacity"
 
 
+def test_area_externa_nunca_fica_sem_limite(db, clock):
+    # Campo em branco na tela de configurações (null) não pode liberar a área externa.
+    status, body = as_(ADMIN, "PUT", "/api/reservations/settings",
+                       {"capacities": {"salao": None, "externa": None, "calcada": None}})
+    assert status == 200 and body["capacities"]["externa"] == 20
+    assert body["capacities"]["salao"] is None
+    antiga = {"capacities": {"salao": None, "externa": None, "calcada": None}}
+    assert reservations.settings_from_doc(antiga)["capacities"]["externa"] == 20
+    assert enviar(clock, area="externa", people=20)[0] == 201
+    assert enviar(clock, area="externa", people=1, customer_phone="16988884444")[0] == 409
+
+
 # =====================================================================
 # Ocupação e pendentes: só equipe
 # =====================================================================
