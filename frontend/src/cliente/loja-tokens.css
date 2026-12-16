@@ -1,0 +1,122 @@
+/* Tokens da loja online: valores do design aprovado (docs/design/loja-online-design).
+   Fonte única de cores, fontes, raios e sombras do site do cliente (/pedir).
+   Fontes embutidas no build (@fontsource), sem Google Fonts (LGPD). */
+@import '@fontsource-variable/bricolage-grotesque/opsz.css';
+@import '@fontsource-variable/inter/wght.css';
+
+.loja-app {
+  /* Cores */
+  --loja-fundo: #FFFAF5;          /* fundo das telas */
+  --loja-superficie: #FFFFFF;     /* cartões, campos, opções */
+  --loja-superficie-hover: #FFF4EC;
+  --loja-apoio: #FFE3D6;          /* espaço da foto, destaques */
+  --loja-borda: #EADFD3;
+  --loja-borda-suave: #F0E6DC;
+  --loja-ponto-inativo: #E3D3C4;
+  --loja-texto: #1D1B19;
+  --loja-texto-2: #4A443D;        /* texto de apoio mais forte */
+  --loja-texto-suave: #6B645C;    /* legendas, rótulos */
+  --loja-destaque: #C2410C;       /* botões, preços, links */
+  --loja-destaque-hover: #9A3412;
+  --loja-sobre-destaque: #FFFFFF;
+  --loja-escuro: #1D1B19;         /* chip ativo, selo OBRIGATÓRIO */
+  --loja-ok: #15803D;             /* texto "Aberto agora" */
+  --loja-ok-ponto: #4ADE80;
+  --loja-ok-fundo: #DCFCE7;
+  --loja-ok-texto: #166534;
+  --loja-info-fundo: #DBEAFE;
+  --loja-info-texto: #1E40AF;
+  --loja-aviso-fundo: #FFF4EC;
+  --loja-aviso-texto: #9A3412;
+  --loja-erro-fundo: #FEF2F2;
+  --loja-erro-texto: #B91C1C;
+
+  /* Fontes */
+  --loja-fonte-titulo: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', system-ui, sans-serif;
+  --loja-fonte-texto: 'Inter Variable', Inter, system-ui, sans-serif;
+
+  /* Raios */
+  --loja-raio-xs: 8px;
+  --loja-raio-sm: 10px;
+  --loja-raio-md: 12px;
+  --loja-raio-lg: 14px;
+  --loja-raio-xl: 16px;
+  --loja-raio-2xl: 18px;
+  --loja-raio-pilula: 22px;
+
+  /* Sombras */
+  --loja-sombra-cartao: 0 4px 18px rgba(60, 30, 10, .08);
+  --loja-sombra-botao: 0 10px 30px rgba(194, 65, 12, .30);
+  --loja-sombra-painel: 0 30px 80px rgba(60, 30, 10, .25);
+  --loja-anel-foco: 0 0 0 6px rgba(194, 65, 12, .18);
+
+  /* Medidas */
+  --loja-largura: 520px;          /* coluna do celular, centralizada em telas largas */
+  --loja-toque: 44px;             /* alvo mínimo de toque */
+
+  background: var(--loja-fundo);
+  color: var(--loja-texto);
+  font-family: var(--loja-fonte-texto);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+.loja-app a { color: var(--loja-destaque); }
+.loja-app a:hover { color: var(--loja-destaque-hover); }
+.loja-app :focus-visible { outline: 2px solid var(--loja-destaque); outline-offset: 2px; }
+
+.loja-titulo {
+  font-family: var(--loja-fonte-titulo);
+  font-weight: 800;
+  color: var(--loja-texto);
+  margin: 0;
+}
+
+/* Cabeçalho do cardápio: nome da loja das Configurações. */
+.loja-cabecalho {
+  padding: 20px 20px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.loja-marca {
+  font-family: var(--loja-fonte-titulo);
+  font-weight: 800;
+  font-size: 28px;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  margin: 0;
+}
+.loja-marca-sub { font-size: 12px; color: var(--loja-texto-suave); margin-top: 2px; }
+
+/* Topo das telas internas: voltar redondo + título. */
+.loja-topo {
+  padding: 16px 16px 4px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.loja-topo h1 { font-size: 26px; }
+.loja-voltar {
+  flex: none;
+  width: var(--loja-toque);
+  height: var(--loja-toque);
+  border-radius: var(--loja-raio-pilula);
+  border: 1px solid var(--loja-borda);
+  background: transparent;
+  color: var(--loja-texto);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.loja-voltar:hover { background: var(--loja-superficie-hover); }
+
+/* Rodapé discreto (o design não tem rodapé): só o crédito. */
+.loja-rodape {
+  text-align: center;
+  padding: 24px 16px 32px;
+  color: var(--loja-texto-suave);
+  font-size: 12px;
+}

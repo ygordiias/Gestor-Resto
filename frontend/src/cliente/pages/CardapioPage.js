@@ -7,6 +7,7 @@ import FooterTecnoDias from '../components/FooterTecnoDias';
 import StoreStatusBanner from '../components/StoreStatusBanner';
 import ProdutoSheet from '../components/ProdutoSheet';
 import { hasChoices } from '../escolhas';
+import LojaCabecalho from '../components/LojaCabecalho';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -39,12 +40,7 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
 
   return (
     <>
-      <header className="emaus-header">
-        <h1 className="emaus-title text-xl font-bold text-center">Gestor Resto</h1>
-        <p className="text-center text-xs mt-0.5" style={{ color: 'var(--emaus-text-muted)' }}>
-          Cardapio Digital
-        </p>
-      </header>
+      <LojaCabecalho />
 
       <StoreStatusBanner config={config} />
 

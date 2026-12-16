@@ -1,19 +1,17 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Minus, Plus, Trash2 } from 'lucide-react';
+import { Minus, Plus, Trash2 } from 'lucide-react';
 import FooterTecnoDias from '../components/FooterTecnoDias';
+import { money } from '../escolhas';
+import { loja } from '../rotas';
+import LojaTopo from '../components/LojaTopo';
 
 export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCart }) {
   const navigate = useNavigate();
 
   return (
     <>
-      <header className="emaus-header flex items-center gap-3">
-        <button onClick={() => navigate('/cliente')} data-testid="back-to-menu">
-          <ArrowLeft size={22} style={{ color: 'var(--emaus-gold)' }} />
-        </button>
-        <h1 className="emaus-title text-lg font-bold">Carrinho</h1>
-      </header>
+      <LojaTopo titulo="Sua sacola" onVoltar={() => navigate(loja())} testId="back-to-menu" />
 
       <main className="px-4 py-4 pb-32">
         {cart.length === 0 ? (
@@ -21,7 +19,7 @@ export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCar
             <p className="text-lg mb-2" style={{ color: 'var(--emaus-text-muted)' }}>Carrinho vazio</p>
             <button
               className="emaus-btn emaus-btn-outline"
-              onClick={() => navigate('/cliente')}
+              onClick={() => navigate(loja())}
             >
               Ver cardapio
             </button>
@@ -57,7 +55,7 @@ export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCar
                       <p className="text-xs" style={{ color: 'var(--emaus-gold-light)' }}>Obs.: {item.notes}</p>
                     )}
                     <p className="text-sm font-bold" style={{ color: 'var(--emaus-gold)' }}>
-                      R$ {(item.price * item.quantity).toFixed(2)}
+                      {money(item.price * item.quantity)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -102,12 +100,12 @@ export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCar
           <div className="flex justify-between mb-3">
             <span style={{ color: 'var(--emaus-text-muted)' }}>Total</span>
             <span className="text-lg font-bold" style={{ color: 'var(--emaus-gold)' }}>
-              R$ {cartTotal.toFixed(2)}
+              {money(cartTotal)}
             </span>
           </div>
           <button
             className="emaus-btn emaus-btn-primary w-full text-base"
-            onClick={() => navigate('/cliente/checkout')}
+            onClick={() => navigate(loja('/checkout'))}
             data-testid="go-checkout"
           >
             Finalizar pedido

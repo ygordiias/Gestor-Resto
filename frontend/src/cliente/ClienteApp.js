@@ -6,6 +6,7 @@ import CheckoutPage from './pages/CheckoutPage';
 import ConfirmacaoPage from './pages/ConfirmacaoPage';
 import AcompanharPage from './pages/AcompanharPage';
 import { lineKey, selectedOptions, unitPrice } from './escolhas';
+import { LojaConfigProvider } from './LojaConfig';
 import './emaus-theme.css';
 
 export default function ClienteApp() {
@@ -48,7 +49,8 @@ export default function ClienteApp() {
   const cartTotal = cart.reduce((sum, i) => sum + i.price * i.quantity, 0);
 
   return (
-    <div className="emaus-app">
+    <LojaConfigProvider>
+    <div className="loja-app emaus-app">
       <Routes>
         <Route
           path="/"
@@ -85,5 +87,6 @@ export default function ClienteApp() {
         <Route path="/acompanhar/:codigo" element={<AcompanharPage />} />
       </Routes>
     </div>
+    </LojaConfigProvider>
   );
 }

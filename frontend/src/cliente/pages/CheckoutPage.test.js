@@ -52,11 +52,11 @@ test('depois de confirmar, vai para a confirmação e não volta ao cardápio', 
   });
   await act(async () => { q('submit-order').click(); });
 
-  expect(mockNavigate).toHaveBeenCalledWith('/cliente/confirmacao/tok-123');
-  expect(mockNavigate).not.toHaveBeenCalledWith('/cliente');
+  expect(mockNavigate).toHaveBeenCalledWith('/pedir/confirmacao/tok-123');
+  expect(mockNavigate).not.toHaveBeenCalledWith('/pedir');
 });
 
 test('sacola vazia sem pedido enviado continua voltando ao cardápio', async () => {
   await act(async () => { root.render(<Sacola inicial={[]} />); });
-  expect(mockNavigate).toHaveBeenCalledWith('/cliente');
+  expect(mockNavigate).toHaveBeenCalledWith('/pedir');
 });

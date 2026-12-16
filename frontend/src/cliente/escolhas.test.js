@@ -1,4 +1,4 @@
-import { visibleGroups, toggleOption, missingGroup, unitPrice, lineKey, selectedOptions } from './escolhas';
+import { visibleGroups, toggleOption, missingGroup, unitPrice, lineKey, selectedOptions, money } from './escolhas';
 
 const GROUPS = [
   { id: 'g-como', name: 'Como você quer?', required: true, max: 1, show_if: null, options: [
@@ -56,4 +56,11 @@ test('mesma escolha e observação viram a mesma linha da sacola', () => {
   const a = lineKey('p', { b: ['2', '1'], a: ['x'] }, ' sem cebola ');
   expect(a).toBe(lineKey('p', { a: ['x'], b: ['1', '2'] }, 'sem cebola'));
   expect(a).not.toBe(lineKey('p', { a: ['x'], b: ['1', '2'] }, ''));
+});
+
+test('preço do site sempre com vírgula', () => {
+  expect(money(12)).toBe('R$ 12,00');
+  expect(money(7.5)).toBe('R$ 7,50');
+  expect(money('50.5')).toBe('R$ 50,50');
+  expect(money(null)).toBe('R$ 0,00');
 });

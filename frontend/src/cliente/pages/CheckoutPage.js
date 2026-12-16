@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import StoreStatusBanner, { storeIsClosed } from '../components/StoreStatusBanner';
 import FooterTecnoDias from '../components/FooterTecnoDias';
+import { money } from '../escolhas';
+import { loja } from '../rotas';
+import LojaTopo from '../components/LojaTopo';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -28,7 +31,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
   }, []);
 
   useEffect(() => {
-    if (cart.length === 0 && !sent.current) navigate('/cliente');
+    if (cart.length === 0 && !sent.current) navigate(loja());
   }, [cart, navigate]);
 
   // Bairros e taxas vêm das Configurações (sem bairro cadastrado, só retirada).
@@ -80,7 +83,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
       const data = await res.json();
       sent.current = true;
       clearCart();
-      navigate(`/cliente/confirmacao/${data.tracking_token}`);
+      navigate(loja(`/confirmacao/${data.tracking_token}`));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -92,12 +95,8 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
 
   return (
     <>
-      <header className="emaus-header flex items-center gap-3">
-        <button onClick={() => navigate('/cliente/carrinho')} data-testid="back-to-cart">
-          <ArrowLeft size={22} style={{ color: 'var(--emaus-gold)' }} />
-        </button>
-        <h1 className="emaus-title text-lg font-bold">Finalizar Pedido</h1>
-      </header>
+      <LojaTopo titulo="Finalizar pedido" onVoltar={() => navigate(loja('/carrinho'))}
+        rotuloVoltar="Voltar à sacola" testId="back-to-cart" />
 
       <StoreStatusBanner config={config} />
 
@@ -143,7 +142,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
               onChange={e => set('delivery_zone_id', e.target.value)} data-testid="input-zone">
               <option value="">Escolha o bairro</option>
               {zones.map(z => (
-                <option key={z.id} value={z.id}>{z.name} · entrega R$ {z.fee.toFixed(2)}</option>
+                <option key={z.id} value={z.id}>{z.name} · entrega {money(z.fee)}</option>
               ))}
             </select>
             <label className="emaus-label">Endereço</label>
@@ -189,18 +188,18 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
                 {i.quantity}x {i.name}
                 {i.option_names?.length > 0 && <span className="block text-xs">{i.option_names.join(' · ')}</span>}
               </span>
-              <span style={{ color: 'var(--emaus-cream)' }}>R$ {(i.price * i.quantity).toFixed(2)}</span>
+              <span style={{ color: 'var(--emaus-cream)' }}>{money(i.price * i.quantity)}</span>
             </div>
           ))}
           {form.delivery_type === 'delivery' && zone && (
             <div className="flex justify-between text-sm mt-2 pt-2" style={{ borderTop: '1px solid var(--emaus-border)' }}>
               <span style={{ color: 'var(--emaus-text-muted)' }}>Taxa de entrega</span>
-              <span style={{ color: 'var(--emaus-cream)' }}>R$ {deliveryFee.toFixed(2)}</span>
+              <span style={{ color: 'var(--emaus-cream)' }}>{money(deliveryFee)}</span>
             </div>
           )}
           <div className="flex justify-between mt-2 pt-2 font-bold" style={{ borderTop: '1px solid var(--emaus-border)' }}>
             <span style={{ color: 'var(--emaus-gold)' }}>Total</span>
-            <span style={{ color: 'var(--emaus-gold)' }}>R$ {total.toFixed(2)}</span>
+            <span style={{ color: 'var(--emaus-gold)' }}>{money(total)}</span>
           </div>
         </div>
 

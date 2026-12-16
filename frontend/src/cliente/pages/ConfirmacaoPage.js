@@ -4,6 +4,8 @@ import { CheckCircle, MessageCircle, Search } from 'lucide-react';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 import { fetchPedido, PEDIDO_NAO_ENCONTRADO, statusLabel } from '../pedidoPublico';
 import { siteWhatsAppMessage, trackingLinkFromToken } from '../../lib/siteOrderLink';
+import { money } from '../escolhas';
+import { loja } from '../rotas';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -50,7 +52,7 @@ export default function ConfirmacaoPage() {
     return (
       <div className="emaus-app flex flex-col items-center justify-center min-h-screen gap-4 px-4">
         <p style={{ color: 'var(--emaus-text-muted)' }} data-testid="order-not-found">{PEDIDO_NAO_ENCONTRADO}</p>
-        <button className="emaus-btn emaus-btn-outline" onClick={() => navigate('/cliente')}>
+        <button className="emaus-btn emaus-btn-outline" onClick={() => navigate(loja())}>
           Voltar ao cardapio
         </button>
       </div>
@@ -90,7 +92,7 @@ export default function ConfirmacaoPage() {
           <div className="flex justify-between mt-2 pt-2 font-bold"
             style={{ borderTop: '1px solid var(--emaus-border)' }}>
             <span style={{ color: 'var(--emaus-gold)' }}>Total</span>
-            <span style={{ color: 'var(--emaus-gold)' }}>R$ {order.total.toFixed(2)}</span>
+            <span style={{ color: 'var(--emaus-gold)' }}>{money(order.total)}</span>
           </div>
         </div>
 
@@ -110,7 +112,7 @@ export default function ConfirmacaoPage() {
         {/* Acompanhar */}
         <button
           className="emaus-btn emaus-btn-outline w-full"
-          onClick={() => navigate(`/cliente/acompanhar/${codigo}`)}
+          onClick={() => navigate(loja(`/acompanhar/${codigo}`))}
           data-testid="track-btn"
         >
           <Search size={18} /> Acompanhar pedido
@@ -119,7 +121,7 @@ export default function ConfirmacaoPage() {
         {/* Novo pedido */}
         <button
           className="emaus-btn emaus-btn-outline w-full"
-          onClick={() => navigate('/cliente')}
+          onClick={() => navigate(loja())}
         >
           Fazer novo pedido
         </button>

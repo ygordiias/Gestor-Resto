@@ -1,5 +1,6 @@
 import React from 'react';
 import { Plus } from 'lucide-react';
+import { money } from '../escolhas';
 
 // Tocar no cartão abre a folha do produto (escolhas e observação).
 // O "+" adiciona direto quando o produto não tem escolhas.
@@ -31,7 +32,7 @@ export default function ProdutoCard({ product, onAdd, onOpen }) {
         </div>
       </button>
       <div className="px-3 pb-3 flex items-center justify-between">
-        <span className="font-bold" style={{ color: 'var(--emaus-gold)' }}>R$ {product.price.toFixed(2)}</span>
+        <span className="font-bold" style={{ color: 'var(--emaus-gold)' }}>{money(product.price)}</span>
         <button
           className="emaus-btn-primary"
           style={{ padding: '0.4rem 0.65rem', borderRadius: '8px', fontSize: '0.8rem' }}

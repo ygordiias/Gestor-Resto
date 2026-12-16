@@ -26,6 +26,7 @@ import BotPage from './pages/BotPage';
 import FinanceiroPage from './pages/FinanceiroPage';
 import ProductionPage from './pages/ProductionPage';
 import ClienteApp from './cliente/ClienteApp';
+import RedirecionaLoja from './cliente/RedirecionaLoja';
 import ReservarPage from './reservar/ReservarPage';
 import PrivacidadePage from './reservar/PrivacidadePage';
 import GrillPage from './pages/GrillPage';
@@ -89,7 +90,9 @@ function AppRoutes() {
   return (
     <Routes>
       {/* Frontend Cliente — público, sem auth */}
-      <Route path="/cliente/*" element={<ClienteApp />} />
+      <Route path="/pedir/*" element={<ClienteApp />} />
+      {/* Links antigos da loja continuam valendo (decisão 0001). */}
+      <Route path="/cliente/*" element={<RedirecionaLoja />} />
       {/* Página pública de reservas (link da bio) e política de privacidade: sem login */}
       <Route path="/reservar" element={<ReservarPage />} />
       <Route path="/privacidade" element={<PrivacidadePage />} />
