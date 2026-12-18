@@ -9,6 +9,7 @@ import { hasChoices } from '../escolhas';
 import LojaCabecalho from '../components/LojaCabecalho';
 import { useLojaConfig } from '../LojaConfig';
 import { filtrarProdutos } from '../busca';
+import Destaques from '../components/Destaques';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -39,6 +40,8 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
       <LojaCabecalho />
 
       <StoreStatusBanner config={config} />
+
+      <Destaques produtos={products} onPedir={setOpen} />
 
       <div className="px-4 py-3">
         <label className="loja-busca mb-3">

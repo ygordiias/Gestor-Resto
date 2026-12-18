@@ -40,3 +40,18 @@ test('parseMoney', () => {
   expect(parseMoney('')).toBeNull();
   expect(parseMoney(null)).toBeNull();
 });
+
+test('destaque no site: liga com o texto do selo; desligado não guarda selo', () => {
+  const ligado = buildProductPayload({ ...base, site_featured: true, site_featured_label: '  PROMOÇÃO   DO DIA ' }).data;
+  expect(ligado.site_featured).toBe(true);
+  expect(ligado.site_featured_label).toBe('PROMOÇÃO DO DIA');
+  expect(buildProductPayload({ ...base, site_featured: true, site_featured_label: '' }).data.site_featured_label).toBeNull();
+  const desligado = buildProductPayload({ ...base, site_featured: false, site_featured_label: 'NOVO' }).data;
+  expect(desligado.site_featured).toBe(false);
+  expect(desligado.site_featured_label).toBeNull();
+});
+
+test('selo do destaque com mais de 20 letras é recusado', () => {
+  expect(buildProductPayload({ ...base, site_featured: true, site_featured_label: 'X'.repeat(21) }).error)
+    .toMatch(/no máximo 20 letras/);
+});

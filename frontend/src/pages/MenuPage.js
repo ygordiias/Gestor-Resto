@@ -19,7 +19,7 @@ import { DeleteReasonDialog, DeletedItemsList } from '../components/SoftDelete';
 import { COST_SOURCE_LABEL } from '../lib/cmv';
 import { cn, formatCurrency } from '../lib/utils';
 import { toast } from 'sonner';
-import { buildProductPayload } from '../lib/productForm';
+import { buildProductPayload, SELO_MAX } from '../lib/productForm';
 import { 
   Plus, 
   Pencil, 
@@ -126,6 +126,8 @@ export default function MenuPage() {
         counter_item: !!product.counter_item,
         site_price: product.site_price != null ? product.site_price.toString() : '',
         site_side_product_id: product.site_side_product_id || '',
+        site_featured: !!product.site_featured,
+        site_featured_label: product.site_featured_label || '',
       });
     } else {
       setEditingProduct(null);
@@ -142,6 +144,8 @@ export default function MenuPage() {
         counter_item: false,
         site_price: '',
         site_side_product_id: '',
+        site_featured: false,
+        site_featured_label: '',
       });
     }
     setIsProductDialogOpen(true);
@@ -417,6 +421,11 @@ export default function MenuPage() {
                             {product.is_available ? 'Disponível' : 'Indisponível'}
                           </Badge>
                           {product.counter_item && <Badge variant="outline">Balcão</Badge>}
+                          {product.site_featured && (
+                            <Badge variant="outline" data-testid={`site-featured-${product.id}`}>
+                              Destaque no site{product.site_featured_label ? `: ${product.site_featured_label}` : ''}
+                            </Badge>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -739,6 +748,33 @@ export default function MenuPage() {
                     <p className="text-xs text-muted-foreground">
                       Entregue na hora (água, trufa...): não vai para Cozinha, Bar nem Churrasqueira e não paga os 10%.
                     </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Switch
+                    id="product-site-featured"
+                    checked={!!productForm.site_featured}
+                    onCheckedChange={(v) => setProductForm({ ...productForm, site_featured: v })}
+                    data-testid="product-site-featured"
+                  />
+                  <div className="flex-1 space-y-2">
+                    <Label htmlFor="product-site-featured">Destaque no site</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Aparece no carrossel do topo da loja. Sem nenhum produto marcado, o carrossel não aparece.
+                    </p>
+                    {productForm.site_featured && (
+                      <div className="space-y-1">
+                        <Label htmlFor="product-site-featured-label">Texto do selo (até {SELO_MAX} letras)</Label>
+                        <Input
+                          id="product-site-featured-label"
+                          maxLength={SELO_MAX}
+                          placeholder="Ex.: PROMOÇÃO, NOVO (vazio = DESTAQUE)"
+                          value={productForm.site_featured_label}
+                          onChange={(e) => setProductForm({ ...productForm, site_featured_label: e.target.value })}
+                          data-testid="product-site-featured-label"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

@@ -275,6 +275,9 @@ class ProductBase(BaseModel):
     # incluso nesse preço (ex.: batata 100 g), que entra no pedido a R$ 0,00 e baixa no estoque.
     site_price: Optional[float] = None
     site_side_product_id: Optional[str] = None
+    # Destaque no site: entra no carrossel do topo da loja, com o texto curto do selo (ex.: PROMOÇÃO).
+    site_featured: bool = False
+    site_featured_label: Optional[str] = None
 
 class Product(ProductBase):
     model_config = ConfigDict(extra="ignore")
@@ -803,6 +806,9 @@ async def _option_availability(product_ids) -> dict:
     return out
 
 
+SITE_FEATURED_LABEL_MAX = 20
+
+
 async def _checked_site_fields(data: dict, product_id: Optional[str] = None) -> dict:
     """Preço no site (vazio = preço do salão) e acompanhamento incluso no site."""
     out = {}
@@ -826,6 +832,14 @@ async def _checked_site_fields(data: dict, product_id: Optional[str] = None) -> 
             if not await db.products.find_one({"id": side, **NOT_DELETED}, {"_id": 0, "id": 1}):
                 raise HTTPException(status_code=422, detail="O acompanhamento escolhido não existe mais")
         out["site_side_product_id"] = side
+    if "site_featured" in data:
+        out["site_featured"] = data["site_featured"] is True
+    if "site_featured_label" in data:
+        label = " ".join(str(data["site_featured_label"] or "").split())
+        if len(label) > SITE_FEATURED_LABEL_MAX:
+            raise HTTPException(status_code=422,
+                                detail=f"Texto do selo do destaque: no máximo {SITE_FEATURED_LABEL_MAX} letras")
+        out["site_featured_label"] = label or None
     return out
 
 
@@ -847,9 +861,10 @@ async def _site_side(product: dict) -> Optional[dict]:
 @api_router.post("/products", response_model=dict)
 async def create_product(product_data: ProductBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
     product_data.option_groups = await _checked_option_groups(product_data.option_groups)
-    site = await _checked_site_fields(product_data.model_dump(include={"site_price", "site_side_product_id"}))
-    product_data.site_price = site["site_price"]
-    product_data.site_side_product_id = site["site_side_product_id"]
+    site = await _checked_site_fields(product_data.model_dump(
+        include={"site_price", "site_side_product_id", "site_featured", "site_featured_label"}))
+    for k, v in site.items():
+        setattr(product_data, k, v)
     product = Product(**product_data.model_dump())
     prod_dict = product.model_dump()
     prod_dict["created_at"] = prod_dict["created_at"].isoformat()
@@ -5671,7 +5686,8 @@ async def get_public_menu():
     """Retorna cardápio público (sem custo/margem)."""
     products = await db.products.find(
         {"is_available": True, **NOT_DELETED},
-        _projection(PUBLIC_PRODUCT_FIELDS + ("option_groups", "site_price", "site_side_product_id"))
+        _projection(PUBLIC_PRODUCT_FIELDS + ("option_groups", "site_price", "site_side_product_id",
+                                             "site_featured", "site_featured_label"))
     ).to_list(500)
     categories = await db.categories.find({}, _projection(PUBLIC_CATEGORY_FIELDS)).to_list(100)
     # Escolhas: só nome e acréscimo das opções que podem sair agora (sem custo nem estoque).
@@ -5687,6 +5703,9 @@ async def get_public_menu():
         view["price"] = _site_price(product)
         side = await _site_side(product)
         view["accompaniment"] = product_options.side_label(side["name"]) if side else None
+        # Destaque no carrossel do topo (sem produto marcado, o carrossel não aparece).
+        view["featured"] = product.get("site_featured") is True
+        view["featured_label"] = (product.get("site_featured_label") or "DESTAQUE") if view["featured"] else None
         public.append(view)
     return {"products": public,
             "categories": _only(categories, PUBLIC_CATEGORY_FIELDS)}
