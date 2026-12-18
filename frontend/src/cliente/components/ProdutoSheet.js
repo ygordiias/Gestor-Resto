@@ -5,10 +5,11 @@ import { visibleGroups, toggleOption, missingGroup, unitPrice, money } from '../
 const NOTES_MAX = 140;
 
 // Folha do produto: escolhas ("Como você quer?", refrigerante, adicionais), observação e quantidade.
-export default function ProdutoSheet({ product, onClose, onAdd }) {
-  const [selected, setSelected] = useState({});
-  const [notes, setNotes] = useState('');
-  const [quantity, setQuantity] = useState(1);
+// inicial (opcional): editar uma linha da sacola, com escolhas, observação e quantidade já marcadas.
+export default function ProdutoSheet({ product, onClose, onAdd, inicial }) {
+  const [selected, setSelected] = useState(inicial?.selected || {});
+  const [notes, setNotes] = useState(inicial?.notes || '');
+  const [quantity, setQuantity] = useState(inicial?.quantity || 1);
   const [warning, setWarning] = useState('');
   const groups = product.option_groups || [];
   const price = unitPrice(product, selected);
@@ -126,7 +127,7 @@ export default function ProdutoSheet({ product, onClose, onAdd }) {
               </button>
             </div>
             <button className="emaus-btn emaus-btn-primary flex-1 text-base" onClick={add} data-testid="sheet-add">
-              Adicionar · {money(price * quantity)}
+              {inicial ? 'Salvar' : 'Adicionar'} · {money(price * quantity)}
             </button>
           </div>
         </div>

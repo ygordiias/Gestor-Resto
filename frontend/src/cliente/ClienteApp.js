@@ -1,12 +1,12 @@
 import React, { useState, useCallback } from 'react';
-import { Routes, Route, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import CardapioPage from './pages/CardapioPage';
-import CarrinhoPage from './pages/CarrinhoPage';
-import CheckoutPage from './pages/CheckoutPage';
+import SacolaPage from './pages/SacolaPage';
 import ConfirmacaoPage from './pages/ConfirmacaoPage';
 import AcompanharPage from './pages/AcompanharPage';
 import { lineKey, selectedOptions, unitPrice } from './escolhas';
 import { LojaConfigProvider } from './LojaConfig';
+import { loja } from './rotas';
 import './emaus-theme.css';
 
 export default function ClienteApp() {
@@ -28,21 +28,21 @@ export default function ClienteApp() {
         image_url: product.image_url,
         choices: selected,
         notes,
-        option_names: [
-          ...selectedOptions(product.option_groups, selected).map(o => o.name),
-          ...(product.accompaniment ? [`Acompanha ${product.accompaniment}`] : []),
-        ],
+        option_names: selectedOptions(product.option_groups, selected).map(o => o.name),
+        accompaniment: product.accompaniment || null,
+        product, // para "Editar" na sacola reabrir as escolhas
       }];
     });
   }, []);
 
-  const updateQuantity = useCallback((key, delta) => {
-    setCart(prev =>
-      prev
-        .map(i => (i.key === key ? { ...i, quantity: i.quantity + delta } : i))
-        .filter(i => i.quantity > 0)
-    );
-  }, []);
+  const removeLine = useCallback((key) => setCart(prev => prev.filter(i => i.key !== key)), []);
+
+  // "Editar" na sacola: tira a linha antiga e põe a nova (que pode juntar com outra igual).
+  const replaceLine = useCallback((key, product, opts) => {
+    setCart(prev => prev.filter(i => i.key !== key));
+    addToCart(product, opts);
+  }, [addToCart]);
+
 
   const clearCart = useCallback(() => setCart([]), []);
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
@@ -65,24 +65,17 @@ export default function ClienteApp() {
         <Route
           path="/carrinho"
           element={<div className="loja-coluna">
-            <CarrinhoPage
+            <SacolaPage
               cart={cart}
               cartTotal={cartTotal}
-              updateQuantity={updateQuantity}
+              removeLine={removeLine}
+              replaceLine={replaceLine}
               clearCart={clearCart}
             />
           </div>}
         />
-        <Route
-          path="/checkout"
-          element={<div className="loja-coluna">
-            <CheckoutPage
-              cart={cart}
-              cartTotal={cartTotal}
-              clearCart={clearCart}
-            />
-          </div>}
-        />
+        {/* A finalização agora fica na própria sacola (design). Links antigos continuam valendo. */}
+        <Route path="/checkout" element={<Navigate to={loja('/carrinho')} replace />} />
         <Route path="/confirmacao/:codigo" element={<div className="loja-coluna"><ConfirmacaoPage /></div>} />
         <Route path="/acompanhar/:codigo" element={<div className="loja-coluna"><AcompanharPage /></div>} />
       </Routes>

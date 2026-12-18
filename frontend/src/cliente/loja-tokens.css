@@ -281,3 +281,76 @@
   .loja-destaque-seta.esq { left: 16px; }
   .loja-destaque-seta.dir { right: 16px; }
 }
+
+/* Sacola (design Sacola.dc.html). */
+.loja-sacola { padding-bottom: 120px; }
+.loja-h2 { margin: 0; padding: 0; font-family: var(--loja-fonte-titulo); font-size: 20px; font-weight: 700; color: var(--loja-texto); }
+.loja-link {
+  border: 0; background: transparent; padding: 0; cursor: pointer; min-height: 32px;
+  font: 600 13px var(--loja-fonte-texto); color: var(--loja-destaque);
+}
+.loja-link:hover { color: var(--loja-destaque-hover); text-decoration: underline; }
+.loja-link-suave { font-weight: 400; color: var(--loja-texto-suave); }
+.loja-ajuda { font-size: 13px; color: var(--loja-texto-suave); line-height: 1.4; margin: 0; }
+.loja-campo { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--loja-texto-suave); }
+.loja-input {
+  box-sizing: border-box; width: 100%; height: 50px; padding: 0 14px;
+  border-radius: var(--loja-raio-md); border: 1px solid var(--loja-borda); background: var(--loja-superficie);
+  color: var(--loja-texto); font: 400 15px var(--loja-fonte-texto);
+}
+.loja-input:focus { outline: none; border-color: var(--loja-destaque); box-shadow: var(--loja-anel-foco); }
+.loja-sacola-itens { padding: 16px 20px 0; display: flex; flex-direction: column; gap: 10px; }
+.loja-sacola-item { display: flex; gap: 12px; padding: 14px; border-radius: var(--loja-raio-lg); background: var(--loja-superficie); }
+.loja-sacola-qtd {
+  width: 28px; height: 28px; flex: none; border-radius: var(--loja-raio-xs); border: 1px solid var(--loja-borda);
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px;
+}
+.loja-sacola-item-info { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.loja-sacola-item-nome { font-weight: 700; font-size: 16px; }
+.loja-sacola-item-opcoes { font-size: 13px; color: var(--loja-texto-suave); line-height: 1.4; }
+.loja-sacola-item-obs { font-size: 13px; color: var(--loja-destaque); line-height: 1.4; }
+.loja-sacola-item-acoes { display: flex; gap: 16px; margin-top: 4px; }
+.loja-sacola-item-preco { font-weight: 700; font-size: 15px; white-space: nowrap; }
+.loja-sacola-cortesia {
+  display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: var(--loja-raio-lg);
+  border: 1px dashed var(--loja-destaque); font-size: 14px;
+}
+.loja-sacola-cortesia > div:first-child { flex: 1; }
+.loja-sacola-gratis { font-weight: 700; color: var(--loja-destaque); }
+.loja-sacola-mais { align-self: flex-start; min-height: 44px; font-size: 14px; }
+.loja-sacola-secao { padding: 22px 20px 0; display: flex; flex-direction: column; gap: 10px; border: 0; margin: 0; min-width: 0; }
+.loja-sacola-secao + .loja-sacola-secao { padding-top: 26px; }
+.loja-sacola-titulo-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.loja-sacola-cartao {
+  display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: var(--loja-raio-lg);
+  background: var(--loja-superficie); color: var(--loja-destaque);
+}
+.loja-sacola-cartao > div { flex: 1; display: flex; flex-direction: column; gap: 2px; color: var(--loja-texto); }
+.loja-sacola-cartao-titulo { font-weight: 600; font-size: 15px; }
+/* legend fora da borda do fieldset ignora o padding: flutuando, entra no fluxo como um título comum. */
+.loja-sacola-pagamento legend { float: left; width: 100%; margin-bottom: 4px; }
+.loja-opcao {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; border-radius: var(--loja-raio-md);
+  background: var(--loja-superficie); border: 1px solid var(--loja-borda); font-size: 15px; cursor: pointer;
+}
+.loja-opcao input { width: 20px; height: 20px; accent-color: var(--loja-destaque); margin: 0; }
+.loja-sacola-totais {
+  margin: 26px 20px 0; padding: 16px; border-radius: var(--loja-raio-lg); border: 1px solid var(--loja-borda);
+  display: flex; flex-direction: column; gap: 10px; font-size: 15px;
+}
+.loja-sacola-totais > div { display: flex; justify-content: space-between; gap: 12px; }
+.loja-sacola-totais > div > span:first-child { color: var(--loja-texto-2); }
+.loja-sacola-linha { height: 1px; background: var(--loja-apoio); }
+.loja-sacola-totais > .loja-sacola-total { font-weight: 800; font-size: 18px; }
+.loja-sacola-totais > .loja-sacola-total > span:first-child { color: var(--loja-texto); }
+.loja-sacola-barra { padding: 14px 16px 24px; background: var(--loja-fundo); }
+.loja-erro {
+  margin: 0 0 10px; padding: 10px 12px; border-radius: var(--loja-raio-sm);
+  background: var(--loja-erro-fundo); color: var(--loja-erro-texto); font-size: 14px; font-weight: 600;
+}
+.loja-botao-principal {
+  width: 100%; height: 58px; border: 0; border-radius: var(--loja-raio-xl); cursor: pointer;
+  background: var(--loja-destaque); color: var(--loja-sobre-destaque); font: 700 17px var(--loja-fonte-texto);
+}
+.loja-botao-principal:hover { background: var(--loja-destaque-hover); }
+.loja-botao-principal:disabled { opacity: .55; cursor: not-allowed; }
