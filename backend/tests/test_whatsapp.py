@@ -6,7 +6,7 @@
   aviso único por espera (5 min), com texto de loja fechada quando fechada.
 - Atendente (admin e caixa) assume, responde (janela de 24 h), devolve, encerra.
 - Status do pedido pelo telefone (com/sem +55, com/sem 9º dígito), só status e Nº.
-- Áudio/foto, limpeza depois de 90 dias, nada de dado pessoal fora de admin/caixa.
+- Áudio/foto, limpeza depois de 30 dias, nada de dado pessoal fora de admin/caixa.
 Nenhuma chamada sai para a internet: o envio para a Meta é substituído.
 Rodar: cd backend && python -m pytest tests/test_whatsapp.py
 """
@@ -25,7 +25,7 @@ from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
 from bot import rotas as bot_rotas
 from bot import telefone as tel
-from whatsapp import atendimento, meta
+from whatsapp import atendimento, meta, privacidade
 
 ADMIN = {"id": "u-admin", "name": "Admin Bia", "email": "admin@x", "role": "admin", "is_active": True}
 CAIXA = {"id": "u-caixa", "name": "Caixa Ana", "email": "caixa@x", "role": "cashier", "is_active": True}
@@ -48,7 +48,7 @@ def db(monkeypatch):
             asyncio.run(getattr(fake, colecao).create_index(chaves, name=nome, **(opcoes[0] if opcoes else {})))
     monkeypatch.setattr(server, "db", fake)
     for k in ("WHATSAPP_BOT_ENABLED", "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_APP_SECRET",
-              "WHATSAPP_VERIFY_TOKEN", "ANTHROPIC_API_KEY"):
+              "WHATSAPP_VERIFY_TOKEN", "WHATSAPP_API_VERSION", "WHATSAPP_RETENCAO_DIAS", "ANTHROPIC_API_KEY"):
         monkeypatch.delenv(k, raising=False)
     eventos = []
 
@@ -218,7 +218,7 @@ def test_bot_responde_pelo_whatsapp_e_mensagem_repetida_e_ignorada(ligado, db):
     assert webhook(payload_texto("por que o lanche chama Jonas?"))[0] == 200  # a Meta reenviou o mesmo id
     assert len(ligado) == 1 and len(mensagens(db, "cliente")) == 1
     c = conversa(db)
-    assert c["nome_perfil"] == "Ana Souza" and c["modo"] == "bot" and c["simulada"] is False
+    assert c["nome_perfil"] == "Ana" and c["modo"] == "bot" and c["simulada"] is False
     assert mensagens(db, "bot")[0]["status"] == "enviada"
 
 
@@ -400,7 +400,7 @@ def test_lista_com_quem_espera_primeiro_e_zera_nao_lidas(ligado, db):
     assert [m["autor"] for m in msgs] == ["cliente", "bot"]
     assert conversa(db)["nao_lidas"] == 0
     _, st = como(CAIXA, "GET", "/api/whatsapp/status")
-    assert st["aguardando"] == 1 and st["config"]["ligado"] is True and st["retencao_dias"] == 90
+    assert st["aguardando"] == 1 and st["config"]["ligado"] is True and st["retencao_dias"] == 30
     assert "token-de-teste" not in json.dumps(st)
 
 
@@ -481,13 +481,40 @@ def test_status_sem_pedido_e_sem_telefone(db):
     assert "preciso que a mensagem venha do WhatsApp" in asyncio.run(bot_rotas.status_do_pedido(server.db, None))
 
 
-# ------------------------------------------------------------------ limpeza (90 dias)
-def test_limpeza_apaga_conversas_e_mensagens_com_mais_de_90_dias(db):
-    velho = (datetime.now(timezone.utc) - timedelta(days=91)).isoformat()
+# ------------------------------------------------------------------ LGPD: só o mínimo, com prazo
+def test_cartao_e_cpf_nao_sao_guardados(ligado, db):
+    webhook(payload_texto("meu cartão é 4111 1111 1111 1111 e o CPF 123.456.789-09"))
+    texto = mensagens(db, "cliente")[0]["texto"]
+    assert texto == "meu cartão é [cartão removido] e o CPF [CPF removido]"
+    assert "nunca peça nem mande dados de cartão" in ligado[-1]["text"]["body"]
+    assert "4111" not in json.dumps(db.whatsapp_mensagens.docs + db.whatsapp_conversas.docs)
+
+
+def test_telefone_e_codigo_do_pedido_continuam_no_texto():
+    for texto in ("me liga no +55 16 99999-0000", "pedido EM-0042, R$ 34,90", None, ""):
+        assert privacidade.texto_minimo(texto) == texto
+
+
+def test_guarda_so_o_primeiro_nome_do_perfil(ligado, db):
+    webhook(payload_texto("oi", nome="Ana Souza Lima"))
+    assert conversa(db)["nome_perfil"] == "Ana" and "Souza" not in json.dumps(db.whatsapp_mensagens.docs)
+
+
+def test_prazo_configuravel_e_valor_invalido_volta_ao_padrao(monkeypatch):
+    for valor, dias in (("7", 7), ("", 30), ("abc", 30), ("0", 1)):
+        monkeypatch.setenv("WHATSAPP_RETENCAO_DIAS", valor)
+        assert atendimento.retencao_dias() == dias
+
+
+def test_limpeza_apaga_conversas_mensagens_e_sessoes_vencidas(db):
+    db.bot_sessoes.docs += [{"telefone_hash": "velha", "dia": "2026-01-01"},
+                            {"telefone_hash": "hoje", "dia": datetime.now(timezone.utc).date().isoformat()}]
+    velho = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat()
     novo = datetime.now(timezone.utc).isoformat()
     db.whatsapp_conversas.docs += [{"id": "c-velha", "wa_id": "1", "ultima_msg_at": velho},
                                    {"id": "c-nova", "wa_id": "2", "ultima_msg_at": novo}]
     db.whatsapp_mensagens.docs += [{"id": "m1", "conversa_id": "c-velha", "at": velho},
                                    {"id": "m2", "conversa_id": "c-nova", "at": novo}]
-    assert asyncio.run(atendimento.limpar_antigas(db)) == {"mensagens": 1, "conversas": 1}
+    assert asyncio.run(atendimento.limpar_antigas(db)) == {"mensagens": 1, "conversas": 1, "sessoes": 1}
+    assert [s["telefone_hash"] for s in db.bot_sessoes.docs] == ["hoje"]
     assert [c["id"] for c in db.whatsapp_conversas.docs] == ["c-nova"]

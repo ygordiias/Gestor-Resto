@@ -12,7 +12,8 @@ Regras (definidas pelo dono em 08/12/2026):
   mensagem do cliente).
 - Áudio, foto e outros: "por enquanto só consigo ler mensagens de texto".
 - Mensagens que o restaurante inicia (modelos da Meta) ficam fora da 5B.
-- Conversas e mensagens são apagadas depois de 90 dias (WHATSAPP_RETENCAO_DIAS).
+- Conversas e mensagens são apagadas depois de 30 dias (WHATSAPP_RETENCAO_DIAS). Cartão e
+  CPF escritos no chat não são guardados (privacidade.py).
 - Bot desligado por padrão (WHATSAPP_BOT_ENABLED). A rota /whatsapp/simular
   (admin) funciona desligada: grava como se viesse da Meta, sem enviar nada.
 """
@@ -32,9 +33,12 @@ from bot import cerebro, funcionamento
 from bot import rotas as bot_rotas
 from bot import telefone as tel
 from . import meta
+from .privacidade import primeiro_nome, texto_minimo
 
 logger = logging.getLogger("whatsapp")
 
+RETENCAO_PADRAO_DIAS = 30
+SESSAO_DIAS = 2  # bot_sessoes só serve para saudar uma vez por dia
 ESPERA_AVISO = timedelta(minutes=5)
 JANELA_META = timedelta(hours=24)
 
@@ -53,9 +57,9 @@ TEXTO_ESPERA_FECHADO = ("No momento estamos fechados 🙏 Sua mensagem está na 
 
 def retencao_dias() -> int:
     try:
-        return max(1, int(os.environ.get("WHATSAPP_RETENCAO_DIAS", "90")))
+        return max(1, int(os.environ.get("WHATSAPP_RETENCAO_DIAS") or RETENCAO_PADRAO_DIAS))
     except ValueError:
-        return 90
+        return RETENCAO_PADRAO_DIAS
 
 
 def _agora() -> datetime:
@@ -90,7 +94,7 @@ async def _conversa(db, wa_id: str, nome: Optional[str], simulada: bool, agora: 
 async def _gravar(db, conversa: dict, direcao: str, autor: str, texto: Optional[str], agora: datetime,
                   **extra) -> dict:
     msg = {"id": str(uuid.uuid4()), "conversa_id": conversa["id"], "direcao": direcao, "autor": autor,
-           "texto": texto, "at": agora.isoformat(), **extra}
+           "texto": texto_minimo(texto), "at": agora.isoformat(), **extra}
     await db.whatsapp_mensagens.insert_one(dict(msg))
     await db.whatsapp_conversas.update_one({"id": conversa["id"]}, {"$set": {"ultima_msg_at": msg["at"]}})
     return msg
@@ -126,10 +130,10 @@ async def processar_mensagem(srv, entrada: dict, simulada: bool = False) -> Opti
         await db.whatsapp_mensagens.insert_one({
             "id": str(uuid.uuid4()), "wa_message_id": entrada["wa_message_id"], "conversa_id": None,
             "direcao": "entrada", "autor": "cliente", "tipo": entrada.get("tipo") or "text",
-            "texto": entrada.get("texto"), "at": agora.isoformat(), "status": "recebida"})
+            "texto": texto_minimo(entrada.get("texto")), "at": agora.isoformat(), "status": "recebida"})
     except DuplicateKeyError:
         return None  # a Meta reenviou a mesma mensagem
-    conversa = await _conversa(db, entrada["wa_id"], entrada.get("nome"), simulada, agora)
+    conversa = await _conversa(db, entrada["wa_id"], primeiro_nome(entrada.get("nome")), simulada, agora)
     await db.whatsapp_mensagens.update_one({"wa_message_id": entrada["wa_message_id"]},
                                            {"$set": {"conversa_id": conversa["id"]}})
     await db.whatsapp_conversas.update_one({"id": conversa["id"]}, {
@@ -195,10 +199,14 @@ async def verificar_esperas(srv, agora: Optional[datetime] = None) -> int:
 
 
 async def limpar_antigas(db, agora: Optional[datetime] = None) -> dict:
-    limite = ((agora or _agora()) - timedelta(days=retencao_dias())).isoformat()
+    agora = agora or _agora()
+    limite = (agora - timedelta(days=retencao_dias())).isoformat()
     msgs = await db.whatsapp_mensagens.delete_many({"at": {"$lt": limite}})
     conversas = await db.whatsapp_conversas.delete_many({"ultima_msg_at": {"$lt": limite}})
-    return {"mensagens": msgs.deleted_count, "conversas": conversas.deleted_count}
+    sessoes = await db.bot_sessoes.delete_many(
+        {"dia": {"$lt": (agora - timedelta(days=SESSAO_DIAS)).date().isoformat()}})
+    return {"mensagens": msgs.deleted_count, "conversas": conversas.deleted_count,
+            "sessoes": sessoes.deleted_count}
 
 
 async def _laco_de_fundo(srv) -> None:
@@ -208,7 +216,7 @@ async def _laco_de_fundo(srv) -> None:
             await verificar_esperas(srv)
             if rodadas % 60 == 0:  # limpeza 1 vez por hora
                 apagados = await limpar_antigas(srv.db)
-                if apagados["mensagens"] or apagados["conversas"]:
+                if any(apagados.values()):
                     logger.info("[WHATSAPP] limpeza de %s dias: %s", retencao_dias(), apagados)
         except Exception as exc:  # noqa: BLE001
             logger.warning("[WHATSAPP] tarefa de fundo falhou (%s)", type(exc).__name__)

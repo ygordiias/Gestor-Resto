@@ -9,7 +9,8 @@ O bot EMAÚS ([bot.md](bot.md)) atende pelo WhatsApp oficial (Cloud API da Meta)
 | Arquivo | O que faz |
 |---|---|
 | `backend/whatsapp/meta.py` | Configuração por variável de ambiente, assinatura `X-Hub-Signature-256`, leitura do webhook da Meta, envio de texto |
-| `backend/whatsapp/atendimento.py` | Processa a mensagem, cuida da fila humana, do aviso de espera e da limpeza de 90 dias, e define as rotas |
+| `backend/whatsapp/atendimento.py` | Processa a mensagem, cuida da fila humana, do aviso de espera e da limpeza das conversas antigas, e define as rotas |
+| `backend/whatsapp/privacidade.py` | LGPD: tira cartão e CPF do texto e guarda só o primeiro nome |
 | `backend/bot/telefone.py` | Compara telefones em formatos diferentes |
 | `frontend/src/pages/WhatsAppPage.js` | Tela de atendimento (admin e caixa) e simulação (admin) |
 
@@ -23,7 +24,7 @@ O bot EMAÚS ([bot.md](bot.md)) atende pelo WhatsApp oficial (Cloud API da Meta)
 | `WHATSAPP_APP_SECRET` | Segredo do app. Confere a assinatura de cada chamada do webhook |
 | `WHATSAPP_VERIFY_TOKEN` | Texto combinado na verificação do webhook |
 | `WHATSAPP_API_VERSION` | Versão da Graph API. Padrão: `v25.0` |
-| `WHATSAPP_RETENCAO_DIAS` | Dias que conversas e mensagens ficam guardadas. Padrão: `90` |
+| `WHATSAPP_RETENCAO_DIAS` | Dias que conversas e mensagens ficam guardadas. Padrão: `30` |
 
 No painel da Meta, a URL do webhook é `https://<backend>/api/whatsapp/webhook`, com o campo `messages` assinado.
 
@@ -61,9 +62,9 @@ Em **Atendimento WhatsApp** (admin), o painel de cima envia uma mensagem "como s
 
 | Coleção | O que guarda |
 |---|---|
-| `whatsapp_conversas` | Número (`wa_id`), nome do perfil do WhatsApp, modo, fila, atendente, horários, não lidas, se é simulada |
+| `whatsapp_conversas` | Número (`wa_id`), primeiro nome do perfil do WhatsApp, modo, fila, atendente, horários, não lidas, se é simulada |
 | `whatsapp_mensagens` | Texto de cada mensagem (cliente, bot e atendente), tipo, status de envio, intenção, quem respondeu e ids da Meta |
 
-As duas coleções são **apagadas depois de 90 dias** (`WHATSAPP_RETENCAO_DIAS`). A tarefa de fundo roda a limpeza 1 vez por hora e o aviso de espera a cada minuto.
+As duas coleções são **apagadas depois de 30 dias** (`WHATSAPP_RETENCAO_DIAS`). Número de cartão e CPF escritos pelo cliente são trocados por "[cartão removido]" e "[CPF removido]" antes de gravar. `bot_sessoes` (hash do telefone, para saudar uma vez por dia) some em 2 dias. A tarefa de fundo roda a limpeza 1 vez por hora e o aviso de espera a cada minuto.
 
 Com a IA do bot ligada ([bot.md](bot.md)), só as mensagens fora das regras ("fora do escopo") vão para o Claude.
