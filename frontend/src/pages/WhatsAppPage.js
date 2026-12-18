@@ -154,7 +154,7 @@ export default function WhatsAppPage() {
         </div>
         {config && !config.ligado && (
           <p className="rounded-md border border-amber-500/50 p-2 text-sm text-amber-500" data-testid="whatsapp-desligado">
-            WhatsApp desligado (WHATSAPP_ENABLED=false): nada é enviado nem recebido da Meta.
+            WhatsApp desligado (WHATSAPP_BOT_ENABLED=false): nada é enviado nem recebido da Meta.
             {isAdmin ? ' Use a simulação abaixo para testar.' : ''}
           </p>
         )}

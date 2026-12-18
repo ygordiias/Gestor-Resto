@@ -1,12 +1,12 @@
 """WhatsApp oficial (Cloud API da Meta): configuração, assinatura, leitura e envio.
 
 DESLIGADO por padrão. Variáveis no .env do backend:
-  WHATSAPP_ENABLED          "true" liga o webhook e o envio (padrão: false)
+  WHATSAPP_BOT_ENABLED      "true" liga o bot (guarda e responde) (padrão: false)
   WHATSAPP_TOKEN            token de acesso da Meta (Bearer)
   WHATSAPP_PHONE_NUMBER_ID  id do número na Meta
   WHATSAPP_APP_SECRET       segredo do app: confere X-Hub-Signature-256
   WHATSAPP_VERIFY_TOKEN     texto combinado na verificação do webhook (GET)
-  WHATSAPP_API_VERSION      versão da Graph API (padrão v21.0)
+  WHATSAPP_API_VERSION      versão da Graph API (padrão v25.0)
 
 Nunca registrar token nem segredo no log.
 """
@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 from typing import List, Optional
 
 import httpx
@@ -21,6 +22,23 @@ import httpx
 logger = logging.getLogger("whatsapp")
 
 GRAPH_URL = "https://graph.facebook.com"
+VERSAO_PADRAO = "v25.0"
+
+
+class OcultarVerifyToken(logging.Filter):
+    """Tira o hub.verify_token da linha de acesso do uvicorn (a Meta manda o token na URL)."""
+    _PADRAO = re.compile(r"(hub(?:\.|%2[eE])verify_token=)[^&\s]*")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(self._PADRAO.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
+def proteger_log_de_acesso() -> None:
+    acesso = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, OcultarVerifyToken) for f in acesso.filters):
+        acesso.addFilter(OcultarVerifyToken())
 
 
 def _env(nome: str) -> str:
@@ -28,7 +46,7 @@ def _env(nome: str) -> str:
 
 
 def ligado() -> bool:
-    return _env("WHATSAPP_ENABLED").lower() == "true"
+    return _env("WHATSAPP_BOT_ENABLED").lower() == "true"
 
 
 def configuracao() -> dict:
@@ -61,12 +79,17 @@ def ler_webhook(payload: dict) -> dict:
 
     mensagens: [{wa_message_id, wa_id, nome, tipo, texto, timestamp}]
     status:    [{wa_message_id, status}]
+    Mensagem de outro número da mesma conta (metadata.phone_number_id) é ignorada.
     """
+    meu_numero = _env("WHATSAPP_PHONE_NUMBER_ID")
     mensagens: List[dict] = []
     status: List[dict] = []
     for entrada in (payload or {}).get("entry") or []:
         for mudanca in entrada.get("changes") or []:
             valor = mudanca.get("value") or {}
+            numero = (valor.get("metadata") or {}).get("phone_number_id")
+            if numero and meu_numero and str(numero) != meu_numero:
+                continue
             nomes = {c.get("wa_id"): ((c.get("profile") or {}).get("name") or None)
                      for c in valor.get("contacts") or []}
             for m in valor.get("messages") or []:
@@ -93,7 +116,7 @@ async def _post_graph(url: str, token: str, corpo: dict) -> dict:
 async def enviar_texto(wa_id: str, texto: str) -> dict:
     """Envia texto pela Cloud API. Devolve {status, wa_message_id}.
 
-    status: "enviada", "falhou" ou "desligado" (WHATSAPP_ENABLED != true).
+    status: "enviada", "falhou" ou "desligado" (WHATSAPP_BOT_ENABLED != true).
     """
     if not ligado():
         return {"status": "desligado", "wa_message_id": None}
@@ -101,7 +124,7 @@ async def enviar_texto(wa_id: str, texto: str) -> dict:
     if not token or not numero:
         logger.warning("[WHATSAPP] envio sem WHATSAPP_TOKEN ou WHATSAPP_PHONE_NUMBER_ID")
         return {"status": "falhou", "wa_message_id": None}
-    versao = _env("WHATSAPP_API_VERSION") or "v21.0"
+    versao = _env("WHATSAPP_API_VERSION") or VERSAO_PADRAO
     corpo = {"messaging_product": "whatsapp", "to": wa_id, "type": "text",
              "text": {"preview_url": False, "body": texto[:4096]}}
     try:

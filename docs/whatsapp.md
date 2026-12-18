@@ -2,7 +2,7 @@
 
 O bot EMAÚS ([bot.md](bot.md)) atende pelo WhatsApp oficial (Cloud API da Meta). Quando precisa, passa a conversa para a equipe no Gestor, na tela **Atendimento WhatsApp** (`/atendimento`).
 
-**Desligado por padrão** (`WHATSAPP_ENABLED=false`). Desligado, o webhook responde 404 e nada é enviado nem recebido da Meta. A **simulação** (admin) funciona mesmo assim.
+**Desligado por padrão** (`WHATSAPP_BOT_ENABLED=false`). Desligado, o webhook ainda aceita a verificação da Meta (para cadastrar a URL antes de ligar) e responde 200 às mensagens com assinatura válida, mas não guarda nem responde nada. A **simulação** (admin) funciona mesmo assim.
 
 ## Arquivos
 
@@ -17,12 +17,12 @@ O bot EMAÚS ([bot.md](bot.md)) atende pelo WhatsApp oficial (Cloud API da Meta)
 
 | Variável | Para quê |
 |---|---|
-| `WHATSAPP_ENABLED` | `true` liga o webhook e o envio. Padrão: `false` |
+| `WHATSAPP_BOT_ENABLED` | `true` liga o bot: guarda as mensagens recebidas e envia respostas. Padrão: `false` |
 | `WHATSAPP_TOKEN` | Token de acesso da Meta |
 | `WHATSAPP_PHONE_NUMBER_ID` | Id do número na Meta |
 | `WHATSAPP_APP_SECRET` | Segredo do app. Confere a assinatura de cada chamada do webhook |
 | `WHATSAPP_VERIFY_TOKEN` | Texto combinado na verificação do webhook |
-| `WHATSAPP_API_VERSION` | Versão da Graph API. Padrão: `v21.0` |
+| `WHATSAPP_API_VERSION` | Versão da Graph API. Padrão: `v25.0` |
 | `WHATSAPP_RETENCAO_DIAS` | Dias que conversas e mensagens ficam guardadas. Padrão: `90` |
 
 No painel da Meta, a URL do webhook é `https://<backend>/api/whatsapp/webhook`, com o campo `messages` assinado.

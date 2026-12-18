@@ -294,12 +294,12 @@ Só admin. Veja [bot.md](bot.md). O WhatsApp está na seção seguinte.
 
 ## WhatsApp oficial (5B)
 
-Veja [whatsapp.md](whatsapp.md). Webhook desligado por padrão (`WHATSAPP_ENABLED`).
+Veja [whatsapp.md](whatsapp.md). Webhook desligado por padrão (`WHATSAPP_BOT_ENABLED`).
 
 | Método | Rota | Quem | Descrição |
 |---|---|---|---|
-| GET | `/api/whatsapp/webhook` | Meta | Verificação (`hub.mode`, `hub.verify_token`, `hub.challenge`). 404 desligado, 403 token errado |
-| POST | `/api/whatsapp/webhook` | Meta | Mensagens e status. Exige `X-Hub-Signature-256` válida (401). 404 desligado |
+| GET | `/api/whatsapp/webhook` | Meta | Verificação (`hub.mode`, `hub.verify_token`, `hub.challenge`). 403 token errado ou não configurado. Funciona com o bot desligado |
+| POST | `/api/whatsapp/webhook` | Meta | Mensagens e status. Exige `X-Hub-Signature-256` válida (401). Bot desligado: 200 `{"ligado": false}`, sem guardar nem responder |
 | POST | `/api/whatsapp/simular` | admin | `{telefone, nome?, texto?, tipo: text\|audio\|image}`. Mesmo caminho do webhook, sem enviar nada. Funciona desligado |
 | GET | `/api/whatsapp/status` | admin, caixa | `config` (só o que está configurado, sem valores), `aguardando`, `retencao_dias` |
 | GET | `/api/whatsapp/conversas` | admin, caixa | Quem espera atendente primeiro. Inclui `janela_aberta` (24 h da Meta) |

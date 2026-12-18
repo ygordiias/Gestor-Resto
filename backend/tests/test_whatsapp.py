@@ -1,6 +1,6 @@
 """Fase 5B: WhatsApp oficial (backend/whatsapp) com mensagens SIMULADAS no formato da Meta.
 
-- Webhook desligado por padrão (404); assinatura X-Hub-Signature-256; mensagem
+- Bot desligado por padrão (WHATSAPP_BOT_ENABLED); assinatura X-Hub-Signature-256; mensagem
   repetida ignorada; avisos de status.
 - Bot responde; pedido de atendente vai para a fila; bot calado em "humano";
   aviso único por espera (5 min), com texto de loja fechada quando fechada.
@@ -14,6 +14,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -45,7 +46,7 @@ def db(monkeypatch):
         if colecao.startswith("whatsapp_"):
             asyncio.run(getattr(fake, colecao).create_index(chaves, name=nome, **(opcoes[0] if opcoes else {})))
     monkeypatch.setattr(server, "db", fake)
-    for k in ("WHATSAPP_ENABLED", "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_APP_SECRET",
+    for k in ("WHATSAPP_BOT_ENABLED", "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_APP_SECRET",
               "WHATSAPP_VERIFY_TOKEN", "ANTHROPIC_API_KEY"):
         monkeypatch.delenv(k, raising=False)
     eventos = []
@@ -60,7 +61,7 @@ def db(monkeypatch):
 @pytest.fixture
 def ligado(monkeypatch, db):
     """WhatsApp ligado, com o envio para a Meta substituído (nada sai para a internet)."""
-    monkeypatch.setenv("WHATSAPP_ENABLED", "true")
+    monkeypatch.setenv("WHATSAPP_BOT_ENABLED", "true")
     monkeypatch.setenv("WHATSAPP_TOKEN", "token-de-teste")
     monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456")
     monkeypatch.setenv("WHATSAPP_APP_SECRET", SEGREDO)
@@ -129,11 +130,49 @@ def test_telefone_diferente_ou_invalido(a, b):
 
 
 # ------------------------------------------------------------------ desligado e webhook
-def test_desligado_por_padrao_webhook_404(db):
-    assert call("GET", "/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=x&hub.challenge=1")[0] == 404
-    assert webhook(payload_texto("oi"))[0] == 404
+def test_desligado_por_padrao_nao_guarda_nem_responde(db, monkeypatch):
+    # Sem nenhuma variável: verificação e assinatura são recusadas.
+    assert call("GET", "/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=&hub.challenge=1")[0] == 403
+    assert webhook(payload_texto("oi"))[0] == 401
+    # Com os segredos, mas sem a chave ligada: 200 para a Meta, sem guardar nem enviar nada.
+    monkeypatch.setenv("WHATSAPP_APP_SECRET", SEGREDO)
+    monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", "verifica-123")
+    url = "/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verifica-123&hub.challenge=42"
+    assert asyncio.run(_raw_get(url)) == (200, b"42")
+    assert webhook(payload_texto("oi")) == (200, {"ok": True, "ligado": False})
     assert asyncio.run(meta.enviar_texto(WA, "oi")) == {"status": "desligado", "wa_message_id": None}
-    assert db.whatsapp_mensagens.docs == []
+    assert db.whatsapp_mensagens.docs == [] and db.whatsapp_conversas.docs == []
+
+
+def test_verify_token_nao_aparece_no_log_de_acesso(caplog):
+    with caplog.at_level(logging.INFO, logger="uvicorn.access"):
+        logging.getLogger("uvicorn.access").info(
+            '%s - "%s %s HTTP/%s" %d', "1.2.3.4:0", "GET",
+            "/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verifica-123&hub.challenge=42", "1.1", 200)
+    assert "verifica-123" not in caplog.text
+    assert "hub.verify_token=***&hub.challenge=42" in caplog.text
+
+
+def test_token_e_segredo_nunca_vao_para_o_log(ligado, db, monkeypatch, caplog):
+    import httpx
+
+    async def recusa(url, token, corpo):
+        pedido = httpx.Request("POST", url, headers={"Authorization": f"Bearer {token}"})
+        raise httpx.HTTPStatusError("recusado", request=pedido, response=httpx.Response(401, request=pedido))
+    monkeypatch.setattr(meta, "_post_graph", recusa)
+    with caplog.at_level(logging.DEBUG):
+        assert webhook(payload_texto("oi"))[0] == 200
+        assert webhook(payload_texto("oi"), segredo="outro")[0] == 401
+    assert "HTTP 401" in caplog.text
+    for segredo in ("token-de-teste", SEGREDO, "verifica-123"):
+        assert segredo not in caplog.text
+
+
+def test_mensagem_de_outro_numero_da_conta_e_ignorada(ligado, db):
+    payload = payload_texto("oi")
+    payload["entry"][0]["changes"][0]["value"]["metadata"]["phone_number_id"] = "999"
+    assert webhook(payload)[0] == 200
+    assert ligado == [] and db.whatsapp_mensagens.docs == []
 
 
 def test_verificacao_da_meta(ligado):
@@ -173,7 +212,7 @@ def test_bot_responde_pelo_whatsapp_e_mensagem_repetida_e_ignorada(ligado, db):
     assert webhook(payload_texto("por que o lanche chama Jonas?"))[0] == 200
     assert len(ligado) == 1
     envio = ligado[0]
-    assert envio["to"] == WA and envio["url"].endswith("/123456/messages") and envio["token"] == "token-de-teste"
+    assert envio["to"] == WA and envio["url"] == "https://graph.facebook.com/v25.0/123456/messages" and envio["token"] == "token-de-teste"
     assert envio["text"]["body"].startswith("O lanche Jonas leva o nome do profeta Jonas (Jonas 1–3)")
     assert webhook(payload_texto("por que o lanche chama Jonas?"))[0] == 200  # a Meta reenviou o mesmo id
     assert len(ligado) == 1 and len(mensagens(db, "cliente")) == 1

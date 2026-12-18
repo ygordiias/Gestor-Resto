@@ -13,7 +13,7 @@ Regras (definidas pelo dono em 08/12/2026):
 - Áudio, foto e outros: "por enquanto só consigo ler mensagens de texto".
 - Mensagens que o restaurante inicia (modelos da Meta) ficam fora da 5B.
 - Conversas e mensagens são apagadas depois de 90 dias (WHATSAPP_RETENCAO_DIAS).
-- Webhook desligado por padrão (WHATSAPP_ENABLED). A rota /whatsapp/simular
+- Bot desligado por padrão (WHATSAPP_BOT_ENABLED). A rota /whatsapp/simular
   (admin) funciona desligada: grava como se viesse da Meta, sem enviar nada.
 """
 import asyncio
@@ -237,11 +237,13 @@ def register(api_router, app, srv):
             raise HTTPException(status_code=404, detail="Conversa não encontrada")
         return conversa
 
-    # ---------------- webhook da Meta (só com WHATSAPP_ENABLED=true)
+    # ---------------- webhook da Meta
+    # A verificação funciona com o bot desligado (só exige WHATSAPP_VERIFY_TOKEN): dá para
+    # cadastrar a URL no painel da Meta antes de ligar o bot.
+    meta.proteger_log_de_acesso()
+
     @api_router.get("/whatsapp/webhook")
     async def whatsapp_verificar(request: Request):
-        if not meta.ligado():
-            raise HTTPException(status_code=404, detail="Not Found")
         q = request.query_params
         if q.get("hub.mode") == "subscribe" and meta.token_de_verificacao_ok(q.get("hub.verify_token")):
             return PlainTextResponse(q.get("hub.challenge") or "")
@@ -249,12 +251,13 @@ def register(api_router, app, srv):
 
     @api_router.post("/whatsapp/webhook")
     async def whatsapp_receber(request: Request):
-        if not meta.ligado():
-            raise HTTPException(status_code=404, detail="Not Found")
         corpo = await request.body()
         if not meta.assinatura_ok(corpo, request.headers.get("x-hub-signature-256")):
             logger.warning("[WHATSAPP] webhook com assinatura inválida recusado")
             raise HTTPException(status_code=401, detail="Assinatura inválida")
+        if not meta.ligado():
+            # 200 para a Meta não ficar reenviando; nada é lido, guardado nem respondido.
+            return {"ok": True, "ligado": False}
         try:
             lido = meta.ler_webhook(await request.json())
         except ValueError:
@@ -358,7 +361,7 @@ def register(api_router, app, srv):
             faltando = [k for k, v in meta.configuracao().items() if k != "ligado" and not v]
             logger.info("[WHATSAPP] ligado%s", f"; faltando: {', '.join(faltando)}" if faltando else "")
         else:
-            logger.info("[WHATSAPP] desligado (WHATSAPP_ENABLED=false); só a simulação funciona")
+            logger.info("[WHATSAPP] desligado (WHATSAPP_BOT_ENABLED=false); só a simulação funciona")
 
     async def _fim():
         tarefa = estado.get("tarefa")
