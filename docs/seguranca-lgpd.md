@@ -32,10 +32,10 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 |---|---|
 | Pedidos com dados do cliente | equipe inteira (`GET /api/orders/open`, `/api/orders/{id}`), admin (`GET /api/orders`) |
 | CPF das notas | ninguém pela API: `GET /api/invoices` e `POST /api/invoices` devolvem o CPF mascarado (`***.456.***-**`) e o histórico paginado não devolve o CPF. O banco guarda o CPF completo |
+| Conversas do WhatsApp **[branch]** | admin e caixa. O aviso em tempo real (`whatsapp_update`) vai só para admin e caixa e não leva texto. O bot responde o status do pedido só para o mesmo telefone e sem endereço nem itens |
 | Contas de usuário | admin e superadmin (sem senha) |
 | Crédito de funcionários | caixa vê lista e saldos; admin vê extratos e faz acertos |
 | Fotos das tarefas | equipe, com regra por setor e responsável |
-| Conversas do WhatsApp **[branch]** | admin e caixa. O aviso em tempo real (`whatsapp_update`) vai só para admin e caixa e não leva texto. O bot responde o status do pedido só para o mesmo telefone e sem endereço nem itens |
 | Status do pedido público | qualquer um com o código `EM-0000`. Mostra itens, status e total, **sem** nome, telefone ou endereço |
 
 ### Pontos de exposição conhecidos
