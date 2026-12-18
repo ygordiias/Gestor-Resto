@@ -289,6 +289,9 @@ export const ordersAPI = {
   discount: (orderId, itemId, payload) =>
     api.patch(`/orders/${orderId}/item/${itemId}/discount`, payload),
   removeDiscount: (orderId, itemId) => api.delete(`/orders/${orderId}/item/${itemId}/discount`),
+  // Tirar/devolver os 10% (só presencial). payload: { reason_code, reason_text? }
+  removeServiceFee: (orderId, payload) => api.post(`/orders/${orderId}/service-fee/remove`, payload),
+  restoreServiceFee: (orderId) => api.post(`/orders/${orderId}/service-fee/restore`),
   // payload: { payments: [{method, amount}], amount } ou { payments, items: [{item_id, quantity}] }
   partialPayment: (orderId, payload) => api.post(`/orders/${orderId}/partial-payments`, payload),
   // payload: { reason, admin_email?, admin_password? }

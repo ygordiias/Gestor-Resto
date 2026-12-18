@@ -29,6 +29,7 @@ from bootstrap import ensure_initial_superadmin, require_cors_origins, require_s
 import nostfood_integration as nostfood
 import kds_cancel
 import order_billing as billing
+import taxa_servico
 import order_observations
 import physical_tabs
 import order_moves
@@ -1684,6 +1685,67 @@ async def remove_item_discount(order_id: str, item_id: str, current_user: dict =
     return updated
 
 
+# ---------------------------------------------------------------- tirar os 10% (taxa_servico.py)
+@api_router.post("/orders/{order_id}/service-fee/remove")
+async def remove_service_fee(order_id: str, data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Caixa tira os 10% sem gerente. Body: {reason_code, reason_text?}. Só presencial."""
+    order = await _load_open_order(order_id)
+    try:
+        taxa_servico.checar_retirada(order)
+        mot = taxa_servico.motivo(data)
+    except billing.BillingError as exc:
+        raise _billing_http(exc)
+    valor = billing.totals(order)["service_fee"]
+    register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0, "id": 1})
+    rec = taxa_servico.registro(order, valor, mot, current_user, register and register["id"])
+    order["service_fee_percentage"] = 0
+    new_totals = billing.totals(order)
+    saved = await db.orders.update_one(
+        {"id": order["id"], "is_closed": False, "billing_version": order.get("billing_version")},
+        {"$set": {**new_totals, "service_fee_removal": {k: rec[k] for k in (
+            "id", "amount", "percentage", "reason_code", "reason_label", "reason_text",
+            "removed_by_id", "removed_by_name", "removed_at")}},
+         "$inc": {"billing_version": 1}})
+    if saved.matched_count != 1:
+        raise HTTPException(status_code=409, detail="A comanda mudou enquanto isso. Abra de novo e tente outra vez")
+    await db.service_fee_removals.insert_one(dict(rec))
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_orders('order_updated', updated)
+    logger.info(f"[10% RETIRADO] pedido={order_id} valor={valor} motivo={mot['code']} por={current_user.get('name')}")
+    return updated
+
+
+@api_router.post("/orders/{order_id}/service-fee/restore")
+async def restore_service_fee(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Devolve os 10% enquanto a comanda não fecha."""
+    order = await _load_open_order(order_id)
+    removal = order.get("service_fee_removal")
+    if not removal:
+        raise HTTPException(status_code=409, detail="Os 10% desta comanda não foram retirados")
+    order["service_fee_percentage"] = removal.get("percentage") or billing.SERVICE_FEE_DEFAULT
+    new_totals = billing.totals(order)
+    saved = await db.orders.update_one(
+        {"id": order["id"], "is_closed": False, "billing_version": order.get("billing_version")},
+        {"$set": {**new_totals, "service_fee_removal": None}, "$inc": {"billing_version": 1}})
+    if saved.matched_count != 1:
+        raise HTTPException(status_code=409, detail="A comanda mudou enquanto isso. Abra de novo e tente outra vez")
+    await db.service_fee_removals.update_one(
+        {"id": removal.get("id")},
+        {"$set": {"restored_at": datetime.now(timezone.utc).isoformat(), "restored_by_name": current_user.get("name")}})
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_orders('order_updated', updated)
+    return updated
+
+
+async def _service_fee_removed_between(start: str, end: str) -> dict:
+    """Lista "10% retirados" do período do caixa (taxa_servico.resumo_do_caixa)."""
+    retiradas = await db.service_fee_removals.find(
+        {"removed_at": {"$gte": start, "$lte": end}}, {"_id": 0}).to_list(2000)
+    ids = list({r.get("order_id") for r in retiradas})
+    pedidos = await db.orders.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "status": 1, "is_closed": 1}).to_list(2000) if ids else []
+    return taxa_servico.resumo_do_caixa(retiradas, {p["id"]: p for p in pedidos})
+
+
 async def _open_register_or_409(session=None) -> dict:
     register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0}, session=session)
     if not register:
@@ -3333,6 +3395,7 @@ async def preview_cash_register(
         # NostFood: a cobrar na entrega ainda abertos (bloqueiam) e marcados "Não recebido".
         "pending_to_collect": await nostfood.pending_to_collect(),
         "not_received": await nostfood.not_received_between(opened_at, generated_at),
+        "service_fee_removed": await _service_fee_removed_between(opened_at, generated_at),
     }
     report["preview_token"] = _make_closing_preview_token(report, current_user["id"])
     return report
@@ -3552,6 +3615,7 @@ async def close_register(
         "employee_receipts": _serialize_employee_receipts(employee_receipts),
         "expected_cash": money(expected_cash),
         "not_received": await nostfood.not_received_between(opened_at, closed_at),
+        "service_fee_removed": await _service_fee_removed_between(opened_at, closed_at),
     }
 
     if (report["total_sales"] != fresh["total_sales"]

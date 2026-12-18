@@ -9,6 +9,7 @@ import { changeFor } from '../lib/cashierTools';
 import PlatformTotals, { hasPlatformBreakdown } from '../components/PlatformTotals';
 import AddObservationDialog from '../components/AddObservationDialog';
 import CopySiteOrderLink from '../components/CopySiteOrderLink';
+import { TaxaServicoControle, DezRetirados } from '../components/TaxaServico';
 import {
   BillingSummary,
   CourtesyDialog,
@@ -539,6 +540,15 @@ ${row('Troco considerado', report.total_change)}
       <p>Só o dinheiro entra na gaveta.</p>
 
       <div class="line"></div>
+      ` : ''}
+
+      ${Number(report.service_fee_removed?.count || 0) ? `
+        <p class="strong">10% RETIRADOS</p>
+        <table>
+          ${report.service_fee_removed.items.map((i) => row(`${i.order_label} · ${i.by} · ${i.reason}`, i.amount)).join('')}
+          ${row('Total retirado', report.service_fee_removed.total)}
+        </table>
+        <div class="line"></div>
       ` : ''}
 
       <table>
@@ -1580,6 +1590,9 @@ export default function CashierPage() {
 
                   <PartialPaymentsList order={selectedOrder} isAdmin={isAdmin} onChanged={refreshBilling} />
                   {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && (
+                    <TaxaServicoControle order={selectedOrder} onDone={refreshBilling} disabled={closingOrder} />
+                  )}
+                  {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -2139,6 +2152,7 @@ export default function CashierPage() {
                   Cartão {formatCurrency(preparedClosing.employee_receipts.card)}
                 </p>
               )}
+              <DezRetirados resumo={preparedClosing.service_fee_removed} />
               <p><strong>Dinheiro esperado na gaveta:</strong> {formatCurrency(preparedClosing.expected_cash)}</p>
               <p><strong>Comandas presenciais abertas:</strong> {preparedClosing.open_orders}</p>
               <label className="flex items-start gap-2 cursor-pointer rounded border p-3">
