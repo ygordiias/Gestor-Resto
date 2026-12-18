@@ -35,7 +35,7 @@ No painel da Meta, a URL do webhook é `https://<backend>/api/whatsapp/webhook`,
   - Em humano, **o bot fica calado** até alguém clicar em **Devolver ao bot** ou **Encerrar**.
   - Ao responder pela tela, o atendente assume a conversa.
 - **Aviso de espera:** se ninguém assumir em 5 min, o bot manda **uma única vez por espera** "Nossa equipe já vai te responder 🙏".
-  - Com a loja fechada (`public_config.open = false`), esse aviso usa o texto de loja fechada: a mensagem fica na fila e a equipe responde quando abrir.
+  - Com a loja fechada (pelo horário da loja, no relógio de São Paulo), esse aviso usa o texto de loja fechada: a mensagem fica na fila e a equipe responde quando abrir.
   - Depois de devolvida ao bot, um novo pedido de atendente abre uma nova espera, com novo aviso.
 - **Loja fechada:** o bot continua respondendo. O pedido de atendente fica na fila, com o aviso "respondemos quando abrirmos".
 - **Status do pedido** ("cadê meu pedido?", "meu pedido já saiu?"):

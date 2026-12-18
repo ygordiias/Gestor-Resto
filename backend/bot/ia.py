@@ -42,7 +42,8 @@ def modelo() -> str:
 
 def _dados_do_gestor(ctx: Contexto) -> str:
     linhas = [f"Horário: {ctx.horario or 'não informado'}"
-              + ("" if ctx.aberto is None else (" (aberto agora)" if ctx.aberto else " (fechado agora)")),
+              + ("" if ctx.aberto is None else (" (aberto agora)" if ctx.aberto else " (fechado agora)"))
+              + (f"; {ctx.quando}" if ctx.quando else ""),
               f"Link da loja: {ctx.link_loja or 'não informado (diga: peça pelo nosso site)'}",
               "Cardápio (nome | preço | disponível | descrição):"]
     for p in sorted(ctx.produtos, key=lambda p: p.get("name") or ""):

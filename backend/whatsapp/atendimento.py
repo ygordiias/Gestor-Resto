@@ -28,6 +28,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
+from bot import funcionamento
 from bot import rotas as bot_rotas
 from bot import telefone as tel
 from . import meta
@@ -59,9 +60,8 @@ def _agora() -> datetime:
 
 
 async def loja_aberta(db) -> bool:
-    """public_config.open; sem configuração conta como aberta."""
-    publica = await db.settings.find_one({"_id": "public_config"}, {"_id": 0, "open": 1}) or {}
-    return publica.get("open") is not False
+    """Aberta agora no relógio de São Paulo; sem configuração conta como aberta."""
+    return (await funcionamento.situacao(db))["aberto"] is not False
 
 
 # ---------------------------------------------------------------- gravação

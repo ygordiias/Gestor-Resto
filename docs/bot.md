@@ -29,7 +29,7 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
   - **Lanche que não existe:** "não encontrei um lanche chamado X" e oferece o cardápio.
   - **Lanche do cardápio sem referência:** "ainda não tenho a história do nome", sem inventar.
   - **`revisado: false`:** responde normalmente e grava o aviso `[BOT] referência ainda não revisada pelo dono: X` no log.
-- **Dados do Gestor:** preço, ingredientes, disponibilidade e horário vêm sempre do banco: `products`, e o horário de `settings.public_config` (`hours`, `open`).
+- **Dados do Gestor:** preço, ingredientes, disponibilidade e horário vêm sempre do banco: `products`, e o horário único da loja (`settings.store_hours` e, sem ele, o das reservas), com aberto/fechado calculado no relógio de São Paulo (`bot/funcionamento.py`). Sem nenhum dia configurado, vale `settings.public_config` (`hours`, `open`).
   - Sem descrição, sem horário ou com produto indisponível, o bot diz que vai confirmar com a equipe, ou que o item está indisponível.
 - **Saudação:** "Paz do Senhor, {nome}! 🙏" na 1ª mensagem do dia daquele telefone (o dia vira às 05:00) ou quando o cliente cumprimenta.
   - "irmão/irmã" só aparece com o campo `tratamento` preenchido.

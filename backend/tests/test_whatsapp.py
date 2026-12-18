@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import db_indexes
+import reservations
 from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
 from bot import rotas as bot_rotas
@@ -244,6 +245,49 @@ def test_audio_e_foto_pedem_texto(ligado, db):
     webhook(payload_texto(None, tipo="audio", msg_id="wamid.a"))
     assert ligado[-1]["text"]["body"].startswith("Por enquanto só consigo ler mensagens de texto")
     assert mensagens(db, "cliente")[0]["tipo"] == "audio"
+
+
+# ------------------------------------------------------------------ horário (relógio de São Paulo)
+SEMANA = {"1": None, **{d: {"open": "18:00", "close": "23:30"} for d in "2347"},
+          **{d: {"open": "18:00", "close": "01:00"} for d in "56"}}
+
+
+def _relogio(monkeypatch, utc_iso):
+    """Servidor em UTC, como no Render."""
+    monkeypatch.setattr(reservations, "now_local", lambda: datetime.fromisoformat(utc_iso))
+
+
+@pytest.mark.parametrize("utc,aberto,trecho", [
+    ("2026-12-18T22:00:00+00:00", True, "Estamos abertos agora! A casa fecha amanhã às 01:00."),   # sexta 19:00
+    ("2026-12-19T03:30:00+00:00", True, "Estamos abertos agora! A casa fecha hoje às 01:00."),     # sábado 00:30
+    ("2026-12-19T04:00:00+00:00", False, "estamos fechados 🙏 A casa abre hoje às 18:00."),         # sábado 01:00
+    ("2026-12-18T20:59:00+00:00", False, "estamos fechados 🙏 A casa abre hoje às 18:00."),         # sexta 17:59
+    ("2026-12-21T22:00:00+00:00", False, "estamos fechados 🙏 A casa abre amanhã às 18:00."),       # segunda 19:00
+])
+def test_aberto_ou_fechado_pelo_relogio_de_sao_paulo(ligado, db, monkeypatch, utc, aberto, trecho):
+    db.settings.docs.append({"_id": "store_hours", "schedule": SEMANA, "closed_dates": []})
+    db.settings.docs[0]["open"] = not aberto  # o interruptor antigo não vale com o horário configurado
+    _relogio(monkeypatch, utc)
+    webhook(payload_texto("vocês estão abertos?"))
+    texto = ligado[-1]["text"]["body"]
+    assert trecho in texto
+    assert ("segunda: fechado; terça a quinta: 18:00 às 23:30; sexta e sábado: 18:00 às 01:00; "
+            "domingo: 18:00 às 23:30") in texto
+
+
+def test_horario_das_reservas_vale_enquanto_nao_ha_horario_da_loja(ligado, db, monkeypatch):
+    db.settings.docs.append({"_id": "reservations", "schedule": SEMANA, "closed_dates": ["2026-12-25"]})
+    _relogio(monkeypatch, "2026-12-25T22:00:00+00:00")  # Natal, sexta 19:00
+    webhook(payload_texto("que horas abre?"))
+    texto = ligado[-1]["text"]["body"]
+    assert "fechados 🙏 A casa abre amanhã às 18:00." in texto and "Não abrimos em: 25/12" in texto
+
+
+def test_atendente_com_a_casa_fechada_pelo_horario(ligado, db, monkeypatch):
+    db.settings.docs.append({"_id": "store_hours", "schedule": SEMANA, "closed_dates": []})
+    _relogio(monkeypatch, "2026-12-18T12:00:00+00:00")
+    webhook(payload_texto("quero cancelar meu pedido"))
+    assert ligado[-1]["text"]["body"] == atendimento.TEXTO_PASSOU_FECHADO
 
 
 # ------------------------------------------------------------------ fila humana

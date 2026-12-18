@@ -37,8 +37,9 @@ class Contexto:
     """O que o bot sabe do Gestor nesta conversa (carregado do banco pelas rotas)."""
     produtos: List[dict] = field(default_factory=list)   # name, description, price, is_available, type, category_id
     categorias_lanche: set = field(default_factory=set)  # ids das categorias que contam como lanche
-    horario: Optional[str] = None                        # public_config.hours, ex. "18:00 - 23:00"
-    aberto: Optional[bool] = None                        # public_config.open
+    horario: Optional[str] = None                        # ex. "18:00 - 23:00" ou a semana (bot/funcionamento.py)
+    aberto: Optional[bool] = None                        # aberto agora, no relógio de São Paulo
+    quando: Optional[str] = None                         # "fecha hoje às 23:30" / "abre amanhã às 18:00"
     link_loja: Optional[str] = None
     excluidos: List[str] = field(default_factory=list)  # nomes de produtos com exclusão lógica
 
@@ -209,7 +210,11 @@ def _horario(ctx: Contexto) -> dict:
     if not ctx.horario:
         return _resposta("Vou confirmar o horário de hoje com a equipe e já te falo 🙏", "horario")
     if ctx.aberto is False:
-        return _resposta(f"No momento estamos fechados 🙏 Nosso horário é {ctx.horario}.", "horario")
+        quando = f" A casa {ctx.quando}." if ctx.quando else ""
+        return _resposta(f"No momento estamos fechados 🙏{quando} Nosso horário é {ctx.horario}.", "horario")
+    if ctx.aberto and ctx.quando:
+        return _resposta(f"Estamos abertos agora! A casa {ctx.quando}. Nosso horário é {ctx.horario}. {_link(ctx)}",
+                         "horario")
     return _resposta(f"Nosso horário é {ctx.horario}. {_link(ctx)}", "horario")
 
 
