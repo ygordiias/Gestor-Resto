@@ -46,7 +46,8 @@ No painel da Meta, a URL do webhook é `https://<backend>/api/whatsapp/webhook`,
 - **Janela de 24 h da Meta:** o atendente só responde até 24 h depois da última mensagem do cliente. Fora disso a tela bloqueia e a API devolve 409.
 - **Mensagens iniciadas pelo restaurante** (modelos da Meta) ficam **fora** da 5B.
 - **Mensagem repetida** (a Meta reenvia): é ignorada pelo id da mensagem.
-- A equipe é avisada em tempo real pelo evento `whatsapp_update`. Ele só vai para admin e caixa e leva só o id da conversa e o total na fila, sem texto.
+- **Aviso no Gestor:** quando um cliente entra na fila, admin e caixa recebem um som e a mensagem "Um cliente espera atendente no WhatsApp", em qualquer tela com menu (confere a cada 15 s), além do contador no menu.
+- A tela de atendimento é atualizada em tempo real pelo evento `whatsapp_update`. Ele só vai para admin e caixa e leva só o id da conversa e o total na fila, sem texto.
 
 ## Simulação
 

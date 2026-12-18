@@ -8,7 +8,7 @@ import { Badge } from './ui/badge';
 import socketService, { playNotificationSound } from '../lib/socket';
 import { toast } from 'sonner';
 import Assinatura from './Assinatura';
-import api from '../lib/api';
+import useWhatsappFila from './useWhatsappFila';
 
 import {
   LayoutDashboard,
@@ -140,18 +140,8 @@ export default function Layout({ children, title }) {
   const userNavigation = navigation[user?.role] || [];
 
   // WhatsApp (5B): conversas esperando atendente, no menu de admin e caixa.
-  const [whatsappWaiting, setWhatsappWaiting] = useState(0);
   const seesWhatsapp = userNavigation.some(item => item.href === '/atendimento');
-  useEffect(() => {
-    if (!seesWhatsapp) return undefined;
-    let alive = true;
-    const load = () => api.get('/whatsapp/status')
-      .then(res => { if (alive) setWhatsappWaiting(res.data?.aguardando || 0); })
-      .catch(() => {});
-    load();
-    const timer = setInterval(load, 30000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [seesWhatsapp, location.pathname]);
+  const whatsappWaiting = useWhatsappFila(seesWhatsapp, () => navigate('/atendimento'));
   const navBadge = item => (item.href === '/atendimento' && whatsappWaiting > 0 ? (
     <span className="ml-auto rounded-full bg-amber-500 px-1.5 text-xs font-bold text-black"
       data-testid="whatsapp-waiting-badge">{whatsappWaiting}</span>
