@@ -41,6 +41,7 @@ let root;
 let enviado;
 
 beforeEach(() => {
+  window.localStorage.clear();
   mockNavigate.mockClear();
   enviado = null;
   container = document.createElement('div');
@@ -112,4 +113,53 @@ test('Remover tira a linha; sacola vazia sem pedido enviado volta ao cardápio',
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   await act(async () => { q('remove-p1').click(); });
   expect(mockNavigate).toHaveBeenCalledWith('/pedir');
+});
+
+const SALVO = {
+  customer_name: 'Ana', customer_phone: '(16) 98888-0000', address: 'Rua das Flores, 120', complement: 'fundos',
+  delivery_zone_id: 'z1', delivery_type: 'delivery',
+};
+
+test('por padrão lembra os dados neste aparelho depois do pedido', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('lembrar').checked).toBe(true);
+  await act(async () => {
+    type(q('input-phone'), '16999990000'); type(q('input-name'), 'Maria');
+    type(q('input-address'), 'Rua B, 5'); type(q('input-zone'), 'z1');
+  });
+  await act(async () => { q('submit-order').click(); });
+  expect(JSON.parse(window.localStorage.getItem('emaus.cliente.v1'))).toMatchObject({
+    customer_name: 'Maria', address: 'Rua B, 5', delivery_zone_id: 'z1',
+  });
+});
+
+test('próximo pedido vem preenchido, com o cartão do endereço e "Alterar" para editar', async () => {
+  window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('input-name').value).toBe('Ana');
+  expect(q('input-phone').value).toBe('(16) 98888-0000');
+  expect(q('endereco-salvo').textContent).toMatch(/Rua das Flores, 120.*Centro/);
+  expect(q('input-complement').value).toBe('fundos');
+  expect(q('total').textContent).toMatch(/73,00/);
+  await act(async () => { q('alterar-endereco').click(); });
+  expect(q('input-address').value).toBe('Rua das Flores, 120');
+  await act(async () => { type(q('input-address'), 'Rua Nova, 1'); });
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado.address).toBe('Rua Nova, 1 — fundos');
+});
+
+test('desmarcar "Lembrar" não guarda nada; "Esquecer meus dados" apaga e limpa os campos', async () => {
+  window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  await act(async () => { q('esquecer').click(); });
+  expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
+  expect(q('input-name').value).toBe('');
+  expect(q('lembrar').checked).toBe(false);
+  await act(async () => {
+    type(q('input-phone'), '16999990000'); type(q('input-name'), 'Zé');
+    type(q('input-address'), 'Rua C, 9'); type(q('input-zone'), 'z1');
+  });
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado.customer_name).toBe('Zé');
+  expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
 });

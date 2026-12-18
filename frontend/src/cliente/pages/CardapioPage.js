@@ -10,6 +10,7 @@ import LojaCabecalho from '../components/LojaCabecalho';
 import { useLojaConfig } from '../LojaConfig';
 import { filtrarProdutos } from '../busca';
 import Destaques from '../components/Destaques';
+import SaudacaoCliente from '../components/SaudacaoCliente';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -38,6 +39,7 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
   return (
     <div className="loja-pagina">
       <LojaCabecalho />
+      <SaudacaoCliente />
 
       <StoreStatusBanner config={config} />
 

@@ -10,6 +10,7 @@ import { useLojaConfig } from '../LojaConfig';
 import { money } from '../escolhas';
 import { loja } from '../rotas';
 import { corpoDoPedido, cortesias, problema } from '../sacola';
+import { esquecerDados, lerDados, salvarDados } from '../dadosCliente';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -33,10 +34,15 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
   const config = useLojaConfig();
   const zones = config?.delivery_zones || [];
   const entregaDisponivel = !!config?.delivery_enabled && zones.length > 0;
-  const [form, setForm] = useState({
+  // Próximo pedido: vem preenchido com o que ficou salvo neste aparelho (tudo editável).
+  const [salvo, setSalvo] = useState(() => lerDados());
+  const [form, setForm] = useState(() => ({
     customer_name: '', customer_phone: '', delivery_type: 'retirada',
     address: '', complement: '', delivery_zone_id: '', payment_method: 'pix', change_for: '',
-  });
+    ...(salvo || {}),
+  }));
+  const [lembrar, setLembrar] = useState(true);
+  const [mudarEndereco, setMudarEndereco] = useState(false);
   const [editando, setEditando] = useState(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -49,9 +55,10 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
   // Padrão do design: Entrega, quando a loja entrega; senão, retirada no balcão.
   useEffect(() => {
     if (!escolheuTipo.current && config) {
-      setForm(prev => ({ ...prev, delivery_type: entregaDisponivel ? 'delivery' : 'retirada' }));
+      const preferido = salvo?.delivery_type === 'retirada' ? 'retirada' : 'delivery';
+      setForm(prev => ({ ...prev, delivery_type: entregaDisponivel ? preferido : 'retirada' }));
     }
-  }, [config, entregaDisponivel]);
+  }, [config, entregaDisponivel, salvo]);
 
   useEffect(() => {
     if (cart.length === 0 && !sent.current) navigate(loja());
@@ -63,6 +70,17 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
   const taxa = entrega && zone ? zone.fee : 0;
   const total = cartTotal + taxa;
   const fechada = storeIsClosed(config);
+  // Endereço salvo e bairro ainda atendido: cartão com "Alterar" (design); senão, os campos.
+  const cartaoEndereco = entrega && !mudarEndereco && !!salvo?.address && !!zone
+    && form.address === salvo.address && form.delivery_zone_id === salvo.delivery_zone_id;
+
+  const esquecer = () => {
+    esquecerDados();
+    setSalvo(null);
+    setLembrar(false);
+    setMudarEndereco(true);
+    setForm(prev => ({ ...prev, customer_name: '', customer_phone: '', address: '', complement: '', delivery_zone_id: '' }));
+  };
 
   const confirmar = async (e) => {
     e.preventDefault();
@@ -79,6 +97,7 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || 'Não foi possível enviar o pedido. Tente de novo.');
       sent.current = true;
+      if (lembrar) salvarDados(form); else esquecerDados();
       clearCart();
       navigate(loja(`/confirmacao/${data.tracking_token}`));
     } catch (err) {
@@ -141,6 +160,16 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
           <input className="loja-input" autoComplete="name" placeholder="Seu nome"
             value={form.customer_name} onChange={e => set('customer_name', e.target.value)} data-testid="input-name" />
         </label>
+        <label className="loja-lembrar">
+          <input type="checkbox" checked={lembrar} onChange={e => setLembrar(e.target.checked)} data-testid="lembrar" />
+          <span>Lembrar meus dados neste aparelho
+            <span className="loja-ajuda">Nome, celular e endereço ficam só aqui, para o próximo pedido vir preenchido.</span>
+          </span>
+        </label>
+        {salvo && (
+          <button type="button" className="loja-link loja-link-suave loja-esquecer" onClick={esquecer}
+            data-testid="esquecer">Esquecer meus dados</button>
+        )}
       </section>
 
       <section className="loja-sacola-secao">
@@ -155,7 +184,17 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
               data-testid="delivery-delivery">Trocar para entrega</button>
           )}
         </div>
-        {entrega ? (
+        {cartaoEndereco ? (
+          <div className="loja-sacola-cartao" data-testid="endereco-salvo">
+            <IconeLocal />
+            <div>
+              <div className="loja-sacola-cartao-titulo">{form.address}</div>
+              <div className="loja-ajuda">{zone.name}</div>
+            </div>
+            <button type="button" className="loja-link" onClick={() => setMudarEndereco(true)}
+              data-testid="alterar-endereco">Alterar</button>
+          </div>
+        ) : entrega ? (
           <>
             <label className="loja-campo">Rua e número
               <input className="loja-input" autoComplete="street-address" placeholder="Ex.: Rua das Flores, 120"
@@ -167,10 +206,6 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
                 <option value="">Escolha o bairro</option>
                 {zones.map(z => <option key={z.id} value={z.id}>{z.name} · entrega {money(z.fee)}</option>)}
               </select>
-            </label>
-            <label className="loja-campo">Complemento ou ponto de referência
-              <input className="loja-input" placeholder="Ex.: apto 12, portão azul"
-                value={form.complement} onChange={e => set('complement', e.target.value)} data-testid="input-complement" />
             </label>
           </>
         ) : (
@@ -184,6 +219,12 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
               )}
             </div>
           </div>
+        )}
+        {entrega && (
+          <label className="loja-campo">Complemento ou ponto de referência
+            <input className="loja-input" placeholder="Ex.: apto 12, portão azul"
+              value={form.complement} onChange={e => set('complement', e.target.value)} data-testid="input-complement" />
+          </label>
         )}
       </section>
 
