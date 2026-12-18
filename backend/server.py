@@ -31,6 +31,7 @@ import kds_cancel
 import order_billing as billing
 import taxa_servico
 import gaveta
+import troco_delivery
 import order_observations
 import physical_tabs
 import order_moves
@@ -1747,6 +1748,87 @@ async def _service_fee_removed_between(start: str, end: str) -> dict:
     return taxa_servico.resumo_do_caixa(retiradas, {p["id"]: p for p in pedidos})
 
 
+# ---------------------------------------------------------------- troco do delivery (troco_delivery.py)
+def _troco_http(exc: "troco_delivery.TrocoError") -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@api_router.post("/orders/{order_id}/delivery/dispatch")
+async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Saiu para entrega: o troco (troco para − total) sai da gaveta do caixa aberto."""
+    order = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    if not order:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    try:
+        troco_delivery.checar_saida(order)
+    except troco_delivery.TrocoError as exc:
+        raise _troco_http(exc)
+    register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0})
+    if not register:
+        raise HTTPException(status_code=409, detail="Abra o caixa antes de entregar o troco ao motoboy")
+    troco = troco_delivery.troco_centavos(order)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    dc = {"status": "out", "change_amount": troco / 100, "change_for": order.get("change_for"),
+          "total": order.get("total"), "out_at": now_iso, "out_by_id": current_user.get("id"),
+          "out_by_name": current_user.get("name"), "out_register_id": register["id"]}
+    saved = await db.orders.update_one({"id": order_id, "is_closed": False, "delivery_cash": None},
+                                       {"$set": {"delivery_cash": dc}})
+    if saved.modified_count != 1:
+        raise HTTPException(status_code=409, detail="A saída para entrega já foi registrada")
+    if troco:
+        await db.cash_movements.insert_one({
+            "id": str(uuid.uuid4()), "register_id": register["id"], "type": "delivery_change_out",
+            "amount": troco / 100, "reason": f"Troco do motoboy · {troco_delivery.rotulo(order)}",
+            "order_id": order_id, "created_by": current_user["id"], "created_at": now_iso})
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_staff("order_updated", {"order_id": order_id})
+    return updated
+
+
+@api_router.post("/orders/{order_id}/delivery/return")
+async def confirm_delivery_cash_return(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Motoboy voltou: entra o valor recebido do cliente e o pedido fecha pago em dinheiro."""
+    order = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    if not order:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    try:
+        troco_delivery.checar_volta(order)
+    except troco_delivery.TrocoError as exc:
+        raise _troco_http(exc)
+    register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0})
+    if not register:
+        raise HTTPException(status_code=409, detail="Abra o caixa para receber o dinheiro do motoboy")
+    recebido = troco_delivery.recebido_centavos(order)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for item in order.get("items", []):
+        if item.get("status") == "cancelled" or item.get("stock_deducted"):
+            continue
+        await deduct_stock(item["product_id"], item["quantity"], order_code=order_id)
+        item["stock_deducted"] = True
+    dc = {**order["delivery_cash"], "status": "returned", "returned_at": now_iso,
+          "returned_by_id": current_user.get("id"), "returned_by_name": current_user.get("name"),
+          "return_register_id": register["id"], "received_amount": recebido / 100}
+    saved = await db.orders.update_one(
+        {"id": order_id, "is_closed": False},
+        {"$set": {"items": order.get("items", []), "delivery_cash": dc, "is_closed": True, "closed_at": now_iso,
+                  "status": OrderStatus.DELIVERED.value, "payment_status": "paid"}})
+    if saved.modified_count != 1:
+        raise HTTPException(status_code=409, detail="Pedido já foi finalizado")
+    pay = Payment(order_id=order_id, amount=recebido / 100, method="cash").model_dump()
+    pay.update({"created_at": now_iso, "created_by_id": current_user["id"], "created_by_name": current_user.get("name"),
+                "register_id": register["id"], "kind": "delivery_return"})
+    await db.payments.insert_one(pay)
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_staff("order_closed", {"order_id": order_id})
+    return updated
+
+
+async def _delivery_change_for_register(register_id: str) -> tuple:
+    """(ajuste do esperado em centavos, trocos pendentes) para o caixa (troco_delivery.py)."""
+    pedidos = await db.orders.find({"origin": "web", "payment_method": "cash"}, {"_id": 0}).to_list(5000)
+    return troco_delivery.ajuste_e_pendentes(register_id, [p for p in pedidos if p.get("delivery_cash")])
+
+
 async def _open_register_or_409(session=None) -> dict:
     register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0}, session=session)
     if not register:
@@ -2307,6 +2389,8 @@ async def complete_online_order(
         raise HTTPException(status_code=400, detail="Pedido cancelado ou cortesia não pode gerar repasse")
     if nostfood.is_to_collect(order) and not order.get("is_test"):
         raise HTTPException(status_code=409, detail="Pedido cobrado na entrega: use Fechar Comanda e registre o pagamento")
+    if order.get("delivery_cash"):
+        raise HTTPException(status_code=409, detail="Pedido em dinheiro na entrega: confirme a volta do motoboy")
     existing = await db.payments.count_documents({"order_id": order_id})
     if existing:
         raise HTTPException(status_code=409, detail="Pedido já possui pagamentos; confira antes de finalizar")
@@ -3350,6 +3434,7 @@ async def preview_cash_register(
     withdrawals = cents(register.get("withdrawals"))
     employee_receipts = _employee_receipts(register)
 
+    troco_ajuste, troco_pendentes = await _delivery_change_for_register(register["id"])
     open_orders = await db.orders.count_documents(nostfood.OPEN_CASH_ORDERS_QUERY)
     online_cursor = db.orders.find({
         "is_closed": False,
@@ -3386,8 +3471,10 @@ async def preview_cash_register(
         "withdrawals": money(withdrawals),
         "employee_receipts": _serialize_employee_receipts(employee_receipts),
         "expected_cash": money(
-            initial + methods["cash"] + deposits - withdrawals + employee_receipts["cash"]
+            initial + methods["cash"] + deposits - withdrawals + employee_receipts["cash"] + troco_ajuste
         ),
+        "delivery_change_adjustment": money(troco_ajuste),
+        "delivery_change_pending": troco_pendentes,
         "warnings": warnings,
         # Descontos manuais, cortesias e promoções dos itens, separados.
         **_serialize_adjustments(adjustments),
@@ -3584,12 +3671,14 @@ async def close_register(
     withdrawals = cents(register.get("withdrawals"))
 
     employee_receipts = _employee_receipts(register)
+    troco_ajuste, troco_pendentes = await _delivery_change_for_register(register["id"])
     expected_cash = (
         initial
         + methods["cash"]
         + deposits
         - withdrawals
         + employee_receipts["cash"]
+        + troco_ajuste
     )
 
     report = {
@@ -3621,6 +3710,8 @@ async def close_register(
         "withdrawals": money(withdrawals),
         "employee_receipts": _serialize_employee_receipts(employee_receipts),
         "expected_cash": money(expected_cash),
+        "delivery_change_adjustment": money(troco_ajuste),
+        "delivery_change_pending": troco_pendentes,
         "not_received": await nostfood.not_received_between(opened_at, closed_at),
         "service_fee_removed": await _service_fee_removed_between(opened_at, closed_at),
     }

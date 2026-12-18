@@ -11,6 +11,7 @@ import AddObservationDialog from '../components/AddObservationDialog';
 import CopySiteOrderLink from '../components/CopySiteOrderLink';
 import { TaxaServicoControle, DezRetirados } from '../components/TaxaServico';
 import { ContagemGaveta, HistoricoCaixa, conferirContagem } from '../components/ContagemGaveta';
+import { TrocoDelivery, TrocosPendentes, pagaEmDinheiroNaEntrega } from '../components/TrocoDelivery';
 import {
   BillingSummary,
   CourtesyDialog,
@@ -543,6 +544,14 @@ ${row('Troco considerado', report.total_change)}
       <div class="line"></div>
       ` : ''}
 
+      ${Number(report.delivery_change_pending?.count || 0) ? `
+        <p class="strong">TROCO DE DELIVERY PENDENTE</p>
+        <table>
+          ${report.delivery_change_pending.items.map((i) => row(`${i.label}${i.customer ? ' · ' + i.customer : ''}`, i.change)).join('')}
+          ${row('Fora da gaveta', report.delivery_change_pending.total)}
+        </table>
+        <div class="line"></div>
+      ` : ''}
       ${Number(report.service_fee_removed?.count || 0) ? `
         <p class="strong">10% RETIRADOS</p>
         <table>
@@ -1721,6 +1730,7 @@ export default function CashierPage() {
                   )}
 
                   <CopySiteOrderLink order={selectedOrder} />
+                  <TrocoDelivery order={selectedOrder} register={register} onDone={refreshBilling} />
 
                   {isAdmin && owesCash(selectedOrder) && !selectedOrder.is_closed && (
                     <Button
@@ -1771,7 +1781,8 @@ export default function CashierPage() {
                     />
                   )}
 
-                  {isPlatformSettled(selectedOrder) ? (
+                  {/* Dinheiro na entrega do site: o quadro "Dinheiro na entrega" (TrocoDelivery) cuida do pagamento. */}
+                  {pagaEmDinheiroNaEntrega(selectedOrder) ? null : isPlatformSettled(selectedOrder) ? (
                     <div className="rounded border border-blue-500/30 bg-blue-500/5 p-3 text-sm">
                       <strong>Pagamento via plataforma</strong>
                       <p>Valor bruto: {formatCurrency(selectedOrder.total)}</p>
@@ -1889,6 +1900,7 @@ export default function CashierPage() {
                     </div>
                   </div>
 
+                  {!pagaEmDinheiroNaEntrega(selectedOrder) && (
                   <Button
                     className="w-full font-heading uppercase tracking-widest text-sm"
                     onClick={handleCloseOrder}
@@ -1908,6 +1920,7 @@ export default function CashierPage() {
                           ? 'Receber na Entrega e Fechar'
                           : 'Fechar Comanda'}
                   </Button>
+                  )}
 
                   {/* Cortesia / Permuta */}
                   {!selectedOrder.is_comp ? (
@@ -2178,6 +2191,7 @@ export default function CashierPage() {
                 </p>
               )}
               <DezRetirados resumo={preparedClosing.service_fee_removed} />
+              <TrocosPendentes resumo={preparedClosing.delivery_change_pending} />
               <ContagemGaveta esperado={preparedClosing.expected_cash} contado={contado} onContado={setContado}
                 justificativa={justificativa} onJustificativa={setJustificativa} disabled={closeFlowBusy} />
               <p><strong>Comandas presenciais abertas:</strong> {preparedClosing.open_orders}</p>

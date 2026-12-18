@@ -1,0 +1,136 @@
+"""Troco do delivery do site em dinheiro (troco_delivery.py): saída do troco, volta do motoboy,
+pendente no fechamento e "esperado na gaveta"."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import troco_delivery
+from _fake_mongo import FakeDB
+from _offline_app import call, server, token_for
+
+CAIXA = {"id": "u-cx", "name": "Caixa Ana", "email": "cx@x", "role": "cashier", "is_active": True}
+GARCOM = {"id": "u-g", "name": "Zé", "email": "g@x", "role": "waiter", "is_active": True}
+ABERTO = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+
+
+def pedido(**extra):
+    return {"id": "w1", "order_code": "W1", "order_number": 15, "source": "online", "origin": "web",
+            "delivery_type": "delivery", "payment_method": "cash", "change_for": 100.0, "total": 73.0,
+            "status": "ready", "is_closed": False, "customer_name": "Ana", "payment_status": "pending",
+            "items": [{"id": "i1", "product_id": "p1", "quantity": 1, "status": "ready", "unit_price": 73.0}], **extra}
+
+
+@pytest.fixture
+def db(monkeypatch):
+    fake = FakeDB()
+    fake.users.docs += [dict(CAIXA), dict(GARCOM)]
+    fake.orders.docs.append(pedido())
+    fake.cash_registers.docs.append({"id": "r1", "is_open": True, "opened_at": ABERTO, "initial_amount": 200.0,
+                                     "deposits": 0, "withdrawals": 0, "opened_by": "Caixa Ana"})
+
+    async def noop(*a, **k):
+        return None
+
+    monkeypatch.setattr(server, "db", fake)
+    monkeypatch.setattr(server.sio, "emit", noop)
+    monkeypatch.setattr(server, "deduct_stock", noop)
+    return fake
+
+
+def caixa(method, path, body=None):
+    return call(method, path, token=token_for(CAIXA["id"]), body=body)
+
+
+def esperado():
+    st, prev = caixa("GET", "/api/cash-register/preview")
+    assert st == 200, prev
+    return prev
+
+
+def test_saida_registra_o_troco_e_tira_do_esperado(db):
+    assert esperado()["expected_cash"] == 200.0
+    st, o = caixa("POST", "/api/orders/w1/delivery/dispatch")
+    assert st == 200, o
+    dc = o["delivery_cash"]
+    assert (dc["status"], dc["change_amount"], dc["out_by_name"], dc["out_register_id"]) == ("out", 27.0, "Caixa Ana", "r1")
+    mov = db.cash_movements.docs[0]
+    assert (mov["type"], mov["amount"]) == ("delivery_change_out", 27.0)
+    prev = esperado()
+    assert prev["expected_cash"] == 173.0
+    pend = prev["delivery_change_pending"]
+    assert (pend["count"], pend["total"], pend["items"][0]["label"]) == (1, 27.0, "Pedido 15")
+
+
+def test_volta_confirmada_entra_o_recebido_e_o_pedido_entra_no_caixa(db):
+    caixa("POST", "/api/orders/w1/delivery/dispatch")
+    st, o = caixa("POST", "/api/orders/w1/delivery/return")
+    assert st == 200, o
+    assert (o["is_closed"], o["status"], o["delivery_cash"]["status"], o["delivery_cash"]["received_amount"]) == \
+        (True, "delivered", "returned", 100.0)
+    pay = db.payments.docs[0]
+    assert (pay["method"], pay["amount"], pay["kind"]) == ("cash", 100.0, "delivery_return")
+    prev = esperado()
+    # gaveta: 200 - 27 (troco) + 100 (motoboy) = 273; venda de 73 conta como presencial em dinheiro
+    assert (prev["expected_cash"], prev["total_sales"], prev["delivery_change_pending"]["count"]) == (273.0, 73.0, 0)
+    assert prev["online_completed"] == {}
+
+
+def test_motoboy_volta_depois_que_o_caixa_fechou(db):
+    caixa("POST", "/api/orders/w1/delivery/dispatch")
+    assert esperado()["expected_cash"] == 173.0  # o caixa 1 fecha com o troco pendente
+    db.cash_registers.docs[0]["is_open"] = False
+    db.cash_registers.docs.append({"id": "r2", "is_open": True, "opened_at": datetime.now(timezone.utc).isoformat(),
+                                   "initial_amount": 50.0, "deposits": 0, "withdrawals": 0, "opened_by": "Caixa Ana"})
+    st, _ = caixa("POST", "/api/orders/w1/delivery/return")
+    assert st == 200
+    # caixa 2: 50 + 100 que o motoboy trouxe (o troco saiu do caixa 1)
+    assert esperado()["expected_cash"] == 150.0
+
+
+def test_sem_troco_sai_zero_e_volta_o_total(db):
+    db.orders.docs[0]["change_for"] = None
+    st, o = caixa("POST", "/api/orders/w1/delivery/dispatch")
+    assert st == 200 and o["delivery_cash"]["change_amount"] == 0
+    assert db.cash_movements.docs == []
+    caixa("POST", "/api/orders/w1/delivery/return")
+    assert db.payments.docs[0]["amount"] == 73.0
+    assert esperado()["expected_cash"] == 273.0
+
+
+@pytest.mark.parametrize("extra", [
+    {"payment_method": "pix"}, {"delivery_type": "retirada"}, {"origin": "ifood"}, {"source": "salon"},
+    {"external_source": "nostfood"},
+])
+def test_so_pedido_do_site_para_entrega_em_dinheiro(db, extra):
+    db.orders.docs[0].update(extra)
+    st, body = caixa("POST", "/api/orders/w1/delivery/dispatch")
+    assert st == 400 and "dinheiro" in body["detail"]
+
+
+def test_ordem_das_etapas_e_permissoes(db):
+    st, _ = caixa("POST", "/api/orders/w1/delivery/return")
+    assert st == 409
+    st, _ = call("POST", "/api/orders/w1/delivery/dispatch", token=token_for(GARCOM["id"]))
+    assert st == 403
+    caixa("POST", "/api/orders/w1/delivery/dispatch")
+    st, _ = caixa("POST", "/api/orders/w1/delivery/dispatch")
+    assert st == 409
+    st, body = caixa("POST", "/api/orders/w1/complete-online")
+    assert st == 409 and "motoboy" in body["detail"]
+    db.cash_registers.docs[0]["is_open"] = False
+    st, body = caixa("POST", "/api/orders/w1/delivery/return")
+    assert st == 409 and "Abra o caixa" in body["detail"]
+
+
+def test_ajuste_puro():
+    pedidos = [
+        {"id": "a", "delivery_cash": {"status": "out", "change_amount": 10, "out_register_id": "r1"}},
+        {"id": "b", "delivery_cash": {"status": "out", "change_amount": 5, "out_register_id": "r0"}},
+        {"id": "c", "delivery_cash": {"status": "returned", "change_amount": 7, "out_register_id": "r0",
+                                      "return_register_id": "r1"}},
+        {"id": "d", "delivery_cash": {"status": "returned", "change_amount": 9, "out_register_id": "r1",
+                                      "return_register_id": "r1"}},
+    ]
+    ajuste, pend = troco_delivery.ajuste_e_pendentes("r1", pedidos)
+    assert ajuste == -1000 + 700
+    assert (pend["count"], pend["total"]) == (2, 15.0)
