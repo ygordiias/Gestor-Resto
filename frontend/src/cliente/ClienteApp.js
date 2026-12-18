@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import CardapioPage from './pages/CardapioPage';
 import SacolaPage from './pages/SacolaPage';
+import PontosPage from './pages/PontosPage';
 import ConfirmacaoPage from './pages/ConfirmacaoPage';
 import AcompanharPage from './pages/AcompanharPage';
 import { lineKey, selectedOptions, unitPrice } from './escolhas';
@@ -76,6 +77,7 @@ export default function ClienteApp() {
         />
         {/* A finalização agora fica na própria sacola (design). Links antigos continuam valendo. */}
         <Route path="/checkout" element={<Navigate to={loja('/carrinho')} replace />} />
+        <Route path="/pontos" element={<div className="loja-coluna"><PontosPage /></div>} />
         <Route path="/confirmacao/:codigo" element={<div className="loja-coluna"><ConfirmacaoPage /></div>} />
         <Route path="/acompanhar/:codigo" element={<div className="loja-coluna"><AcompanharPage /></div>} />
       </Routes>

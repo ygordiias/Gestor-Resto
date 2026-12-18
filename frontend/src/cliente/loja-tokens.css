@@ -370,3 +370,45 @@
 .loja-lembrar > span { display: flex; flex-direction: column; gap: 2px; }
 .loja-esquecer { align-self: flex-start; min-height: 44px; }
 .loja-link { text-decoration: underline; text-underline-offset: 2px; }
+
+/* Pontos: só o visual, com "Em breve" (design Pontos.dc.html). */
+.loja-atalhos { display: flex; justify-content: flex-end; padding: 0 20px 4px; }
+@media (min-width: 900px) { .loja-pagina > .loja-atalhos { padding: 0 24px 4px; } }
+.loja-pontos-pilula {
+  height: 44px; padding: 0 12px; border-radius: var(--loja-raio-pilula); border: 1px solid var(--loja-destaque);
+  background: transparent; color: var(--loja-destaque); display: inline-flex; align-items: center; gap: 6px;
+  font: 700 14px var(--loja-fonte-texto); cursor: pointer;
+}
+.loja-pontos-pilula:hover { background: var(--loja-superficie-hover); }
+.loja-pontos-pilula-breve {
+  font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 2px 6px; border-radius: 6px;
+  background: var(--loja-apoio); color: var(--loja-aviso-texto); text-transform: uppercase;
+}
+.loja-pontos-linha {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: transparent;
+  font: 600 14px var(--loja-fonte-texto); color: var(--loja-destaque); cursor: pointer; text-align: left;
+}
+.loja-pontos { padding-bottom: 40px; }
+.loja-pontos-cartao {
+  margin: 16px 20px 0; padding: 22px; border-radius: 20px; background: var(--loja-destaque); color: var(--loja-sobre-destaque);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.loja-pontos-cartao p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
+.loja-pontos-cartao-topo { display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; }
+.loja-pontos-marca { letter-spacing: .06em; font-weight: 800; font-size: 12px; }
+.loja-pontos-breve { font-family: var(--loja-fonte-titulo); font-weight: 800; font-size: 48px; line-height: 1; }
+.loja-pontos-passos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.loja-pontos-passos li { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 1.45; }
+.loja-pontos-passos li > span {
+  width: 28px; height: 28px; flex: none; border-radius: 14px; border: 1px solid var(--loja-destaque);
+  color: var(--loja-destaque); display: flex; align-items: center; justify-content: center; font-weight: 700; margin-top: -4px;
+}
+.loja-pontos-recompensas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.loja-pontos-recompensa { border-radius: var(--loja-raio-xl); background: var(--loja-superficie); overflow: hidden; box-shadow: var(--loja-sombra-cartao); }
+.loja-pontos-recompensa .loja-sem-foto { height: 92px; }
+.loja-pontos-recompensa-info { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.loja-pontos-recompensa-nome { font-weight: 700; font-size: 15px; }
+.loja-pontos-recompensa-botao {
+  height: 40px; border-radius: var(--loja-raio-sm); border: 1px solid var(--loja-borda); color: var(--loja-texto-suave);
+  display: flex; align-items: center; justify-content: center; font-size: 13px;
+}

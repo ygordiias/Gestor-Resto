@@ -6,6 +6,7 @@ import LojaTopo from '../components/LojaTopo';
 import StoreStatusBanner, { storeIsClosed } from '../components/StoreStatusBanner';
 import ProdutoSheet from '../components/ProdutoSheet';
 import FooterTecnoDias from '../components/FooterTecnoDias';
+import AtalhoPontos from '../components/AtalhoPontos';
 import { useLojaConfig } from '../LojaConfig';
 import { money } from '../escolhas';
 import { loja } from '../rotas';
@@ -253,6 +254,7 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
         )}
         <div className="loja-sacola-linha" />
         <div className="loja-sacola-total"><span>Total</span><span data-testid="total">{money(total)}</span></div>
+        <AtalhoPontos variante="sacola" />
       </section>
 
       <FooterTecnoDias />
