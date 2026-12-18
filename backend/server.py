@@ -30,6 +30,7 @@ import nostfood_integration as nostfood
 import kds_cancel
 import order_billing as billing
 import taxa_servico
+import gaveta
 import order_observations
 import physical_tabs
 import order_moves
@@ -3429,6 +3430,12 @@ async def close_register(
     if close_data.get("printed_confirmed") is not True:
         raise HTTPException(status_code=400, detail="Confirme a impressão e conferência da prévia")
 
+    # Dinheiro contado na gaveta (gaveta.py): obrigatório; a diferença é conferida mais abaixo.
+    try:
+        counted_cents = gaveta.contado_em_centavos(close_data.get("counted_cash"))
+    except gaveta.GavetaError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
     preview_token = close_data.get("preview_token")
     if not isinstance(preview_token, str) or not preview_token:
         raise HTTPException(status_code=400, detail="Gere a prévia antes de encerrar o caixa")
@@ -3632,6 +3639,12 @@ async def close_register(
     if token.get("digest") != _closing_preview_hash(latest):
         raise HTTPException(status_code=409, detail="Movimentação detectada; reimprima a prévia")
 
+    try:
+        contagem = gaveta.conferir(counted_cents, expected_cash, close_data.get("difference_justification"))
+    except gaveta.GavetaError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    report.update(contagem)
+
     result = await db.cash_registers.update_one(
         {
             "id": register["id"],
@@ -3646,6 +3659,7 @@ async def close_register(
                 "final_amount": money(expected_cash),
                 "total_sales": money(total_sales),
                 "closing_report": report,
+                **contagem,
             }
         }
     )
@@ -3661,6 +3675,17 @@ async def close_register(
         "final_amount": money(expected_cash),
         "report": report,
     }
+
+
+@api_router.get("/cash-register/history")
+async def cash_register_history(
+    limit: int = 30,
+    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))
+):
+    """Histórico do caixa: últimos fechamentos com esperado, contado, diferença e justificativa."""
+    limit = max(1, min(int(limit or 30), 200))
+    regs = await db.cash_registers.find({"is_open": False}, {"_id": 0}).sort("closed_at", -1).to_list(limit)
+    return [gaveta.linha_historico(r) for r in regs]
 
 
 @api_router.get("/cash-register/last-closed/report")

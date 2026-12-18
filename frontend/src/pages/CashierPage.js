@@ -10,6 +10,7 @@ import PlatformTotals, { hasPlatformBreakdown } from '../components/PlatformTota
 import AddObservationDialog from '../components/AddObservationDialog';
 import CopySiteOrderLink from '../components/CopySiteOrderLink';
 import { TaxaServicoControle, DezRetirados } from '../components/TaxaServico';
+import { ContagemGaveta, HistoricoCaixa, conferirContagem } from '../components/ContagemGaveta';
 import {
   BillingSummary,
   CourtesyDialog,
@@ -560,8 +561,13 @@ ${row('Troco considerado', report.total_change)}
           <td>ESPERADO NA GAVETA</td>
           <td class="right">${amount(report.expected_cash)}</td>
         </tr>
+        ${report.counted_cash !== undefined && report.counted_cash !== null ? `
+          ${row('Contado na gaveta', report.counted_cash)}
+          ${row(Number(report.cash_difference) === 0 ? 'Diferença (bateu)' : Number(report.cash_difference) > 0 ? 'Sobra' : 'Falta', Math.abs(Number(report.cash_difference || 0)))}
+        ` : ''}
       </table>
 
+      ${report.difference_justification ? `<p>Justificativa: ${escapeReceipt(report.difference_justification)}</p>` : ''}
       <div class="line"></div>
 
       <p>${isFinal ? 'Relatório definitivo salvo no sistema.' : 'Conferência parcial, não fiscal.'}</p>
@@ -763,6 +769,10 @@ export default function CashierPage() {
   const [closeFlowBusy, setCloseFlowBusy] = useState(false);
   const [preparedClosing, setPreparedClosing] = useState(null);
   const [printConfirmed, setPrintConfirmed] = useState(false);
+  // Contagem da gaveta no fechamento (ContagemGaveta.js) e recarga do histórico.
+  const [contado, setContado] = useState('');
+  const [justificativa, setJustificativa] = useState('');
+  const [historicoVersao, setHistoricoVersao] = useState(0);
 
   const fetchCashReport = async (path) => {
     const response = await fetch(
@@ -854,6 +864,8 @@ export default function CashierPage() {
   // O operador marca manualmente que a via saiu e foi conferida.
   const confirmCloseRegister = async () => {
     if (!preparedClosing || !printConfirmed || closeFlowBusy) return;
+    const contagem = conferirContagem(preparedClosing.expected_cash, contado, justificativa);
+    if (!contagem.pronto) { toast.error(contagem.erro); return; }
     // Abre ANTES da chamada assíncrona para não ser bloqueado pelo navegador.
     const finalWindow = openReceiptWindow();
     if (!finalWindow) return; // não encerra sem janela de impressão disponível
@@ -864,6 +876,8 @@ export default function CashierPage() {
       const result = await cashRegisterAPI.close({
         preview_token: preparedClosing.preview_token,
         printed_confirmed: true,
+        counted_cash: contado,
+        difference_justification: justificativa.trim() || undefined,
       });
       const finalReport = result.data.report;
       if (!finalReport || !finalReport.closed_at) {
@@ -872,6 +886,7 @@ export default function CashierPage() {
       printCashPreview(finalReport, paperWidth, finalWindow);
       setPreparedClosing(null);
       setPrintConfirmed(false);
+      setContado(''); setJustificativa(''); setHistoricoVersao((v) => v + 1);
       toast.success('Caixa encerrado. Comprovante salvo para reimpressão.');
       await fetchData();
     } catch (error) {
@@ -1303,6 +1318,11 @@ export default function CashierPage() {
                 <Receipt className="h-4 w-4 mr-2" />
                 Reimprimir último fechamento
               </Button>
+            </CardContent>
+          </Card>
+          <Card className="mt-4">
+            <CardContent className="pt-4">
+              <HistoricoCaixa atualizar={historicoVersao} />
             </CardContent>
           </Card>
           <FinancialModulesPanel />        
@@ -2120,6 +2140,11 @@ export default function CashierPage() {
                 </CardContent>
               </Card>
             )}
+            <Card>
+              <CardContent className="pt-4">
+                <HistoricoCaixa atualizar={historicoVersao} />
+              </CardContent>
+            </Card>
           </div>
         </div>
       </div>
@@ -2153,7 +2178,8 @@ export default function CashierPage() {
                 </p>
               )}
               <DezRetirados resumo={preparedClosing.service_fee_removed} />
-              <p><strong>Dinheiro esperado na gaveta:</strong> {formatCurrency(preparedClosing.expected_cash)}</p>
+              <ContagemGaveta esperado={preparedClosing.expected_cash} contado={contado} onContado={setContado}
+                justificativa={justificativa} onJustificativa={setJustificativa} disabled={closeFlowBusy} />
               <p><strong>Comandas presenciais abertas:</strong> {preparedClosing.open_orders}</p>
               <label className="flex items-start gap-2 cursor-pointer rounded border p-3">
                 <input
@@ -2179,7 +2205,8 @@ export default function CashierPage() {
             <Button
               variant="destructive"
               onClick={confirmCloseRegister}
-              disabled={!printConfirmed || closeFlowBusy}
+              disabled={!printConfirmed || closeFlowBusy
+                || !conferirContagem(preparedClosing?.expected_cash, contado, justificativa).pronto}
               data-testid="confirm-register-close-btn"
             >
               {closeFlowBusy ? 'Encerrando...' : 'Confirmar e encerrar caixa'}
