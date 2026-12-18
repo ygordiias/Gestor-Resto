@@ -13,7 +13,7 @@ beforeEach(() => {
 afterEach(() => act(() => root.unmount()));
 
 test('loja fechada: mostra o texto com a próxima abertura', () => {
-  const config = { store_status: { is_open: false, label: 'Fechado agora · abre sexta às 19:00' } };
+  const config = { store_status: { configured: true, is_open: false, label: 'Fechado agora · abre sexta às 19:00' } };
   act(() => root.render(<StoreStatusBanner config={config} />));
   expect(container.textContent).toBe('Fechado agora · abre sexta às 19:00. Não estamos recebendo pedidos agora.');
   expect(storeIsClosed(config)).toBe(true);

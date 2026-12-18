@@ -175,3 +175,43 @@ def test_loja_aberta_recebe_pedido(db, clock):
     status, _ = pedido()
     assert status == 200
     assert len(db.orders.docs) == 1
+
+
+# ------------------------------------------------- fuso: sempre America/Sao_Paulo, nunca UTC
+from datetime import timedelta, timezone  # noqa: E402
+
+UTC = timezone.utc
+
+
+@pytest.mark.parametrize("agora_utc, aberto, texto", [
+    # sexta 18/12 03:18 em São Paulo = 06:18 UTC: quinta fechou à 00:00, abre às 19:00
+    (datetime(2026, 12, 18, 6, 18, tzinfo=UTC), False, "Fechado agora · abre hoje às 19:00"),
+    # antes de abrir: sexta 18:59 (21:59 UTC)
+    (datetime(2026, 12, 18, 21, 59, tzinfo=UTC), False, "Fechado agora · abre hoje às 19:00"),
+    # abriu: sexta 19:00 (22:00 UTC) — em UTC já seria "sábado 01:00 depois de fechar"
+    (datetime(2026, 12, 18, 22, 0, tzinfo=UTC), True, "Aberto agora · fecha amanhã às 01:00"),
+    # virada da meia-noite: sábado 00:30 (03:30 UTC) ainda é a noite de sexta
+    (datetime(2026, 12, 19, 3, 30, tzinfo=UTC), True, "Aberto agora · fecha hoje às 01:00"),
+    # depois de fechar: sábado 01:00 em ponto (04:00 UTC)
+    (datetime(2026, 12, 19, 4, 0, tzinfo=UTC), False, "Fechado agora · abre hoje às 19:00"),
+    # dia fechado: segunda 20:00 (23:00 UTC)
+    (datetime(2026, 12, 14, 23, 0, tzinfo=UTC), False, "Fechado agora · abre amanhã às 19:00"),
+])
+def test_status_usa_horario_de_sao_paulo_mesmo_com_relogio_em_utc(agora_utc, aberto, texto):
+    st = store_hours.status(HORAS, agora_utc)
+    assert (st["is_open"], st["label"]) == (aberto, texto)
+
+
+def test_fechamento_e_abertura_vem_com_fuso_de_sao_paulo():
+    aberto = store_hours.status(HORAS, datetime(2026, 12, 18, 22, 0, tzinfo=UTC))
+    fechado = store_hours.status(HORAS, datetime(2026, 12, 18, 6, 18, tzinfo=UTC))
+    assert aberto["closes_at"] == "2026-12-19T01:00:00-03:00"
+    assert fechado["next_open"] == "2026-12-18T19:00:00-03:00"
+
+
+def test_relogio_do_servidor_em_utc_nao_muda_o_resultado(monkeypatch):
+    # O Render roda em UTC: o "agora" padrão tem que ser convertido para São Paulo.
+    agora_utc = datetime(2026, 12, 18, 6, 18, tzinfo=UTC)
+    monkeypatch.setattr(reservations, "now_local", lambda: agora_utc)
+    assert store_hours.status(HORAS)["is_open"] is False
+    assert reservations.LOCAL_TZ.utcoffset(agora_utc) == timedelta(hours=-3)

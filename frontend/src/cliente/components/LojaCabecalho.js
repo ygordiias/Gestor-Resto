@@ -3,11 +3,12 @@
 import React from 'react';
 import { nomeDaLoja, useLojaConfig } from '../LojaConfig';
 import LogoEmaus from './LogoEmaus';
+import { situacao } from '../horario';
 
-export function seloHorario(config) {
-  const st = config?.store_status;
-  if (!st || !st.configured) return null;
-  return st.is_open ? { aberto: true, texto: 'Aberto agora' } : { aberto: false, texto: 'Fechado' };
+export function seloHorario(config, agora = Date.now()) {
+  const st = situacao(config, agora);
+  if (!st) return null;
+  return st.aberto ? { aberto: true, texto: 'Aberto agora' } : { aberto: false, texto: 'Fechado' };
 }
 
 export default function LojaCabecalho({ children }) {
