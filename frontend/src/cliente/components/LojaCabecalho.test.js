@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import LojaCabecalho from './LojaCabecalho';
+import LojaCabecalho, { seloHorario } from './LojaCabecalho';
 import { LojaConfigProvider } from '../LojaConfig';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,4 +24,29 @@ test('mostra o nome da loja das Configurações', async () => {
 test('sem nome cadastrado mostra só "Cardápio"', async () => {
   expect(await renderCom({ restaurant_name: '  ' })).toBe('Cardápio');
   expect(container.textContent).not.toMatch(/Gestor Resto|Cardapio Digital/);
+});
+
+const selo = () => container.querySelector('[data-testid="loja-selo"]');
+
+test('mostra o logo ao lado do nome', async () => {
+  await renderCom({ restaurant_name: 'EMAÚS' });
+  expect(container.querySelector('[data-testid="logo-emaus"]')).not.toBeNull();
+});
+
+test('selo "Aberto agora" pelo horário cadastrado', async () => {
+  await renderCom({ restaurant_name: 'EMAÚS', store_status: { configured: true, is_open: true } });
+  expect(selo().textContent).toBe('Aberto agora');
+  expect(selo().className).toContain('loja-selo-aberto');
+});
+
+test('selo "Fechado" fora do horário', async () => {
+  await renderCom({ restaurant_name: 'EMAÚS', store_status: { configured: true, is_open: false } });
+  expect(selo().textContent).toBe('Fechado');
+  expect(selo().className).toContain('loja-selo-fechado');
+});
+
+test('sem horário cadastrado: sem selo', async () => {
+  await renderCom({ restaurant_name: 'EMAÚS', store_status: { configured: false, is_open: true } });
+  expect(selo()).toBeNull();
+  expect(seloHorario(null)).toBeNull();
 });

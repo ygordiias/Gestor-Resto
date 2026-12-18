@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus } from 'lucide-react';
 import { money } from '../escolhas';
+import LogoEmaus from './LogoEmaus';
 
 // Tocar no cartão abre a folha do produto (escolhas e observação).
 // O "+" adiciona direto quando o produto não tem escolhas.
@@ -13,7 +14,9 @@ export default function ProdutoCard({ product, onAdd, onOpen }) {
         {product.image_url ? (
           <img src={product.image_url} alt={product.name} className="emaus-product-img" loading="lazy" />
         ) : (
-          <div className="emaus-product-img flex items-center justify-center text-3xl">🍽</div>
+          <div className="emaus-product-img loja-sem-foto" data-testid={`sem-foto-${product.id}`}>
+            <LogoEmaus tamanho={56} />
+          </div>
         )}
         <div className="px-3 pt-3 pb-2">
           <h3 className="font-semibold text-sm" style={{ color: 'var(--emaus-cream)' }}>{product.name}</h3>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Minus, Plus, Trash2 } from 'lucide-react';
+import LogoEmaus from '../components/LogoEmaus';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 import { money } from '../escolhas';
 import { loja } from '../rotas';
@@ -21,7 +22,7 @@ export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCar
               className="emaus-btn emaus-btn-outline"
               onClick={() => navigate(loja())}
             >
-              Ver cardapio
+              Ver cardápio
             </button>
           </div>
         ) : (
@@ -37,9 +38,8 @@ export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCar
                   {item.image_url ? (
                     <img src={item.image_url} alt={item.name} className="w-16 h-16 rounded-lg object-cover" />
                   ) : (
-                    <div className="w-16 h-16 rounded-lg flex items-center justify-center text-2xl"
-                      style={{ background: 'var(--emaus-bg-elevated)' }}>
-                      🍽
+                    <div className="w-16 h-16 rounded-lg loja-sem-foto">
+                      <LogoEmaus tamanho={32} />
                     </div>
                   )}
                   <div className="flex-1 min-w-0">
@@ -94,7 +94,7 @@ export default function CarrinhoPage({ cart, cartTotal, updateQuantity, clearCar
 
       {cart.length > 0 && (
         <div
-          className="fixed bottom-0 left-0 right-0 p-4"
+          className="loja-barra-fixa p-4"
           style={{ background: 'var(--emaus-bg-card)', borderTop: '1px solid var(--emaus-border)' }}
         >
           <div className="flex justify-between mb-3">

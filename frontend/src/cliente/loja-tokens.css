@@ -51,7 +51,8 @@
   --loja-anel-foco: 0 0 0 6px rgba(194, 65, 12, .18);
 
   /* Medidas */
-  --loja-largura: 520px;          /* coluna do celular, centralizada em telas largas */
+  --loja-largura: 640px;          /* coluna das telas internas (sacola, finalização), centralizada */
+  --loja-largura-max: 1100px;     /* cardápio no computador */
   --loja-toque: 44px;             /* alvo mínimo de toque */
 
   background: var(--loja-fundo);
@@ -89,6 +90,81 @@
   margin: 0;
 }
 .loja-marca-sub { font-size: 12px; color: var(--loja-texto-suave); margin-top: 2px; }
+.loja-cabecalho-marca { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.loja-logo { flex: none; display: block; }
+
+/* Selo do horário: sempre com texto, nunca só cor. */
+.loja-selo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--loja-raio-pilula);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.loja-selo-ponto { width: 8px; height: 8px; border-radius: 4px; background: currentColor; }
+.loja-selo-aberto { background: var(--loja-ok-fundo); color: var(--loja-ok-texto); }
+.loja-selo-aberto .loja-selo-ponto { background: var(--loja-ok-ponto); }
+.loja-selo-fechado { background: var(--loja-erro-fundo); color: var(--loja-erro-texto); }
+
+/* Largura: no computador o cardápio fica centralizado (até 1100 px);
+   as telas internas usam uma coluna mais estreita. */
+.loja-pagina { max-width: var(--loja-largura-max); margin: 0 auto; }
+.loja-coluna { max-width: var(--loja-largura); margin: 0 auto; }
+.loja-barra-fixa {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: var(--loja-largura);
+  background: var(--loja-superficie);
+  border-top: 1px solid var(--loja-borda);
+}
+
+/* Busca do cardápio: lupa e campo lado a lado dentro da mesma caixa (a lupa não cobre o texto). */
+.loja-busca {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: var(--loja-raio-md);
+  border: 1px solid var(--loja-borda);
+  background: var(--loja-superficie);
+  color: var(--loja-texto-suave);
+}
+.loja-busca:focus-within { border-color: var(--loja-destaque); box-shadow: var(--loja-anel-foco); }
+.loja-busca svg { flex: none; }
+.loja-busca input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--loja-texto);
+  font: 400 15px var(--loja-fonte-texto);
+  outline: none;
+}
+.loja-busca input::placeholder { color: var(--loja-texto-suave); }
+.loja-app .loja-busca input:focus-visible { outline: none; }
+.loja-so-leitor {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* Grade de produtos: 2 por linha no celular; acima de 900 px, 3 ou 4 conforme a largura. */
+.loja-grade-produtos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 900px) {
+  .loja-grade-produtos { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+  .loja-pagina .loja-cabecalho, .loja-pagina > .px-4, .loja-pagina > main { padding-left: 24px; padding-right: 24px; }
+}
+
+/* Produto sem foto: logo do EMAÚS no fundo laranja-claro. */
+.loja-sem-foto { display: flex; align-items: center; justify-content: center; background: var(--loja-apoio); }
 
 /* Topo das telas internas: voltar redondo + título. */
 .loja-topo {

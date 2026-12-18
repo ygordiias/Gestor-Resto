@@ -228,6 +228,9 @@
 .emaus-fade-in {
   animation: emaus-fade-in 0.3s ease-out;
 }
+@media (prefers-reduced-motion: reduce) {
+  .emaus-fade-in { animation: none; }
+}
 
 /* Scrollbar */
 .emaus-app::-webkit-scrollbar { width: 4px; }

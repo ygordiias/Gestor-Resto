@@ -157,7 +157,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
           <div className="grid grid-cols-3 gap-2">
             {[
               { key: 'pix', label: 'PIX' },
-              { key: 'card', label: 'Cartao' },
+              { key: 'card', label: 'Cartão' },
               { key: 'cash', label: 'Dinheiro' },
             ].map(m => (
               <button key={m.key} type="button"
@@ -174,7 +174,7 @@ export default function CheckoutPage({ cart, cartTotal, clearCart }) {
         {form.payment_method === 'cash' && (
           <div className="emaus-fade-in">
             <label className="emaus-label">Troco para</label>
-            <input className="emaus-input" type="number" placeholder="Ex: 100.00"
+            <input className="emaus-input" type="number" placeholder="Ex.: 100"
               value={form.change_for} onChange={e => set('change_for', e.target.value)} data-testid="input-change" />
           </div>
         )}

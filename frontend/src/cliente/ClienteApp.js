@@ -64,27 +64,27 @@ export default function ClienteApp() {
         />
         <Route
           path="/carrinho"
-          element={
+          element={<div className="loja-coluna">
             <CarrinhoPage
               cart={cart}
               cartTotal={cartTotal}
               updateQuantity={updateQuantity}
               clearCart={clearCart}
             />
-          }
+          </div>}
         />
         <Route
           path="/checkout"
-          element={
+          element={<div className="loja-coluna">
             <CheckoutPage
               cart={cart}
               cartTotal={cartTotal}
               clearCart={clearCart}
             />
-          }
+          </div>}
         />
-        <Route path="/confirmacao/:codigo" element={<ConfirmacaoPage />} />
-        <Route path="/acompanhar/:codigo" element={<AcompanharPage />} />
+        <Route path="/confirmacao/:codigo" element={<div className="loja-coluna"><ConfirmacaoPage /></div>} />
+        <Route path="/acompanhar/:codigo" element={<div className="loja-coluna"><AcompanharPage /></div>} />
       </Routes>
     </div>
     </LojaConfigProvider>

@@ -59,7 +59,7 @@ export default function AcompanharPage() {
       <div className="emaus-app flex flex-col items-center justify-center min-h-screen gap-4 px-4">
         <p style={{ color: 'var(--emaus-text-muted)' }} data-testid="order-not-found">{PEDIDO_NAO_ENCONTRADO}</p>
         <button className="emaus-btn emaus-btn-outline" onClick={() => navigate(loja())}>
-          Voltar ao cardapio
+          Voltar ao cardápio
         </button>
       </div>
     );
