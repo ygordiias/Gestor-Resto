@@ -305,6 +305,27 @@ def test_pedido_de_atendente_vai_para_fila_e_bot_fica_calado(ligado, db):
     assert conversa(db)["nao_lidas"] == 2
 
 
+def test_falar_com_atendente_pausa_so_aquela_conversa(ligado, db):
+    webhook(payload_texto("falar com atendente", msg_id="wamid.1"))
+    assert ligado[-1]["text"]["body"] == atendimento.TEXTO_ATENDENTE_ABERTO
+    assert conversa(db)["modo"] == "humano" and conversa(db)["aguardando"] is True
+    enviados = len(ligado)
+    webhook(payload_texto("qual o horário?", msg_id="wamid.2"))
+    assert len(ligado) == enviados                                          # pausado para este cliente
+    webhook(payload_texto("qual o horário?", wa_id="5516988880000", msg_id="wamid.3"))
+    assert len(ligado) == enviados + 1 and ligado[-1]["to"] == "5516988880000"  # os outros seguem com o bot
+
+
+def test_links_de_pedir_e_reservar_pelo_whatsapp(ligado, db):
+    db.settings.docs.append({"_id": "bot", "link_loja": "https://emaus.exemplo"})
+    webhook(payload_texto("quero fazer um pedido", msg_id="wamid.1"))
+    assert "https://emaus.exemplo/pedir" in ligado[-1]["text"]["body"]
+    assert ligado[-1]["text"]["body"].startswith("Paz do Senhor, Ana")
+    webhook(payload_texto("quero reservar uma mesa", msg_id="wamid.2"))
+    assert "https://emaus.exemplo/reservar" in ligado[-1]["text"]["body"]
+    assert db.orders.docs == [] and db.reservations.docs == []              # o bot não cria nada
+
+
 def test_loja_fechada_pedido_de_atendente_fica_na_fila(ligado, db):
     db.settings.docs[0]["open"] = False
     webhook(payload_texto("tenho alergia a amendoim"))

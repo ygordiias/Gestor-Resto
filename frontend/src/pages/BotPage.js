@@ -11,7 +11,7 @@ import api from '../lib/api';
 const INTENCOES = {
   origem_nome: 'origem do nome', ingredientes: 'ingredientes', preco: 'preço', cardapio: 'cardápio',
   horario: 'horário', recomendacao: 'recomendação', bebidas: 'bebidas', batata: 'batata', pedido: 'pedido',
-  humano: 'atendente humano', cartao: 'cartão', acolhimento: 'acolhimento', despedida: 'despedida',
+  humano: 'atendente humano', reserva: 'reserva', pagamento: 'pagamento', confirmacao: 'confirmação', status_pedido: 'status do pedido', cartao: 'cartão', acolhimento: 'acolhimento', despedida: 'despedida',
   saudacao: 'saudação', lanche_nao_encontrado: 'lanche não encontrado', fora_do_escopo: 'fora do escopo',
 };
 
@@ -106,7 +106,7 @@ export default function BotPage() {
       <div className="space-y-4 p-2 sm:p-4" data-testid="bot-page">
         <h1 className="flex items-center gap-2 font-heading text-2xl"><Bot className="h-6 w-6" /> Bot EMAÚS</h1>
         <p className="text-sm text-muted-foreground">
-          Teste do atendente virtual. Ainda não está ligado ao WhatsApp. A origem do nome dos lanches vem sempre
+          Teste do atendente virtual. O mesmo bot responde no WhatsApp quando ligado no servidor. A origem do nome dos lanches vem sempre
           da lista de referências, nunca da IA.
         </p>
 
@@ -192,7 +192,7 @@ export default function BotPage() {
                   <>
                     <label className="block text-sm">
                       Link da loja online
-                      <Input className="mt-1" placeholder="https://... (vazio: o bot diz &quot;peça pelo nosso site&quot;)"
+                      <Input className="mt-1" placeholder="https://site.com.br/pedir (reservas: /reservar do mesmo site)"
                         value={config.link_loja || ''} onChange={e => setConfig(c => ({ ...c, link_loja: e.target.value }))}
                         data-testid="bot-link" />
                     </label>

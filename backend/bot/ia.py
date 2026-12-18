@@ -28,6 +28,8 @@ Você está no WhatsApp do EMAÚS. Responda em português do Brasil, em no máxi
 Use SOMENTE os dados do Gestor abaixo para preço, ingredientes, disponibilidade e horário.
 Se o dado não estiver aqui, diga que vai confirmar com a equipe. Nunca invente.
 Não conte histórias bíblicas dos lanches: isso é respondido por outra parte do sistema.
+Nunca confirme pedido, pagamento nem reserva: pedido é pelo link da loja e reserva pelo link das reservas.
+A casa não vende bebida alcoólica: nunca ofereça.
 Nunca peça dados de cartão. Reclamação, cancelamento, reembolso ou alergia: diga que vai chamar um atendente.
 """
 
@@ -45,6 +47,7 @@ def _dados_do_gestor(ctx: Contexto) -> str:
               + ("" if ctx.aberto is None else (" (aberto agora)" if ctx.aberto else " (fechado agora)"))
               + (f"; {ctx.quando}" if ctx.quando else ""),
               f"Link da loja: {ctx.link_loja or 'não informado (diga: peça pelo nosso site)'}",
+              f"Link das reservas: {ctx.link_reservas or 'não informado'}",
               "Cardápio (nome | preço | disponível | descrição):"]
     for p in sorted(ctx.produtos, key=lambda p: p.get("name") or ""):
         linhas.append(f"- {p.get('name')} | R$ {float(p.get('price') or 0):.2f} | "

@@ -28,7 +28,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
-from bot import funcionamento
+from bot import cerebro, funcionamento
 from bot import rotas as bot_rotas
 from bot import telefone as tel
 from . import meta
@@ -39,7 +39,10 @@ ESPERA_AVISO = timedelta(minutes=5)
 JANELA_META = timedelta(hours=24)
 
 TEXTO_MIDIA = ("Por enquanto só consigo ler mensagens de texto 🙏 Pode escrever o que precisa? "
-               "Se preferir, chamo um atendente da casa.")
+               "Se preferir uma pessoa, escreva *atendente*.")
+TEXTO_ATENDENTE_ABERTO = "Paz do Senhor! 🙏 Claro, vou chamar um atendente da casa para te ajudar."
+TEXTO_ATENDENTE_FECHADO = ("Paz do Senhor! 🙏 No momento estamos fechados: sua mensagem ficou na fila e a equipe "
+                           "responde quando abrirmos.")
 TEXTO_PASSOU_ABERTO = "Sinto muito por isso 🙏 Vou chamar um atendente da casa para te ajudar."
 TEXTO_PASSOU_FECHADO = ("Sinto muito por isso 🙏 No momento estamos fechados: sua mensagem ficou na fila "
                         "e a equipe responde quando abrirmos.")
@@ -145,7 +148,11 @@ async def processar_mensagem(srv, entrada: dict, simulada: bool = False) -> Opti
     resposta = await bot_rotas.atender(db, entrada["texto"], cliente)
     texto = resposta["texto"]
     if resposta["encaminhar_humano"]:
-        texto = TEXTO_PASSOU_ABERTO if await loja_aberta(db) else TEXTO_PASSOU_FECHADO
+        aberta = await loja_aberta(db)
+        if cerebro.so_pediu_atendente(entrada["texto"]):
+            texto = TEXTO_ATENDENTE_ABERTO if aberta else TEXTO_ATENDENTE_FECHADO
+        else:
+            texto = TEXTO_PASSOU_ABERTO if aberta else TEXTO_PASSOU_FECHADO
         await db.whatsapp_conversas.update_one({"id": conversa["id"]}, {"$set": {
             "modo": "humano", "aguardando": True, "espera_desde": agora.isoformat(),
             "aviso_espera_enviado": False, "atendente_id": None, "atendente_nome": None}})

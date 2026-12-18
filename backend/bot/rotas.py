@@ -11,7 +11,8 @@ import logging
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Tuple
+from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -51,14 +52,28 @@ async def ler_config(db) -> dict:
             "padrao": salvo.get("categorias_lanche") is None}
 
 
+def links_do_site(link: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    """(link para pedir, link das reservas) a partir do link salvo na tela do bot.
+
+    Só o endereço do site ("https://site") vira "https://site/pedir"; com caminho, vale
+    como foi salvo. As reservas ficam sempre em "/reservar" do mesmo site.
+    """
+    if not link:
+        return None, None
+    partes = urlsplit(link)
+    site = f"{partes.scheme}://{partes.netloc}"
+    return (link if partes.path.strip("/") else f"{site}/pedir"), f"{site}/reservar"
+
+
 async def carregar_contexto(db, config: dict) -> cerebro.Contexto:
     produtos = await db.products.find(
         {}, {"_id": 0, "id": 1, "name": 1, "description": 1, "price": 1, "is_available": 1,
              "type": 1, "category_id": 1, "deleted": 1}).to_list(None)  # deleted: o Contexto separa
     situacao = await funcionamento.situacao(db)
+    link_loja, link_reservas = links_do_site(config["link_loja"])
     return cerebro.Contexto(produtos=produtos, categorias_lanche=set(config["categorias_lanche"]),
                             horario=situacao["horario"], aberto=situacao["aberto"], quando=situacao["quando"],
-                            link_loja=config["link_loja"])
+                            link_loja=link_loja, link_reservas=link_reservas)
 
 
 def comparar_cardapio(ctx: cerebro.Contexto) -> dict:
