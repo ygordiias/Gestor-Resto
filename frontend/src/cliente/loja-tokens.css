@@ -4,7 +4,8 @@
 @import '@fontsource-variable/bricolage-grotesque/opsz.css';
 @import '@fontsource-variable/inter/wght.css';
 
-.loja-app {
+/* Os tokens valem na loja e, enquanto ela está na tela, no documento inteiro (useDocumentoDaLoja). */
+.loja-app, html.loja-documento {
   /* Cores */
   --loja-fundo: #FFFAF5;          /* fundo das telas */
   --loja-superficie: #FFFFFF;     /* cartões, campos, opções */
@@ -420,3 +421,14 @@
   font-size: 14px; font-weight: 600; line-height: 1.4;
 }
 .loja-aviso-fechado svg { flex: none; }
+
+/* Documento inteiro enquanto a loja está na tela: tira o que vinha do tema escuro do Gestor
+   (index.css: body escuro, fontes do Gestor nos textos e títulos, barra de rolagem escura). */
+html.loja-documento, html.loja-documento body {
+  background: var(--loja-fundo); color: var(--loja-texto); font-family: var(--loja-fonte-texto); color-scheme: light;
+}
+html.loja-documento h1, html.loja-documento h2, html.loja-documento h3,
+html.loja-documento h4, html.loja-documento h5, html.loja-documento h6 { font-family: var(--loja-fonte-titulo); }
+html.loja-documento ::-webkit-scrollbar-track { background: var(--loja-fundo); }
+html.loja-documento ::-webkit-scrollbar-thumb { background: var(--loja-borda); }
+html.loja-documento ::-webkit-scrollbar-thumb:hover { background: var(--loja-texto-suave); }

@@ -9,8 +9,10 @@ import { lineKey, selectedOptions, unitPrice } from './escolhas';
 import { LojaConfigProvider } from './LojaConfig';
 import { loja } from './rotas';
 import './emaus-theme.css';
+import { useDocumentoDaLoja } from './documentoDaLoja';
 
 export default function ClienteApp() {
+  useDocumentoDaLoja();
   const [cart, setCart] = useState([]);
 
   // Uma linha por combinação de produto + escolhas + observação (escolhas.lineKey).
