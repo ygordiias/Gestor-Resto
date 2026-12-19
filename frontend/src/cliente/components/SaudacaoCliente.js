@@ -1,6 +1,6 @@
 // Topo do cardápio: "Olá, Ana" + endereço/bairro salvos neste aparelho (sem dados, não aparece).
 import React, { useEffect, useState } from 'react';
-import { aoMudar, enderecoResumo, esquecerDados, lerDados, primeiroNome } from '../dadosCliente';
+import { aoMudar, enderecoResumo, esquecerDados, ESQUECER_TEXTO, lerDados, primeiroNome } from '../dadosCliente';
 import { useLojaConfig } from '../LojaConfig';
 
 export default function SaudacaoCliente() {
@@ -16,7 +16,7 @@ export default function SaudacaoCliente() {
         {endereco && <span className="loja-saudacao-endereco" data-testid="saudacao-endereco">{endereco}</span>}
       </div>
       <button type="button" className="loja-link loja-link-suave" onClick={esquecerDados}
-        data-testid="esquecer-topo">Esquecer meus dados</button>
+        data-testid="esquecer-topo">{ESQUECER_TEXTO}</button>
     </div>
   );
 }

@@ -50,7 +50,7 @@ beforeEach(() => {
   global.fetch = jest.fn((url, opts) => {
     if (url.endsWith('/api/public/config')) return Promise.resolve({ ok: true, json: () => Promise.resolve(CONFIG) });
     enviado = JSON.parse(opts.body);
-    return Promise.resolve({ ok: true, json: () => Promise.resolve({ tracking_token: 'tok-123' }) });
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ tracking_token: 'tok-123', order_code: 'EM-0007' }) });
   });
 });
 
@@ -193,4 +193,23 @@ test('telefone fica guardado com nome e endereço, e "Esquecer" apaga', async ()
   await act(async () => { q('esquecer').click(); });
   expect(q('input-phone').value).toBe('');
   expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
+});
+
+test('guarda o link do pedido mesmo sem "Lembrar"; "Esquecer" apaga os dois', async () => {
+  window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  await act(async () => { q('lembrar').click(); });
+  await act(async () => { q('submit-order').click(); });
+  expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
+  const [pedido] = JSON.parse(window.localStorage.getItem('emaus.pedidos.v1'));
+  expect(pedido).toMatchObject({ token: 'tok-123', codigo: 'EM-0007' });
+  expect(Object.keys(pedido).sort()).toEqual(['codigo', 'em', 'token']);
+
+  window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
+  act(() => root.unmount());
+  root = createRoot(container);
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('esquecer').textContent).toBe('Esquecer meus dados e pedidos neste aparelho');
+  await act(async () => { q('esquecer').click(); });
+  expect(window.localStorage.getItem('emaus.pedidos.v1')).toBeNull();
 });

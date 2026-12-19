@@ -5,6 +5,7 @@ import CarrinhoFlutuante from '../components/CarrinhoFlutuante';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 import StoreStatusBanner from '../components/StoreStatusBanner';
 import ProdutoSheet from '../components/ProdutoSheet';
+import PedidoEmAndamento from '../components/PedidoEmAndamento';
 import { idDaSecao, montarSecoes, useSecaoVisivel } from '../secoes';
 import LojaCabecalho from '../components/LojaCabecalho';
 import { useLojaConfig } from '../LojaConfig';
@@ -45,6 +46,7 @@ export default function CardapioPage({ cartCount, cartTotal, addToCart }) {
       <LojaCabecalho />
       <div className="loja-atalhos"><AtalhoPontos /></div>
       <SaudacaoCliente />
+      <PedidoEmAndamento />
 
       <StoreStatusBanner config={config} />
 

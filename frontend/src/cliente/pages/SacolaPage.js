@@ -12,7 +12,8 @@ import { money } from '../escolhas';
 import { loja } from '../rotas';
 import { corpoDoPedido, cortesias, problema } from '../sacola';
 import { formatarTelefone, problemaTelefone } from '../../lib/telefone';
-import { esquecerDados, lerDados, salvarDados } from '../dadosCliente';
+import { apagarDados, esquecerDados, ESQUECER_TEXTO, lerDados, salvarDados } from '../dadosCliente';
+import { guardarPedido } from '../pedidosDoAparelho';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -109,7 +110,8 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || 'Não foi possível enviar o pedido. Tente de novo.');
       sent.current = true;
-      if (lembrar) salvarDados(form); else esquecerDados();
+      if (lembrar) salvarDados(form); else apagarDados();
+      guardarPedido({ token: data.tracking_token, codigo: data.order_code });
       clearCart();
       navigate(loja(`/confirmacao/${data.tracking_token}`));
     } catch (err) {
@@ -184,7 +186,7 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
         </label>
         {salvo && (
           <button type="button" className="loja-link loja-link-suave loja-esquecer" onClick={esquecer}
-            data-testid="esquecer">Esquecer meus dados</button>
+            data-testid="esquecer">{ESQUECER_TEXTO}</button>
         )}
       </section>
 

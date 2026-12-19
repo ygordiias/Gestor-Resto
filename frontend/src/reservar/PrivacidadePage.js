@@ -32,8 +32,9 @@ export default function PrivacidadePage() {
           restaurante. Hoje não há uma data automática para apagar: você pode pedir quando quiser, pelo WhatsApp
           do EMAÚS.</p>
         <p><strong>No seu aparelho:</strong> se você deixar marcado "Lembrar meus dados neste aparelho", nome,
-          telefone e endereço ficam salvos no seu navegador para o próximo pedido. "Esquecer meus dados" apaga
-          essa cópia.</p>
+          telefone e endereço ficam salvos no seu navegador para o próximo pedido.
+          O número e o link dos seus 3 últimos pedidos ficam por até 24 horas, para você acompanhar. "Esquecer meus
+          dados e pedidos neste aparelho" apaga tudo isso.</p>
 
         <h2>Quais dados pedimos</h2>
         <p>Na página de reservas: nome e telefone (WhatsApp), além de data, horário, número de pessoas,

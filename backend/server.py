@@ -5935,6 +5935,22 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         "payment_status": "pending",
     }
 
+def _public_order_status(order: dict) -> str:
+    """Andamento para o cliente. A cozinha muda o status dos ITENS; o do pedido só muda no
+    fechamento, então enquanto está aberto o andamento vem dos itens (sem os de balcão)."""
+    if order.get("is_closed") or order.get("status") == "cancelled":
+        return order.get("status") or "pending"
+    items = [i for i in order.get("items", []) if i.get("status") != "cancelled"]
+    statuses = {i.get("status") for i in items if not i.get("counter_item")} or {i.get("status") for i in items}
+    if not statuses:
+        return order.get("status") or "pending"
+    if statuses == {"delivered"}:
+        return "delivered"
+    if statuses <= {"ready", "delivered"}:
+        return "ready"
+    return "preparing" if statuses & {"preparing", "ready", "delivered"} else "pending"
+
+
 @api_router.get("/public/pedido/{codigo}")
 async def get_public_order_status(codigo: str, request: Request):
     """Status do pedido pelo código secreto do link. O código sequencial (EM-0001)
@@ -5959,7 +5975,9 @@ async def get_public_order_status(codigo: str, request: Request):
 
     return {
         "order_code": order["order_code"],
-        "status": order["status"],
+        "status": _public_order_status(order),
+        # Quando terminou: o site tira o cartão "em andamento" 2 h depois.
+        "finished_at": order.get("cancelled_at") or order.get("closed_at"),
         "payment_status": order.get("payment_status", "pending"),
         "items": items_status,
         "total": order["total"],

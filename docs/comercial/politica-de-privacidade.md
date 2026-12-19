@@ -18,7 +18,7 @@ EMAÚS, hamburgueria em São Carlos/SP **[confirmar razão social, CNPJ e endere
 
 **Por quanto tempo:** o pedido, com seu nome e telefone, fica guardado no sistema do restaurante. Hoje não há uma data automática para apagar: você pode pedir quando quiser, pelo WhatsApp do EMAÚS. **[confirmar prazo; proposta: apagar telefone e endereço 90 dias depois do pedido]**
 
-**No seu aparelho:** se você deixar marcado "Lembrar meus dados neste aparelho", nome, telefone e endereço ficam salvos no seu navegador para o próximo pedido. "Esquecer meus dados" apaga essa cópia.
+**No seu aparelho:** se você deixar marcado "Lembrar meus dados neste aparelho", nome, telefone e endereço ficam salvos no seu navegador para o próximo pedido. O número e o link dos seus 3 últimos pedidos ficam por até 24 horas, para você acompanhar. "Esquecer meus dados e pedidos neste aparelho" apaga tudo isso.
 
 Base legal: execução do contrato (o pedido), LGPD, art. 7º, V **[confirmar]**.
 

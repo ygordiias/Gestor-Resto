@@ -29,7 +29,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 
 | Dado | Perfis com acesso pela API |
 |---|---|
-| Pedidos com dados do cliente | equipe inteira (`GET /api/orders/open`, `/api/orders/{id}`), admin (`GET /api/orders`) |
+| Pedidos com dados do cliente | admin e caixa. Garçom, cozinha, bar e churrasqueira recebem o pedido sem telefone, endereço e troco, e só com o primeiro nome |
 | CPF das notas | ninguém pela API: `GET /api/invoices` e `POST /api/invoices` devolvem o CPF mascarado (`***.456.***-**`) e o histórico paginado não devolve o CPF. O banco guarda o CPF completo |
 | Contas de usuário | admin e superadmin (sem senha) |
 | Crédito de funcionários | caixa vê lista e saldos; admin vê extratos e faz acertos |

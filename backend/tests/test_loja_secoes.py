@@ -106,3 +106,22 @@ def test_promocao_do_cardapio_mostra_preco_riscado_igual_ao_cobrado(db):
     assert (davi["price"], davi["original_price"]) == (27.0, 30.0)
     assert (coca["price"], coca["original_price"]) == (7.0, None)
     assert pedir()[1]["total"] == davi["price"]
+
+
+@pytest.mark.parametrize("itens,esperado", [
+    (["pending", "pending"], "pending"), (["preparing", "pending"], "preparing"), (["ready", "pending"], "preparing"),
+    (["ready", "ready"], "ready"), (["delivered", "ready"], "ready"), (["delivered", "cancelled"], "delivered")])
+def test_andamento_vem_dos_itens_enquanto_o_pedido_esta_aberto(db, itens, esperado):
+    _, criado = pedir()
+    pedido = db.orders.docs[0]
+    pedido["items"] = [{**pedido["items"][0], "status": s} for s in itens]
+    pedido["items"].append({**pedido["items"][0], "status": "delivered", "counter_item": True})  # balcão não conta
+    body = call("GET", f"/api/public/pedido/{criado['tracking_token']}")[1]
+    assert body["status"] == esperado and body["finished_at"] is None
+
+
+def test_pedido_fechado_diz_quando_terminou(db):
+    _, criado = pedir()
+    db.orders.docs[0].update(is_closed=True, status="delivered", closed_at="2026-12-18T22:00:00+00:00")
+    body = call("GET", f"/api/public/pedido/{criado['tracking_token']}")[1]
+    assert body["status"] == "delivered" and body["finished_at"] == "2026-12-18T22:00:00+00:00"
