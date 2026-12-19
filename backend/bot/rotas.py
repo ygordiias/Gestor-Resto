@@ -18,6 +18,7 @@ from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
 import order_numbers
+from whatsapp.privacidade import texto_minimo
 from . import cerebro, funcionamento, ia, nomes, telefone as tel
 
 logger = logging.getLogger("bot")
@@ -168,7 +169,7 @@ async def atender(db, mensagem: str, cliente: Optional[dict] = None) -> dict:
         if saudar:
             resposta["texto"] = f"{cerebro._saudacao_texto(cliente)} {resposta['texto']}"
     if resposta["intencao"] == "fora_do_escopo":
-        texto = await ia.responder(mensagem, ctx, config["ia_ativa"])
+        texto = await ia.responder(texto_minimo(mensagem), ctx, config["ia_ativa"])
         if texto:
             resposta.update(texto=texto, ia=True)
     return resposta

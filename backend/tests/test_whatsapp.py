@@ -490,8 +490,27 @@ def test_cartao_e_cpf_nao_sao_guardados(ligado, db):
     assert "4111" not in json.dumps(db.whatsapp_mensagens.docs + db.whatsapp_conversas.docs)
 
 
+@pytest.mark.parametrize("texto,saida", [
+    ("12345678909", "[CPF removido]"), ("é 123 456 789 09 ok", "é [CPF removido] ok"),
+    ("123456789-09", "[CPF removido]"), ("CPF: 11122233344", "CPF: [CPF removido]")])
+def test_cpf_sem_pontos_tambem_sai(texto, saida):
+    assert privacidade.texto_minimo(texto) == saida
+
+
+def test_ia_recebe_o_texto_sem_cartao_nem_cpf(db, monkeypatch):
+    recebido = []
+
+    async def falsa(mensagem, ctx, ativa):
+        recebido.append(mensagem)
+        return None
+
+    monkeypatch.setattr(bot_rotas.ia, "responder", falsa)
+    asyncio.run(bot_rotas.atender(db, "xyzzy plugh 12345678909"))
+    assert recebido == ["xyzzy plugh [CPF removido]"]
+
+
 def test_telefone_e_codigo_do_pedido_continuam_no_texto():
-    for texto in ("me liga no +55 16 99999-0000", "pedido EM-0042, R$ 34,90", None, ""):
+    for texto in ("me liga no +55 16 99999-0000", "16999990000", "+5516999990000", "pedido EM-0042, R$ 34,90", None, ""):
         assert privacidade.texto_minimo(texto) == texto
 
 
