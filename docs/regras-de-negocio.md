@@ -348,3 +348,12 @@ Fonte: `product_options.py`. Editor: Cardápio › botão **Escolhas** de cada p
 
 - `POST /api/invoices` só **registra** a nota com status `mock`: não há emissor fiscal integrado (NF-e/NFC-e).
 - O histórico (`/api/invoices/history`) busca o que existe no banco e não devolve o CPF.
+
+## Tempo da cozinha (KDS)
+
+- Cada **envio** de itens é um lote, com a hora gravada pelo servidor em cada item (`sent_to_kitchen_at`, `backend/kds_batches.py`). Cozinha e Churrasqueira mostram um cartão por lote; cor, "ATRASADO" e som usam a hora do lote. No Bar, cada bebida usa a hora do seu lote.
+- Limites: 30 min para mesa e balcão, 45 min para pedido online. Atenção a partir de 70% do limite.
+- Abrir a mesa ou a comanda não conta tempo. Avançar um cartão mexe só nos itens daquele envio.
+- Pedido de plataforma conta de quando **entrou no Gestor**. A hora do app aparece no cartão só como informação.
+- Item antigo, sem o campo: usa a hora de criação do item e, na falta dela, a do pedido, com "(estimado)" no cartão. Nada é reescrito no banco.
+- Relatório de tempo de preparo ainda não existe. Quando existir, deve usar `kds_batches.sent_at`, a mesma regra das telas.
