@@ -5,7 +5,7 @@ import { deliveryZonesAPI } from '../lib/api';
 
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock('../lib/api', () => ({
-  deliveryZonesAPI: { list: jest.fn(), create: jest.fn(), update: jest.fn(), remove: jest.fn() },
+  deliveryZonesAPI: { list: jest.fn(), create: jest.fn(), update: jest.fn(), remove: jest.fn(), getSettings: jest.fn(), saveSettings: jest.fn() },
 }));
 // O Jest do projeto não resolve o atalho @/ usado pelos componentes de ui.
 jest.mock('./ui/button', () => ({ Button: ({ variant, size, ...props }) => <button {...props} /> }));
@@ -24,6 +24,8 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
+  deliveryZonesAPI.getSettings.mockResolvedValue({ data: { enabled: true, min_order: 0, max_change: 0 } });
+  deliveryZonesAPI.saveSettings.mockResolvedValue({ data: {} });
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -67,5 +69,18 @@ test('lista com situação escrita e cadastra bairro novo', async () => {
   act(() => { type(q('#zone-new-name'), 'Vila Nova'); type(q('#zone-new-fee'), '6,50'); });
   await act(async () => { q('[data-testid="zone-add"]').click(); });
   await flush();
-  expect(deliveryZonesAPI.create).toHaveBeenCalledWith({ name: 'Vila Nova', fee: 6.5 });
+  expect(deliveryZonesAPI.create).toHaveBeenCalledWith({ name: 'Vila Nova', fee: 6.5, eta_minutes: null });
+});
+
+test('salva pedido mínimo e maior troco; desliga a entrega', async () => {
+  deliveryZonesAPI.list.mockResolvedValue({ data: [] });
+  act(() => root.render(<DeliveryZonesPanel />));
+  await flush();
+  act(() => { type(q('#delivery-min'), '30,00'); });
+  act(() => { type(q('#delivery-change'), '50'); });
+  await act(async () => { q('[data-testid="delivery-rules-save"]').click(); });
+  expect(deliveryZonesAPI.saveSettings).toHaveBeenCalledWith({ min_order: 30, max_change: 50 });
+  await flush();
+  await act(async () => { q('[data-testid="delivery-enabled"]').click(); });
+  expect(deliveryZonesAPI.saveSettings).toHaveBeenLastCalledWith({ enabled: false });
 });

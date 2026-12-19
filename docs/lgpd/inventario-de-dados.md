@@ -28,13 +28,11 @@ Registro, por funcionalidade, dos dados pessoais que o Gestor guarda: o quê, on
 | Dado técnico | Hash do IP (SHA-256 com a chave do servidor) em `public_rate_limits`, para o limite de 5 pedidos por hora. O IP não é guardado. Retenção: some sozinho em 1 h (índice TTL) |
 | Autoria | Cada criação, pedido, edição, aprovação, recusa e mudança de status guarda quem fez e quando (`history`) |
 | Compartilhamento | Nenhum hoje. O botão "Avisar no WhatsApp" abre o WhatsApp do próprio cliente com a mensagem montada no navegador. Quando o aviso automático (#21) entrar, o WhatsApp oficial vira operador: atualizar aqui |
-| Retenção atual | Indefinida: nada é apagado sozinho |
-| Retenção sugerida | **Anonimizar 90 dias depois da data da reserva**: `customer_name` → "Anonimizado", limpar `customer_phone`, `note` e `reason`/`note` do `history`. Mantém data, hora, pessoas, ambiente, mesa e status para estatística |
+| Retenção | **90 dias depois da data da reserva**, automática (`backend/retencao.py`): `customer_name` → "Anonimizado"; `customer_phone`, `note` e os textos e valores antigos do `history` são apagados. Mantém data, hora, pessoas, ambiente, mesa e status para estatística |
 | Política | Rascunho em [`docs/comercial/politica-de-privacidade.md`](../comercial/politica-de-privacidade.md), publicado em `/privacidade` **[revisar com o jurídico]** |
 | Como apagar a pedido do titular | Hoje só direto no banco (coleção `reservations`, filtro por telefone). **Pendente:** rota ou script |
 
 ### Pendências
 
-- Script de anonimização das reservas com mais de 90 dias (simulação por padrão), já na fila de PRs.
 - Atender pedido de acesso ou exclusão do titular pela tela, sem mexer no banco.
 - Revisão jurídica da política e da base legal.

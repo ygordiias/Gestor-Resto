@@ -1,4 +1,13 @@
 // Regras da sacola (design Sacola): cortesia, troco, validação e corpo do pedido.
+import { problemaTelefone } from '../lib/telefone';
+import { money } from './escolhas';
+
+// Opção "Meu bairro não está na lista" do campo Bairro.
+export const BAIRRO_FORA = 'fora';
+export const AVISO_BAIRRO_FORA = 'Ainda não entregamos nesse bairro';
+
+// Quanto falta em produtos (sem a taxa) para o pedido mínimo da entrega.
+export const faltaParaMinimo = (config, subtotal) => Math.max(0, Math.round(((config?.delivery_min_order || 0) - subtotal) * 100) / 100);
 
 // "batata 100 g" -> "Batata 100 g"
 const capitaliza = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
@@ -27,18 +36,25 @@ export const enderecoCompleto = (form) =>
   [form.address, form.complement].map(t => (t || '').trim()).filter(Boolean).join(' — ');
 
 // Primeiro problema do formulário (texto para o cliente) ou null.
-export function problema(form, { zone, total }) {
-  if (!form.customer_phone.trim()) return 'Informe seu celular (WhatsApp)';
-  if (form.customer_phone.replace(/\D/g, '').length < 10) return 'Confira o celular com DDD';
+export function problema(form, { zone, total, subtotal = total, config = null }) {
+  const erroTelefone = problemaTelefone(form.customer_phone);
+  if (erroTelefone) return erroTelefone;
   if (!form.customer_name.trim()) return 'Informe seu nome';
   if (form.delivery_type === 'delivery') {
     if (!form.address.trim()) return 'Informe a rua e o número para a entrega';
+    if (form.delivery_zone_id === BAIRRO_FORA) return `${AVISO_BAIRRO_FORA}. Você pode retirar no balcão.`;
     if (!zone) return 'Escolha o bairro';
+    const falta = faltaParaMinimo(config, subtotal);
+    if (falta) return `Faltam ${money(falta)} em produtos para o pedido mínimo da entrega`;
   }
   if (form.payment_method === 'cash') {
     const troco = parseTroco(form.change_for);
     if (Number.isNaN(troco)) return 'Troco: use só números, ex.: 50,00';
     if (troco !== null && troco < total) return 'O troco precisa ser maior que o total do pedido';
+    const maximo = config?.delivery_max_change || 0;
+    if (form.delivery_type === 'delivery' && maximo && troco - total > maximo + 0.001) {
+      return `Levamos troco de até ${money(maximo)}. Informe um valor menor ou pague com Pix ou cartão`;
+    }
   }
   return null;
 }

@@ -3,11 +3,14 @@
 
 Cada produto pode ter `option_groups` (opcional; produto sem o campo funciona como antes):
 
-    {"id", "name", "required": bool, "max": int, "show_if": option_id | None,
+    {"id", "name", "required": bool, "min": int, "max": int, "show_if": option_id | None,
      "options": [{"id", "name", "price", "product_id": str | None}]}
 
 - `show_if`: o grupo só aparece quando aquela opção (de um grupo anterior) foi escolhida.
   Ex.: o grupo "Refrigerante" aparece só com "+ batata + refri".
+- `min`/`max`: quantas escolhas o cliente faz. Opcional = mínimo 0; obrigatório sem `min` = 1.
+  Com `max` maior que 1, a mesma opção pode se repetir (2x Bacon): o id aparece duas vezes na
+  lista, e o preço e a baixa de estoque contam as duas.
 - `product_id`: produto do cadastro que a opção consome (batata do combo, o refri escolhido);
   a baixa de estoque segue a receita ou o estoque próprio desse produto.
 - O acompanhamento incluso no site (batata 100 g) é do produto (`site_side_product_id`),
@@ -19,6 +22,7 @@ import uuid
 
 MAX_GROUPS = 10
 MAX_OPTIONS = 30
+MAX_PICKS = 20
 MAX_NAME = 60
 MAX_PRICE = 500.0
 MAX_NOTES = 140
@@ -93,8 +97,15 @@ def normalize_groups(data) -> list:
             maximum = int(raw.get("max") or 1)
         except (TypeError, ValueError):
             raise OptionsError(f"Máximo de escolhas inválido em “{gname}”")
-        if maximum < 1 or maximum > len(options):
-            raise OptionsError(f"Em “{gname}”, o máximo de escolhas vai de 1 a {len(options)}")
+        if maximum < 1 or maximum > MAX_PICKS:
+            raise OptionsError(f"Em “{gname}”, o máximo de escolhas vai de 1 a {MAX_PICKS}")
+        required = bool(raw.get("required"))
+        try:
+            minimum = max(1, int(raw.get("min") or 1)) if required else 0
+        except (TypeError, ValueError):
+            raise OptionsError(f"Mínimo de escolhas inválido em “{gname}”")
+        if minimum > maximum:
+            raise OptionsError(f"Em “{gname}”, o mínimo de escolhas não pode passar do máximo ({maximum})")
         show_if = str(raw.get("show_if") or "").strip() or None
         # Só depende de opção de um grupo ANTERIOR (sem ciclos).
         if show_if and show_if not in seen_options:
@@ -103,7 +114,8 @@ def normalize_groups(data) -> list:
         groups.append({
             "id": str(raw.get("id") or "").strip() or _new_id(),
             "name": gname,
-            "required": bool(raw.get("required")),
+            "required": required,
+            "min": minimum,
             "max": maximum,
             "show_if": show_if,
             "options": options,
@@ -112,6 +124,20 @@ def normalize_groups(data) -> list:
     if len(set(ids)) != len(ids):
         raise OptionsError("Grupos com o mesmo id")
     return groups
+
+
+def minimum_of(group: dict) -> int:
+    """Grupo salvo antes do campo `min`: obrigatório = 1, opcional = 0."""
+    return max(1, int(group.get("min") or 1)) if group.get("required") else 0
+
+
+def option_labels(options: list) -> list:
+    """Nomes das escolhas, com a quantidade quando repete: ["2x Bacon", "Cheddar"]."""
+    counts = {}
+    for o in options or []:
+        key = (o.get("group_id"), o.get("option_id"), o.get("name"))
+        counts[key] = counts.get(key, 0) + 1
+    return [f"{n}x {key[2]}" if n > 1 else key[2] for key, n in counts.items()]
 
 
 def linked_product_ids(groups: list) -> set:
@@ -155,7 +181,7 @@ def public_groups(groups: list, available: dict):
         if not opts:
             continue
         out.append({"id": g["id"], "name": g["name"], "required": g["required"],
-                    "max": min(g["max"], len(opts)), "show_if": g["show_if"], "options": opts})
+                    "min": minimum_of(g), "max": g["max"], "show_if": g["show_if"], "options": opts})
     return out
 
 
@@ -173,7 +199,7 @@ def resolve(product_name: str, groups: list, choices, available: dict) -> list:
     chosen_ids, selected = set(), []
     for g in groups or []:
         picked = choices.get(g["id"]) or []
-        if not isinstance(picked, list) or len(set(picked)) != len(picked):
+        if not isinstance(picked, list) or (g.get("max", 1) == 1 and len(set(picked)) != len(picked)):
             raise OptionsError(f"Escolha inválida em {product_name}")
         visible = not g.get("show_if") or g["show_if"] in chosen_ids
         if not visible:
@@ -182,6 +208,8 @@ def resolve(product_name: str, groups: list, choices, available: dict) -> list:
             continue
         if g.get("required") and not picked:
             raise OptionsError(f"Escolha uma opção em “{g['name']}” ({product_name})")
+        if len(picked) < minimum_of(g):
+            raise OptionsError(f"Escolha pelo menos {minimum_of(g)} em “{g['name']}” ({product_name})")
         if len(picked) > g.get("max", 1):
             raise OptionsError(f"Escolha no máximo {g.get('max', 1)} em “{g['name']}” ({product_name})")
         options = {o["id"]: o for o in g.get("options", [])}

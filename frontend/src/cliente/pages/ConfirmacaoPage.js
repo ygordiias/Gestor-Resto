@@ -6,6 +6,7 @@ import { fetchPedido, PEDIDO_NAO_ENCONTRADO, statusLabel } from '../pedidoPublic
 import { siteWhatsAppMessage, trackingLinkFromToken } from '../../lib/siteOrderLink';
 import { money } from '../escolhas';
 import { loja } from '../rotas';
+import LinkDoPedido from '../components/LinkDoPedido';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -72,7 +73,7 @@ export default function ConfirmacaoPage() {
           {order.order_code}
         </p>
         <p className="text-sm" style={{ color: 'var(--emaus-text-muted)' }}>
-          Guarde o link desta página para acompanhar
+          Acompanhe pelo link abaixo ou pelo topo do cardápio, neste aparelho
         </p>
       </div>
 
@@ -95,6 +96,8 @@ export default function ConfirmacaoPage() {
             <span style={{ color: 'var(--emaus-gold)' }}>{money(order.total)}</span>
           </div>
         </div>
+
+        <LinkDoPedido link={trackingLinkFromToken(codigo)} />
 
         {/* Botão WhatsApp (só com o número da loja configurado) */}
         {whatsappNumber && (

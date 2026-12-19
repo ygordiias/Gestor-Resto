@@ -39,18 +39,20 @@ function type(el, value) {
 let container;
 let root;
 let enviado;
+let config;
 
 beforeEach(() => {
   window.localStorage.clear();
   mockNavigate.mockClear();
   enviado = null;
+  config = CONFIG;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   global.fetch = jest.fn((url, opts) => {
-    if (url.endsWith('/api/public/config')) return Promise.resolve({ ok: true, json: () => Promise.resolve(CONFIG) });
+    if (url.endsWith('/api/public/config')) return Promise.resolve({ ok: true, json: () => Promise.resolve(config) });
     enviado = JSON.parse(opts.body);
-    return Promise.resolve({ ok: true, json: () => Promise.resolve({ tracking_token: 'tok-123' }) });
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ tracking_token: 'tok-123', order_code: 'EM-0007' }) });
   });
 });
 
@@ -162,4 +164,85 @@ test('desmarcar "Lembrar" não guarda nada; "Esquecer meus dados" apaga e limpa 
   await act(async () => { q('submit-order').click(); });
   expect(enviado.customer_name).toBe('Zé');
   expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
+});
+
+test('telefone: máscara, texto de uso e erro claro embaixo do campo; inválido não envia', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(container.textContent).toContain('Usamos só para falar sobre este pedido.');
+  await act(async () => { q('submit-order').click(); });
+  expect(q('phone-error').textContent).toMatch(/Informe seu WhatsApp ou telefone/);
+  expect(document.activeElement).toBe(q('input-phone'));
+  await act(async () => { type(q('input-phone'), '1699998888'); });
+  expect(q('input-phone').value).toBe('(16) 99998-888');
+  expect(q('phone-error').textContent).toMatch(/Confira o telefone/);
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado).toBeNull();
+  await act(async () => { type(q('input-phone'), '16999998888'); });
+  expect(q('input-phone').value).toBe('(16) 99999-8888');
+  expect(q('phone-error')).toBeNull();
+});
+
+test('telefone fica guardado com nome e endereço, e "Esquecer" apaga', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  await act(async () => { q('delivery-retirada').click(); });
+  await act(async () => { type(q('input-phone'), '16999998888'); type(q('input-name'), 'Ana'); });
+  await act(async () => { q('submit-order').click(); });
+  expect(JSON.parse(window.localStorage.getItem('emaus.cliente.v1')).customer_phone).toBe('(16) 99999-8888');
+  act(() => root.unmount());
+  root = createRoot(container);
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('input-phone').value).toBe('(16) 99999-8888');
+  await act(async () => { q('esquecer').click(); });
+  expect(q('input-phone').value).toBe('');
+  expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
+});
+
+test('guarda o link do pedido mesmo sem "Lembrar"; "Esquecer" apaga os dois', async () => {
+  window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  await act(async () => { q('lembrar').click(); });
+  await act(async () => { q('submit-order').click(); });
+  expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
+  const [pedido] = JSON.parse(window.localStorage.getItem('emaus.pedidos.v1'));
+  expect(pedido).toMatchObject({ token: 'tok-123', codigo: 'EM-0007' });
+  expect(Object.keys(pedido).sort()).toEqual(['codigo', 'em', 'token']);
+
+  window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
+  act(() => root.unmount());
+  root = createRoot(container);
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('esquecer').textContent).toBe('Esquecer meus dados e pedidos neste aparelho');
+  await act(async () => { q('esquecer').click(); });
+  expect(window.localStorage.getItem('emaus.pedidos.v1')).toBeNull();
+});
+
+test('Entrega e Retirada sempre visíveis; bairro fora da lista oferece retirada', async () => {
+  config = { ...CONFIG, delivery_zones: [{ id: 'z1', name: 'Centro', fee: 5, eta_minutes: 40 }] };
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('delivery-delivery').checked).toBe(true);
+  expect(q('delivery-retirada')).not.toBeNull();
+  await act(async () => { type(q('input-zone'), 'z1'); });
+  expect(q('tempo-entrega').textContent).toBe('Tempo estimado para Centro: cerca de 40 min');
+  await act(async () => { type(q('input-zone'), 'fora'); });
+  expect(q('bairro-fora').textContent).toContain('Ainda não entregamos nesse bairro');
+  await act(async () => { q('bairro-fora-retirada').click(); });
+  expect(q('delivery-retirada').checked).toBe(true);
+  expect(q('delivery-delivery')).not.toBeNull();
+  expect(q('total').textContent).toMatch(/68,00/);
+});
+
+test('entrega desligada: só retirada, sem os botões', async () => {
+  config = { ...CONFIG, delivery_enabled: false };
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('delivery-delivery')).toBeNull();
+  expect(q('pickup-only')).not.toBeNull();
+});
+
+test('mostra quanto falta para o mínimo e o troco que o cliente recebe', async () => {
+  config = { ...CONFIG, delivery_min_order: 80, delivery_max_change: 50 };
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('falta-minimo').textContent).toContain('Faltam R$ 12,00');
+  await act(async () => { type(q('input-zone'), 'z1'); q('pay-cash').click(); });
+  await act(async () => { type(q('input-change'), '100'); });
+  expect(q('ajuda-troco').textContent).toBe('Seu troco: R$ 27,00. Levamos troco de até R$ 50,00.');
 });

@@ -55,3 +55,9 @@ test('selo do destaque com mais de 20 letras é recusado', () => {
   expect(buildProductPayload({ ...base, site_featured: true, site_featured_label: 'X'.repeat(21) }).error)
     .toMatch(/no máximo 20 letras/);
 });
+
+test('mostrar na loja online: ligado por padrão, desligado só de propósito', () => {
+  expect(buildProductPayload(base).data.site_visible).toBe(true);
+  expect(buildProductPayload({ ...base, site_visible: true }).data.site_visible).toBe(true);
+  expect(buildProductPayload({ ...base, site_visible: false }).data.site_visible).toBe(false);
+});

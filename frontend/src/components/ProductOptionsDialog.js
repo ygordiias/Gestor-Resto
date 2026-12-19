@@ -7,7 +7,7 @@ import { productsAPI } from '../lib/api';
 import { toast } from 'sonner';
 import { Plus, Trash2 } from 'lucide-react';
 import {
-  comboTemplate, drinkTemplate, dropTriggers, emptyGroup, emptyOption, fromSaved, nextDrinkPrice, toPayload,
+  comboTemplate, drinkTemplate, dropTriggers, emptyGroup, emptyOption, fromSaved, MAX_PICKS, nextDrinkPrice, toPayload,
   triggerChoices,
 } from '../lib/productOptionsEditor';
 
@@ -126,9 +126,21 @@ export default function ProductOptionsDialog({ open, onOpenChange, product, prod
                   </label>
                   <div>
                     <Label htmlFor={`group-max-${gi}`}>Escolhe até</Label>
-                    <Input id={`group-max-${gi}`} type="number" min={1} max={Math.max(1, g.options.length)} value={g.max}
+                    <Input id={`group-max-${gi}`} type="number" min={1} max={MAX_PICKS} value={g.max}
                       onChange={(e) => setGroup(gi, { max: e.target.value })} />
                   </div>
+                  {g.required && Number(g.max) > 1 && (
+                    <div>
+                      <Label htmlFor={`group-min-${gi}`}>Escolhe no mínimo</Label>
+                      <Input id={`group-min-${gi}`} type="number" min={1} max={Number(g.max)} value={g.min || 1}
+                        onChange={(e) => setGroup(gi, { min: e.target.value })} />
+                    </div>
+                  )}
+                  {Number(g.max) > 1 && (
+                    <p className="col-span-2 text-xs text-muted-foreground">
+                      No site, o cliente usa + e − e pode repetir a mesma opção (ex.: 2x Bacon).
+                    </p>
+                  )}
                 </div>
                 {triggers.length > 0 && (
                   <div>

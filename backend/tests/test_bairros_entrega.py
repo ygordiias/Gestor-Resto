@@ -104,7 +104,7 @@ def test_config_publica_so_bairros_ativos_com_id_nome_e_taxa(db):
     novo_bairro("Distrito", 12, is_active=False)
     db.settings.docs.append({"_id": "public_config", "whatsapp": "5516999990000", "cnpj": "interno"})
     _, cfg = call("GET", "/api/public/config")
-    assert [set(z) for z in cfg["delivery_zones"]] == [{"id", "name", "fee"}]
+    assert [set(z) for z in cfg["delivery_zones"]] == [{"id", "name", "fee", "eta_minutes"}]
     assert cfg["delivery_zones"][0]["name"] == "Centro"
     assert cfg["delivery_enabled"] is True
     assert cfg["whatsapp"] == "5516999990000"
@@ -124,7 +124,7 @@ def test_entrega_usa_a_taxa_do_bairro_e_guarda_copia(db):
     assert status == 200
     assert body["delivery_fee"] == 6.5 and body["total"] == 36.5
     order = db.orders.docs[0]
-    assert order["delivery_zone"] == {"id": z["id"], "name": "Centro"}
+    assert order["delivery_zone"] == {"id": z["id"], "name": "Centro", "eta_minutes": None}
     # Mudar a taxa depois não mexe no pedido feito.
     admin("PUT", f"/api/delivery-zones/{z['id']}", {"fee": 9})
     assert db.orders.docs[0]["delivery_fee"] == 6.5
@@ -156,3 +156,68 @@ def test_preco_da_taxa_enviado_pelo_navegador_e_ignorado(db):
     status, body = pedido(delivery_zone_id=z["id"], delivery_fee=0)
     assert status == 200
     assert body["delivery_fee"] == 5
+
+
+# ---------------------------------------------------------------- regras gerais
+def regras(**data):
+    return admin("PUT", "/api/delivery-settings", data)
+
+
+def test_regras_padrao_so_admin_e_sem_apagar_o_resto(db):
+    assert admin("GET", "/api/delivery-settings")[1] == {"enabled": True, "min_order": 0.0, "max_change": 0.0}
+    assert regras(min_order=30)[0] == 200
+    assert regras(max_change=50)[1] == {"enabled": True, "min_order": 30.0, "max_change": 50.0}
+    for metodo in ("GET", "PUT"):
+        assert call(metodo, "/api/delivery-settings", token=token_for(CAIXA["id"]), body={})[0] == 403
+    assert regras(min_order=-1)[0] == 400 and regras(enabled="sim")[0] == 400
+
+
+def test_superadmin_acessa_a_tela_de_entrega(db):
+    db.users.docs.append({**ADMIN, "id": "u-sup", "role": "superadmin"})
+    for rota in ("/api/delivery-zones", "/api/delivery-settings"):
+        assert call("GET", rota, token=token_for("u-sup"))[0] == 200
+
+
+def test_entrega_desligada_esconde_do_site_e_recusa(db):
+    z = novo_bairro()
+    regras(enabled=False)
+    assert call("GET", "/api/public/config")[1]["delivery_enabled"] is False
+    status, body = pedido(delivery_zone_id=z["id"])
+    assert status == 400 and body["detail"] == "No momento, só retirada no balcão"
+    assert pedido(delivery_type="retirada", address=None)[0] == 200
+
+
+def test_tempo_do_bairro_vai_para_o_site_e_para_o_pedido(db):
+    z = novo_bairro("Centro", 5, eta_minutes=40)
+    assert call("GET", "/api/public/config")[1]["delivery_zones"][0]["eta_minutes"] == 40
+    pedido(delivery_zone_id=z["id"])
+    assert db.orders.docs[0]["delivery_zone"]["eta_minutes"] == 40
+    assert admin("PUT", f"/api/delivery-zones/{z['id']}", {"eta_minutes": None})[1]["eta_minutes"] is None
+    assert admin("PUT", f"/api/delivery-zones/{z['id']}", {"eta_minutes": 0})[0] == 400
+
+
+def test_pedido_minimo_vale_na_entrega_sem_contar_a_taxa(db):
+    z = novo_bairro("Centro", 10)
+    regras(min_order=35)  # 30 do lanche + 10 da taxa não bastam
+    status, body = pedido(delivery_zone_id=z["id"])
+    assert status == 400 and body["detail"].startswith("Pedido mínimo para entrega: R$ 35,00")
+    assert db.orders.docs == [] and db.order_counters.docs == []
+    assert pedido(delivery_type="retirada", address=None)[0] == 200
+    regras(min_order=30)
+    assert pedido(delivery_zone_id=z["id"])[0] == 200
+
+
+def test_troco_conferido_no_servidor(db):
+    z = novo_bairro("Centro", 5)  # total 35
+    regras(max_change=50)
+
+    def troco(valor, **extra):
+        return pedido(delivery_zone_id=z["id"], payment_method="cash", change_for=valor, **extra)
+    assert "cobrir o total (R$ 35,00)" in troco(20)[1]["detail"]
+    assert "até R$ 50,00" in troco(100)[1]["detail"]
+    assert db.orders.docs == []
+    assert troco(50)[0] == 200 and troco(35)[0] == 200
+    assert [o["change_for"] for o in db.orders.docs] == [50.0, None]  # valor exato: sem troco
+    assert troco(100, delivery_type="retirada", address=None)[0] == 200  # no balcão o limite não vale
+    pedido(delivery_zone_id=z["id"], change_for=50)  # pix
+    assert db.orders.docs[-1]["change_for"] is None

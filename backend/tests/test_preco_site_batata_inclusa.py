@@ -113,12 +113,13 @@ def test_so_admin_muda_o_preco_no_site(db):
 # ---------------------------------------------------------------- site
 def test_cardapio_do_site_mostra_o_preco_do_site_e_a_batata(db):
     site_config(db)
+    db.products.docs.append(produto("p-agua", "Água", 7.0, "drink"))
     _, body = call("GET", "/api/public/cardapio")
     amos_ = next(p for p in body["products"] if p["id"] == "p-amos")
     assert amos_["price"] == 38.0 and amos_["accompaniment"] == "batata 100 g"
     assert "p-b100" not in str(amos_) and "site_price" not in amos_
-    coca = next(p for p in body["products"] if p["id"] == "p-coca")
-    assert coca["price"] == 7.0 and coca["accompaniment"] is None  # sem preço do site: o do salão
+    agua = next(p for p in body["products"] if p["id"] == "p-agua")
+    assert agua["price"] == 7.0 and agua["accompaniment"] is None  # sem preço do site: o do salão
 
 
 def test_pedido_do_site_cobra_o_preco_do_site_e_leva_a_batata_a_zero(db):

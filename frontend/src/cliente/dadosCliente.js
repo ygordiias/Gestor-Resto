@@ -1,5 +1,9 @@
 // Dados do cliente guardados só neste aparelho (localStorage), para o próximo pedido vir preenchido.
-// Nada disso vai para o servidor além do próprio pedido. "Esquecer meus dados" apaga tudo.
+// Nada disso vai para o servidor além do próprio pedido.
+import { esquecerPedidos } from './pedidosDoAparelho';
+
+// "Esquecer" apaga os dados pessoais e também os links dos pedidos (pedidosDoAparelho.js).
+export const ESQUECER_TEXTO = 'Esquecer meus dados e pedidos neste aparelho';
 const CHAVE = 'emaus.cliente.v1';
 const CAMPOS = ['customer_name', 'customer_phone', 'address', 'complement', 'delivery_zone_id', 'delivery_type'];
 const MAX = 200;
@@ -25,9 +29,15 @@ export function salvarDados(form) {
   } catch (_) { /* sem armazenamento: o pedido segue normalmente */ }
 }
 
-export function esquecerDados() {
+// Só os dados pessoais (cliente desmarcou "Lembrar"): o link do pedido recém-feito continua.
+export function apagarDados() {
   try { window.localStorage.removeItem(CHAVE); } catch (_) { /* nada a apagar */ }
   avisar();
+}
+
+export function esquecerDados() {
+  esquecerPedidos();
+  apagarDados();
 }
 
 // Outras partes da tela (topo "Olá, Nome") acompanham as mudanças.
