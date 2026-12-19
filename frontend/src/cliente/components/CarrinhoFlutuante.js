@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShoppingCart } from 'lucide-react';
+import { loja } from '../rotas';
 
 export default function CarrinhoFlutuante({ count }) {
   const navigate = useNavigate();
@@ -10,7 +11,7 @@ export default function CarrinhoFlutuante({ count }) {
   return (
     <div
       className="emaus-cart-float"
-      onClick={() => navigate('/cliente/carrinho')}
+      onClick={() => navigate(loja('/carrinho'))}
       data-testid="cart-float-btn"
     >
       <ShoppingCart size={24} />

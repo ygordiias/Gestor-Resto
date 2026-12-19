@@ -1,0 +1,434 @@
+/* Tokens da loja online: valores do design aprovado (docs/design/loja-online-design).
+   Fonte única de cores, fontes, raios e sombras do site do cliente (/pedir).
+   Fontes embutidas no build (@fontsource), sem Google Fonts (LGPD). */
+@import '@fontsource-variable/bricolage-grotesque/opsz.css';
+@import '@fontsource-variable/inter/wght.css';
+
+/* Os tokens valem na loja e, enquanto ela está na tela, no documento inteiro (useDocumentoDaLoja). */
+.loja-app, html.loja-documento {
+  /* Cores */
+  --loja-fundo: #FFFAF5;          /* fundo das telas */
+  --loja-superficie: #FFFFFF;     /* cartões, campos, opções */
+  --loja-superficie-hover: #FFF4EC;
+  --loja-apoio: #FFE3D6;          /* espaço da foto, destaques */
+  --loja-borda: #EADFD3;
+  --loja-borda-suave: #F0E6DC;
+  --loja-ponto-inativo: #E3D3C4;
+  --loja-texto: #1D1B19;
+  --loja-texto-2: #4A443D;        /* texto de apoio mais forte */
+  --loja-texto-suave: #6B645C;    /* legendas, rótulos */
+  --loja-destaque: #C2410C;       /* botões, preços, links */
+  --loja-destaque-hover: #9A3412;
+  --loja-sobre-destaque: #FFFFFF;
+  --loja-escuro: #1D1B19;         /* chip ativo, selo OBRIGATÓRIO */
+  --loja-ok: #15803D;             /* texto "Aberto agora" */
+  --loja-ok-ponto: #4ADE80;
+  --loja-ok-fundo: #DCFCE7;
+  --loja-ok-texto: #166534;
+  --loja-info-fundo: #DBEAFE;
+  --loja-info-texto: #1E40AF;
+  --loja-aviso-fundo: #FFF4EC;
+  --loja-aviso-texto: #9A3412;
+  --loja-erro-fundo: #FEF2F2;
+  --loja-erro-texto: #B91C1C;
+
+  /* Fontes */
+  --loja-fonte-titulo: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', system-ui, sans-serif;
+  --loja-fonte-texto: 'Inter Variable', Inter, system-ui, sans-serif;
+
+  /* Raios */
+  --loja-raio-xs: 8px;
+  --loja-raio-sm: 10px;
+  --loja-raio-md: 12px;
+  --loja-raio-lg: 14px;
+  --loja-raio-xl: 16px;
+  --loja-raio-2xl: 18px;
+  --loja-raio-pilula: 22px;
+
+  /* Sombras */
+  --loja-sombra-cartao: 0 4px 18px rgba(60, 30, 10, .08);
+  --loja-sombra-botao: 0 10px 30px rgba(194, 65, 12, .30);
+  --loja-sombra-painel: 0 30px 80px rgba(60, 30, 10, .25);
+  --loja-anel-foco: 0 0 0 6px rgba(194, 65, 12, .18);
+
+  /* Medidas */
+  --loja-largura: 640px;          /* coluna das telas internas (sacola, finalização), centralizada */
+  --loja-largura-max: 1100px;     /* cardápio no computador */
+  --loja-toque: 44px;             /* alvo mínimo de toque */
+
+  background: var(--loja-fundo);
+  color: var(--loja-texto);
+  font-family: var(--loja-fonte-texto);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+.loja-app a { color: var(--loja-destaque); }
+.loja-app a:hover { color: var(--loja-destaque-hover); }
+.loja-app :focus-visible { outline: 2px solid var(--loja-destaque); outline-offset: 2px; }
+
+.loja-titulo {
+  font-family: var(--loja-fonte-titulo);
+  font-weight: 800;
+  color: var(--loja-texto);
+  margin: 0;
+}
+
+/* Cabeçalho do cardápio: nome da loja das Configurações. */
+.loja-cabecalho {
+  padding: 20px 20px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.loja-marca {
+  font-family: var(--loja-fonte-titulo);
+  font-weight: 800;
+  font-size: 28px;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  margin: 0;
+}
+.loja-marca-sub { font-size: 12px; color: var(--loja-texto-suave); margin-top: 2px; }
+.loja-cabecalho-marca { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.loja-logo { flex: none; display: block; }
+
+/* Selo do horário: sempre com texto, nunca só cor. */
+.loja-selo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--loja-raio-pilula);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.loja-selo-ponto { width: 8px; height: 8px; border-radius: 4px; background: currentColor; }
+.loja-selo-aberto { background: var(--loja-ok-fundo); color: var(--loja-ok-texto); }
+.loja-selo-aberto .loja-selo-ponto { background: var(--loja-ok-ponto); }
+.loja-selo-fechado { background: var(--loja-erro-fundo); color: var(--loja-erro-texto); }
+
+/* Largura: no computador o cardápio fica centralizado (até 1100 px);
+   as telas internas usam uma coluna mais estreita. */
+.loja-pagina { max-width: var(--loja-largura-max); margin: 0 auto; }
+.loja-coluna { max-width: var(--loja-largura); margin: 0 auto; }
+.loja-barra-fixa {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: var(--loja-largura);
+  background: var(--loja-superficie);
+  border-top: 1px solid var(--loja-borda);
+}
+
+/* Busca do cardápio: lupa e campo lado a lado dentro da mesma caixa (a lupa não cobre o texto). */
+.loja-busca {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: var(--loja-raio-md);
+  border: 1px solid var(--loja-borda);
+  background: var(--loja-superficie);
+  color: var(--loja-texto-suave);
+}
+.loja-busca:focus-within { border-color: var(--loja-destaque); box-shadow: var(--loja-anel-foco); }
+.loja-busca svg { flex: none; }
+.loja-busca input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--loja-texto);
+  font: 400 15px var(--loja-fonte-texto);
+  outline: none;
+}
+.loja-busca input::placeholder { color: var(--loja-texto-suave); }
+.loja-app .loja-busca input:focus-visible { outline: none; }
+.loja-so-leitor {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* Grade de produtos: 2 por linha no celular; acima de 900 px, 3 ou 4 conforme a largura. */
+.loja-grade-produtos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 900px) {
+  .loja-grade-produtos { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+  .loja-pagina .loja-cabecalho, .loja-pagina > .px-4, .loja-pagina > main { padding-left: 24px; padding-right: 24px; }
+}
+
+/* Produto sem foto: logo do EMAÚS no fundo laranja-claro. */
+.loja-sem-foto { display: flex; align-items: center; justify-content: center; background: var(--loja-apoio); }
+
+/* Topo das telas internas: voltar redondo + título. */
+.loja-topo {
+  padding: 16px 16px 4px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.loja-topo h1 { font-size: 26px; }
+.loja-voltar {
+  flex: none;
+  width: var(--loja-toque);
+  height: var(--loja-toque);
+  border-radius: var(--loja-raio-pilula);
+  border: 1px solid var(--loja-borda);
+  background: transparent;
+  color: var(--loja-texto);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.loja-voltar:hover { background: var(--loja-superficie-hover); }
+
+/* Rodapé discreto (o design não tem rodapé): só o crédito. */
+.loja-rodape {
+  text-align: center;
+  padding: 24px 16px 32px;
+  color: var(--loja-texto-suave);
+  font-size: 12px;
+}
+
+/* Carrossel de destaques (design Main no celular, Desktop no computador). */
+.loja-destaques { padding: 16px 20px 0; }
+.loja-destaque {
+  position: relative;
+  height: 210px;
+  border-radius: var(--loja-raio-2xl);
+  overflow: hidden;
+  background: var(--loja-apoio);
+  display: flex;
+  flex-direction: column;
+}
+.loja-destaque-foto { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.loja-destaque-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.loja-destaque-info {
+  padding: 14px 16px;
+  background: rgba(255, 255, 255, .95);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.loja-destaque-texto { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.loja-destaque-selo {
+  align-self: flex-start;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  padding: 3px 8px;
+  border-radius: var(--loja-raio-xs);
+  background: var(--loja-destaque);
+  color: var(--loja-sobre-destaque);
+  text-transform: uppercase;
+}
+.loja-destaque-titulo {
+  font-family: var(--loja-fonte-titulo);
+  font-weight: 700;
+  font-size: 19px;
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.loja-destaque-sub { font-size: 12.5px; color: var(--loja-texto-2); }
+.loja-destaque-pedir {
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--loja-raio-sm);
+  background: var(--loja-destaque);
+  color: var(--loja-sobre-destaque);
+  font: 700 14px var(--loja-fonte-texto);
+  cursor: pointer;
+}
+.loja-destaque-pedir:hover { background: var(--loja-destaque-hover); }
+.loja-destaque-seta { display: none; }
+.loja-destaque-pontos { display: flex; justify-content: center; gap: 6px; padding-top: 10px; }
+.loja-destaque-pontos button {
+  width: 24px; height: 24px; border: 0; padding: 0; background: transparent; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.loja-destaque-pontos span { display: block; height: 6px; width: 6px; border-radius: 3px; background: var(--loja-ponto-inativo); }
+.loja-destaque-pontos span.ativo { width: 24px; background: var(--loja-destaque); }
+
+@media (min-width: 900px) {
+  .loja-pagina > .loja-destaques { padding: 16px 24px 0; }
+  .loja-destaque { height: auto; min-height: 340px; flex-direction: row; background: var(--loja-superficie); border-radius: 22px; }
+  .loja-destaque-foto { flex: 3 1 420px; background: var(--loja-apoio); }
+  .loja-destaque-info {
+    flex: 2 1 320px; padding: 36px; background: transparent;
+    flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px;
+  }
+  .loja-destaque-texto { gap: 12px; flex: none; }
+  .loja-destaque-selo { font-size: 12px; letter-spacing: .08em; padding: 5px 10px; }
+  .loja-destaque-titulo { font-weight: 800; font-size: 40px; line-height: 1.05; white-space: normal; }
+  .loja-destaque-sub { font-size: 16px; line-height: 1.5; }
+  .loja-destaque-pedir { height: 50px; padding: 0 22px; border-radius: var(--loja-raio-md); font-size: 16px; margin-top: 8px; }
+  .loja-destaque-seta {
+    position: absolute; top: 50%; margin-top: -24px; width: 48px; height: 48px; border-radius: 24px; border: 0;
+    background: rgba(255, 255, 255, .92); color: var(--loja-texto); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .loja-destaque-seta.esq { left: 16px; }
+  .loja-destaque-seta.dir { right: 16px; }
+}
+
+/* Sacola (design Sacola.dc.html). */
+.loja-sacola { padding-bottom: 120px; }
+.loja-h2 { margin: 0; padding: 0; font-family: var(--loja-fonte-titulo); font-size: 20px; font-weight: 700; color: var(--loja-texto); }
+.loja-link {
+  border: 0; background: transparent; padding: 0; cursor: pointer; min-height: 32px;
+  font: 600 13px var(--loja-fonte-texto); color: var(--loja-destaque);
+}
+.loja-link:hover { color: var(--loja-destaque-hover); text-decoration: underline; }
+.loja-link-suave { font-weight: 400; color: var(--loja-texto-suave); }
+.loja-ajuda { font-size: 13px; color: var(--loja-texto-suave); line-height: 1.4; margin: 0; }
+.loja-campo { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--loja-texto-suave); }
+.loja-input {
+  box-sizing: border-box; width: 100%; height: 50px; padding: 0 14px;
+  border-radius: var(--loja-raio-md); border: 1px solid var(--loja-borda); background: var(--loja-superficie);
+  color: var(--loja-texto); font: 400 15px var(--loja-fonte-texto);
+}
+.loja-input:focus { outline: none; border-color: var(--loja-destaque); box-shadow: var(--loja-anel-foco); }
+.loja-sacola-itens { padding: 16px 20px 0; display: flex; flex-direction: column; gap: 10px; }
+.loja-sacola-item { display: flex; gap: 12px; padding: 14px; border-radius: var(--loja-raio-lg); background: var(--loja-superficie); }
+.loja-sacola-qtd {
+  width: 28px; height: 28px; flex: none; border-radius: var(--loja-raio-xs); border: 1px solid var(--loja-borda);
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px;
+}
+.loja-sacola-item-info { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.loja-sacola-item-nome { font-weight: 700; font-size: 16px; }
+.loja-sacola-item-opcoes { font-size: 13px; color: var(--loja-texto-suave); line-height: 1.4; }
+.loja-sacola-item-obs { font-size: 13px; color: var(--loja-destaque); line-height: 1.4; }
+.loja-sacola-item-acoes { display: flex; gap: 16px; margin-top: 4px; }
+.loja-sacola-item-preco { font-weight: 700; font-size: 15px; white-space: nowrap; }
+.loja-sacola-cortesia {
+  display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: var(--loja-raio-lg);
+  border: 1px dashed var(--loja-destaque); font-size: 14px;
+}
+.loja-sacola-cortesia > div:first-child { flex: 1; }
+.loja-sacola-gratis { font-weight: 700; color: var(--loja-destaque); }
+.loja-sacola-mais { align-self: flex-start; min-height: 44px; font-size: 14px; }
+.loja-sacola-secao { padding: 22px 20px 0; display: flex; flex-direction: column; gap: 10px; border: 0; margin: 0; min-width: 0; }
+.loja-sacola-secao + .loja-sacola-secao { padding-top: 26px; }
+.loja-sacola-titulo-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.loja-sacola-cartao {
+  display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: var(--loja-raio-lg);
+  background: var(--loja-superficie); color: var(--loja-destaque);
+}
+.loja-sacola-cartao > div { flex: 1; display: flex; flex-direction: column; gap: 2px; color: var(--loja-texto); }
+.loja-sacola-cartao-titulo { font-weight: 600; font-size: 15px; }
+/* legend fora da borda do fieldset ignora o padding: flutuando, entra no fluxo como um título comum. */
+.loja-sacola-pagamento legend { float: left; width: 100%; margin-bottom: 4px; }
+.loja-opcao {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; border-radius: var(--loja-raio-md);
+  background: var(--loja-superficie); border: 1px solid var(--loja-borda); font-size: 15px; cursor: pointer;
+}
+.loja-opcao input { width: 20px; height: 20px; accent-color: var(--loja-destaque); margin: 0; }
+.loja-sacola-totais {
+  margin: 26px 20px 0; padding: 16px; border-radius: var(--loja-raio-lg); border: 1px solid var(--loja-borda);
+  display: flex; flex-direction: column; gap: 10px; font-size: 15px;
+}
+.loja-sacola-totais > div { display: flex; justify-content: space-between; gap: 12px; }
+.loja-sacola-totais > div > span:first-child { color: var(--loja-texto-2); }
+.loja-sacola-linha { height: 1px; background: var(--loja-apoio); }
+.loja-sacola-totais > .loja-sacola-total { font-weight: 800; font-size: 18px; }
+.loja-sacola-totais > .loja-sacola-total > span:first-child { color: var(--loja-texto); }
+.loja-sacola-barra { padding: 14px 16px 24px; background: var(--loja-fundo); }
+.loja-erro {
+  margin: 0 0 10px; padding: 10px 12px; border-radius: var(--loja-raio-sm);
+  background: var(--loja-erro-fundo); color: var(--loja-erro-texto); font-size: 14px; font-weight: 600;
+}
+.loja-botao-principal {
+  width: 100%; height: 58px; border: 0; border-radius: var(--loja-raio-xl); cursor: pointer;
+  background: var(--loja-destaque); color: var(--loja-sobre-destaque); font: 700 17px var(--loja-fonte-texto);
+}
+.loja-botao-principal:hover { background: var(--loja-destaque-hover); }
+.loja-botao-principal:disabled { opacity: .55; cursor: not-allowed; }
+
+/* Dados do cliente salvos no aparelho: "Olá, Nome" no topo e "Lembrar meus dados" na sacola. */
+.loja-saudacao {
+  margin: 4px 20px 0; padding: 10px 14px; border-radius: var(--loja-raio-md); background: var(--loja-superficie);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.loja-saudacao-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.loja-saudacao-ola { font-weight: 700; font-size: 15px; }
+.loja-saudacao-endereco { font-size: 13px; color: var(--loja-texto-suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.loja-saudacao .loja-link { flex: none; }
+@media (min-width: 900px) { .loja-pagina > .loja-saudacao { margin: 4px 24px 0; } }
+.loja-lembrar { display: flex; gap: 12px; align-items: flex-start; font-size: 15px; cursor: pointer; padding-top: 4px; }
+.loja-lembrar input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--loja-destaque); }
+.loja-lembrar > span { display: flex; flex-direction: column; gap: 2px; }
+.loja-esquecer { align-self: flex-start; min-height: 44px; }
+.loja-link { text-decoration: underline; text-underline-offset: 2px; }
+
+/* Pontos: só o visual, com "Em breve" (design Pontos.dc.html). */
+.loja-atalhos { display: flex; justify-content: flex-end; padding: 0 20px 4px; }
+@media (min-width: 900px) { .loja-pagina > .loja-atalhos { padding: 0 24px 4px; } }
+.loja-pontos-pilula {
+  height: 44px; padding: 0 12px; border-radius: var(--loja-raio-pilula); border: 1px solid var(--loja-destaque);
+  background: transparent; color: var(--loja-destaque); display: inline-flex; align-items: center; gap: 6px;
+  font: 700 14px var(--loja-fonte-texto); cursor: pointer;
+}
+.loja-pontos-pilula:hover { background: var(--loja-superficie-hover); }
+.loja-pontos-pilula-breve {
+  font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 2px 6px; border-radius: 6px;
+  background: var(--loja-apoio); color: var(--loja-aviso-texto); text-transform: uppercase;
+}
+.loja-pontos-linha {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: transparent;
+  font: 600 14px var(--loja-fonte-texto); color: var(--loja-destaque); cursor: pointer; text-align: left;
+}
+.loja-pontos { padding-bottom: 40px; }
+.loja-pontos-cartao {
+  margin: 16px 20px 0; padding: 22px; border-radius: 20px; background: var(--loja-destaque); color: var(--loja-sobre-destaque);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.loja-pontos-cartao p { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
+.loja-pontos-cartao-topo { display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; }
+.loja-pontos-marca { letter-spacing: .06em; font-weight: 800; font-size: 12px; }
+.loja-pontos-breve { font-family: var(--loja-fonte-titulo); font-weight: 800; font-size: 48px; line-height: 1; }
+.loja-pontos-passos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.loja-pontos-passos li { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 1.45; }
+.loja-pontos-passos li > span {
+  width: 28px; height: 28px; flex: none; border-radius: 14px; border: 1px solid var(--loja-destaque);
+  color: var(--loja-destaque); display: flex; align-items: center; justify-content: center; font-weight: 700; margin-top: -4px;
+}
+.loja-pontos-recompensas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.loja-pontos-recompensa { border-radius: var(--loja-raio-xl); background: var(--loja-superficie); overflow: hidden; box-shadow: var(--loja-sombra-cartao); }
+.loja-pontos-recompensa .loja-sem-foto { height: 92px; }
+.loja-pontos-recompensa-info { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.loja-pontos-recompensa-nome { font-weight: 700; font-size: 15px; }
+.loja-pontos-recompensa-botao {
+  height: 40px; border-radius: var(--loja-raio-sm); border: 1px solid var(--loja-borda); color: var(--loja-texto-suave);
+  display: flex; align-items: center; justify-content: center; font-size: 13px;
+}
+
+/* Aviso de loja fechada (antes vinha com as cores do tema escuro). */
+.loja-aviso-fechado {
+  margin: 12px 20px; padding: 12px 14px; border-radius: var(--loja-raio-md); display: flex; align-items: center; gap: 8px;
+  background: var(--loja-aviso-fundo); color: var(--loja-aviso-texto); border: 1px solid var(--loja-borda);
+  font-size: 14px; font-weight: 600; line-height: 1.4;
+}
+.loja-aviso-fechado svg { flex: none; }
+
+/* Documento inteiro enquanto a loja está na tela: tira o que vinha do tema escuro do Gestor
+   (index.css: body escuro, fontes do Gestor nos textos e títulos, barra de rolagem escura). */
+html.loja-documento, html.loja-documento body {
+  background: var(--loja-fundo); color: var(--loja-texto); font-family: var(--loja-fonte-texto); color-scheme: light;
+}
+html.loja-documento h1, html.loja-documento h2, html.loja-documento h3,
+html.loja-documento h4, html.loja-documento h5, html.loja-documento h6 { font-family: var(--loja-fonte-titulo); }
+html.loja-documento ::-webkit-scrollbar-track { background: var(--loja-fundo); }
+html.loja-documento ::-webkit-scrollbar-thumb { background: var(--loja-borda); }
+html.loja-documento ::-webkit-scrollbar-thumb:hover { background: var(--loja-texto-suave); }

@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 import { fetchPedido, PEDIDO_NAO_ENCONTRADO } from '../pedidoPublico';
+import { money } from '../escolhas';
+import { loja } from '../rotas';
+import LojaTopo from '../components/LojaTopo';
 
 // Página pública: sem Socket.IO (ele exige login). Atualiza por consulta.
 const REFRESH_MS = 15000;
@@ -55,8 +58,8 @@ export default function AcompanharPage() {
     return (
       <div className="emaus-app flex flex-col items-center justify-center min-h-screen gap-4 px-4">
         <p style={{ color: 'var(--emaus-text-muted)' }} data-testid="order-not-found">{PEDIDO_NAO_ENCONTRADO}</p>
-        <button className="emaus-btn emaus-btn-outline" onClick={() => navigate('/cliente')}>
-          Voltar ao cardapio
+        <button className="emaus-btn emaus-btn-outline" onClick={() => navigate(loja())}>
+          Voltar ao cardápio
         </button>
       </div>
     );
@@ -64,15 +67,11 @@ export default function AcompanharPage() {
 
   return (
     <>
-      <header className="emaus-header flex items-center gap-3">
-        <button onClick={() => navigate('/cliente')} data-testid="back-home">
-          <ArrowLeft size={22} style={{ color: 'var(--emaus-gold)' }} />
+      <LojaTopo titulo={`Pedido ${order.order_code}`} onVoltar={() => navigate(loja())} testId="back-home">
+        <button type="button" className="loja-voltar" onClick={fetchOrder} aria-label="Atualizar" data-testid="refresh-btn">
+          <RefreshCw size={18} aria-hidden="true" />
         </button>
-        <h1 className="emaus-title text-lg font-bold flex-1">Pedido {order.order_code}</h1>
-        <button onClick={fetchOrder} data-testid="refresh-btn">
-          <RefreshCw size={18} style={{ color: 'var(--emaus-gold)' }} />
-        </button>
-      </header>
+      </LojaTopo>
 
       <div className="px-4 py-6">
         {/* Timeline de status */}
@@ -118,6 +117,11 @@ export default function AcompanharPage() {
               <div key={idx} className="flex items-center justify-between">
                 <span className="text-sm" style={{ color: 'var(--emaus-cream)' }}>
                   {item.quantity}x {item.name}
+                  {item.options?.length > 0 && (
+                    <span className="block text-xs" style={{ color: 'var(--emaus-text-muted)' }}>
+                      {item.options.join(' · ')}
+                    </span>
+                  )}
                 </span>
                 <span className="emaus-status" style={{ background: st.bg, color: st.color }}>
                   {st.label}
@@ -128,7 +132,7 @@ export default function AcompanharPage() {
           <div className="flex justify-between mt-3 pt-3 font-bold"
             style={{ borderTop: '1px solid var(--emaus-border)' }}>
             <span style={{ color: 'var(--emaus-gold)' }}>Total</span>
-            <span style={{ color: 'var(--emaus-gold)' }}>R$ {order.total.toFixed(2)}</span>
+            <span style={{ color: 'var(--emaus-gold)' }}>{money(order.total)}</span>
           </div>
         </div>
 

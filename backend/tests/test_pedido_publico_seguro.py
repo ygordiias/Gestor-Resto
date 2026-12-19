@@ -19,7 +19,10 @@ OCULTO = {"id": "p-off", "name": "Fora do cardápio", "price": 1.0, "category_id
           "type": "food", "is_available": False}
 CATEGORIA = {"id": "c-hamb", "name": "Hambúrgueres", "type": "food", "icon": "🍔",
              "description": "nota interna", "created_at": "2026-01-01T00:00:00+00:00"}
-CAMPOS_PRODUTO = {"id", "name", "description", "price", "image_url", "category_id", "is_available"}
+# option_groups: só id, nome, acréscimo e regras das escolhas (product_options.public_groups).
+# accompaniment: o que vem incluso no site ("batata 100 g") ou None.
+CAMPOS_PRODUTO = {"id", "name", "description", "price", "image_url", "category_id", "is_available", "option_groups",
+                  "accompaniment", "featured", "featured_label"}
 NAO_ENCONTRADO = "Peça o link do seu pedido pelo WhatsApp."
 
 
@@ -28,13 +31,14 @@ def db(monkeypatch):
     fake = FakeDB()
     fake.products.docs.extend([dict(PRODUTO), dict(OCULTO)])
     fake.categories.docs.append(dict(CATEGORIA))
+    fake.delivery_zones.docs.append({"id": "z-centro", "name": "Centro", "fee": 5.0, "is_active": True})
     monkeypatch.setattr(server, "db", fake)
     return fake
 
 
 def pedido(ip="203.0.113.10", **extra):
     body = {"customer_name": "Ana Cliente", "customer_phone": "16999990000", "delivery_type": "delivery",
-            "address": "Rua das Flores, 10", "payment_method": "pix",
+            "address": "Rua das Flores, 10", "delivery_zone_id": "z-centro", "payment_method": "pix",
             "items": [{"product_id": "p-sansao", "name": "x", "price": 0, "quantity": 1}], **extra}
     return call("POST", "/api/public/pedido", body=body, headers={"x-forwarded-for": ip})
 

@@ -6,7 +6,7 @@ const site = { origin: 'web', order_code: 'EM-0007', tracking_token: TOKEN };
 
 test('link usa o código secreto, nunca o EM-0001', () => {
   const link = siteTrackingLink(site, ORIGEM);
-  expect(link).toBe(`${ORIGEM}/cliente/acompanhar/${TOKEN}`);
+  expect(link).toBe(`${ORIGEM}/pedir/acompanhar/${TOKEN}`);
   expect(link).not.toContain('EM-0007');
 });
 
@@ -23,6 +23,6 @@ test('mensagem do WhatsApp leva o link de acompanhar', () => {
     items: [{ quantity: 2, name: 'Sansão' }] };
   const link = trackingLinkFromToken(TOKEN, ORIGEM);
   const msg = siteWhatsAppMessage(pedido, link);
-  expect(msg).toBe(`Pedido *EM-0007*\n\n2x Sansão\n\nTotal: *R$ 70.00*\nEntrega: Delivery\nAcompanhar: ${link}`);
+  expect(msg).toBe(`Pedido *EM-0007*\n\n2x Sansão\n\nTotal: *R$ 70,00*\nEntrega: Delivery\nAcompanhar: ${link}`);
   expect(siteWhatsAppMessage(pedido, null)).not.toContain('Acompanhar');
 });

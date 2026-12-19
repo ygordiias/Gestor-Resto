@@ -53,6 +53,8 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { OrderHeader } from '../components/OrderHeader';
 import { orderTitle } from '../lib/orderIdentity';
+import { itemOptionLines } from '../lib/itemOptions';
+import ItemOptions from '../components/ItemOptions';
 import {
   CreditCard,
   Receipt,
@@ -151,6 +153,9 @@ function printPreBill(order, paperWidth = '80') {
       </td>
     </tr>
     ${preBillLineExtras(item, escapeReceipt)}
+    ${itemOptionLines(item)
+      .map(line => `<tr><td colspan="2" class="note">${escapeReceipt(line)}</td></tr>`)
+      .join('')}
     ${
       item.notes
         ? `<tr>
@@ -1518,6 +1523,7 @@ export default function CashierPage() {
                             <span className="block truncate">
                               {item.quantity}x {itemDisplayName(item)}
                             </span>
+                            <ItemOptions item={item} className="text-[11px] text-muted-foreground" />
                             {item.notes && (
                               <span className="block text-[11px] text-muted-foreground">
                                 Obs.: {item.notes}

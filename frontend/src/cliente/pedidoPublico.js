@@ -11,3 +11,9 @@ export async function fetchPedido(codigo) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return { order: await res.json() };
 }
+
+// Status sempre escrito em português (nunca o código interno nem só a cor).
+const STATUS_LABELS = {
+  pending: 'Recebido', preparing: 'Preparando', ready: 'Pronto', delivered: 'Entregue', cancelled: 'Cancelado',
+};
+export const statusLabel = (status) => STATUS_LABELS[status] || 'Recebido';

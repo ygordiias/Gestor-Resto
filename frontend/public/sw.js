@@ -1,6 +1,6 @@
-const CACHE_NAME = 'gestor-resto-v3';
-const STATIC_CACHE = 'static-v3';
-const DYNAMIC_CACHE = 'dynamic-v3';
+const CACHE_NAME = 'gestor-resto-v4';
+const STATIC_CACHE = 'static-v4';
+const DYNAMIC_CACHE = 'dynamic-v4';
 
 // Arquivos para cache estático
 const STATIC_ASSETS = [
@@ -41,6 +41,11 @@ self.addEventListener('fetch', (event) => {
   // Skip non-GET requests
   if (request.method !== 'GET') return;
 
+  // Só o próprio site. Outros endereços (backend em outro domínio, fotos, extensões do
+  // navegador como chrome-extension://) ficam com o navegador: interceptá-los gerava
+  // "Uncaught (in promise) TypeError: Failed to fetch" no Console quando falhavam.
+  if (url.origin !== self.location.origin) return;
+
   // Skip socket.io requests
   if (url.pathname.includes('socket.io')) return;
 
@@ -54,11 +59,11 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response.ok) {
             const clone = response.clone();
-            caches.open(DYNAMIC_CACHE).then((cache) => cache.put(request, clone));
+            caches.open(DYNAMIC_CACHE).then((cache) => cache.put(request, clone)).catch(() => {});
           }
           return response;
         })
-        .catch(() => caches.match(request))
+        .catch(() => doCache(request))
     );
     return;
   }
@@ -73,14 +78,11 @@ self.addEventListener('fetch', (event) => {
             const responseClone = response.clone();
             caches.open(DYNAMIC_CACHE).then((cache) => {
               cache.put(request, responseClone);
-            });
+            }).catch(() => {});
           }
           return response;
         })
-        .catch(() => {
-          // Fallback to cache
-          return caches.match(request);
-        })
+        .catch(() => doCache(request))
     );
     return;
   }
@@ -96,13 +98,18 @@ self.addEventListener('fetch', (event) => {
           const responseClone = response.clone();
           caches.open(DYNAMIC_CACHE).then((cache) => {
             cache.put(request, responseClone);
-          });
+          }).catch(() => {});
         }
         return response;
-      });
+      }).catch(() => Response.error());
     })
   );
 });
+
+// Sem rede: o que estiver no cache; sem cache, erro de rede comum (sem promessa rejeitada).
+function doCache(request) {
+  return caches.match(request).then((r) => r || Response.error());
+}
 
 // Background sync for offline orders
 self.addEventListener('sync', (event) => {

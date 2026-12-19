@@ -171,17 +171,31 @@ def product_cost(product: dict, recipe: dict | None, recipe_detail: dict | None,
     return {"cost": None, "cost_source": None, "incomplete_ingredients": []}
 
 
-def channel_margins(price: float, cost: float | None, fee_pcts: dict) -> dict:
-    """Margem por canal: preço - taxa da plataforma - custo (o 10% fica de fora)."""
+SITE_CHANNEL = "site_whatsapp"
+
+
+def channel_margins(price: float, cost: float | None, fee_pcts: dict,
+                    site_price: float | None = None, site_extra_cost: float | None = 0.0) -> dict:
+    """Margem por canal: preço - taxa da plataforma - custo (o 10% fica de fora).
+
+    Web/WhatsApp (pedido direto) usa o preço do site (`site_price`, vazio = preço do salão) e
+    soma ao custo o acompanhamento incluso (batata 100 g). Acompanhamento sem custo cadastrado
+    (`site_extra_cost` None): margem do canal fica sem valor, como produto sem custo.
+    """
     price = float(price or 0)
     out = {}
     for key, label, fee_key in CHANNELS:
+        ch_price, extra = price, 0.0
+        if key == SITE_CHANNEL:
+            ch_price = float(site_price) if site_price is not None else price
+            extra = site_extra_cost
         pct = float((fee_pcts or {}).get(fee_key, 0) or 0) if fee_key else 0.0
-        fee = round(price * pct / 100, 2)
-        if cost is None:
+        fee = round(ch_price * pct / 100, 2)
+        if cost is None or extra is None:
             profit = margin = None
         else:
-            profit = round(price - fee - cost, 2)
-            margin = round(profit / price * 100, 2) if price > 0 else None
-        out[key] = {"label": label, "fee_pct": pct, "fee": fee, "profit": profit, "margin": margin}
+            profit = round(ch_price - fee - cost - float(extra or 0), 2)
+            margin = round(profit / ch_price * 100, 2) if ch_price > 0 else None
+        out[key] = {"label": label, "price": ch_price, "extra_cost": extra,
+                    "fee_pct": pct, "fee": fee, "profit": profit, "margin": margin}
     return out

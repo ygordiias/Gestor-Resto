@@ -4,6 +4,15 @@ Registro, por funcionalidade, dos dados pessoais que o Gestor guarda: o quê, on
 
 > Este documento descreve o sistema. Não é parecer jurídico. Base legal e prazos de retenção são **sugestões** a confirmar com o jurídico **[confirmar]**.
 
+## Navegação no site e no sistema (`frontend/public/index.html`)
+
+| Item | Detalhe |
+|---|---|
+| Situação | **O site e o sistema não enviam mais dados de navegação para terceiros** (desde a loja online, a1) |
+| O que saiu | PostHog (análise de navegação com gravação de sessão, enviava páginas, cliques e dados do aparelho para `us.i.posthog.com`), scripts da plataforma de desenvolvimento usada no início (`assets.emergent.sh`, inclusive o plugin "visual-edits" do servidor de desenvolvimento) e o Google Fonts (`fonts.googleapis.com`, que recebia o IP de cada visitante) |
+| Como ficou | As fontes vêm embutidas no próprio build (`@fontsource`), como na `/reservar`. Nenhuma página carrega script, fonte ou imagem de outro domínio além do backend do Gestor e das fotos do cardápio cadastradas pelo restaurante |
+| Para manter assim | Ferramenta nova de análise, chat, pixel de anúncio ou fonte externa só entra com registro aqui (o que coleta, para quê, base legal) e aviso na política de privacidade |
+
 ## Reservas (`backend/reservations.py`)
 
 | Item | Detalhe |

@@ -81,7 +81,7 @@ Não existe cadastro público.
 | POST / PUT / DELETE | `/api/categories[/{id}]` | admin | Cria, altera, apaga |
 | GET | `/api/products` | equipe | Lista produtos (sem os excluídos) |
 | GET | `/api/products/{id}` | equipe | Um produto (também excluído, para relatórios antigos) |
-| POST / PUT | `/api/products[/{id}]` | admin | Cria, altera. O PUT ignora os campos de exclusão e valida `cost` (≥ 0) |
+| POST / PUT | `/api/products[/{id}]` | admin | Cria, altera. O PUT ignora os campos de exclusão e valida `cost` (≥ 0). `site_price` (preço no site; vazio = preço de venda) e `site_side_product_id` (acompanhamento incluso no site) são validados (422). `option_groups` (adicionais e escolhas) é validado: 422 com a mensagem (grupo sem opção, acréscimo faltando, condição inválida, produto ligado que não existe) |
 | DELETE | `/api/products/{id}` | admin | Exclusão lógica: `{reason}` obrigatório (3 a 300). Nada é apagado; 409 se já excluído |
 | POST | `/api/products/{id}/restore` | admin | Restaura: `{reason?}`. 409 se não está excluído |
 | GET | `/api/products/deleted` | admin | Excluídos, com motivo, autor, data e `deletion_history` |
@@ -239,6 +239,12 @@ O fechamento do caixa (`/api/cash-register/preview` e `/close`) traz `employee_r
 |---|---|---|---|
 | GET | `/api/settings` | admin | `{restaurant, operations, fiscal}`. Em `fiscal` a chave da API nunca volta: só `taxApiKeyConfigured` (true/false) |
 | PUT | `/api/settings` | admin | Salva os blocos enviados. Nome, endereço e CNPJ também vão para a configuração pública. Em `fiscal`, `taxApiKey` vazio mantém a chave salva e `taxApiKeyClear: true` a remove |
+| GET | `/api/settings/store-hours` | admin | Horário único da loja `{schedule, closed_dates, status}`. `status`: `{configured, is_open, label, closes_at, next_open}` |
+| PUT | `/api/settings/store-hours` | admin | Salva `{schedule, closed_dates}` (também nas configurações de reservas). 400 com a mensagem se inválido |
+| GET | `/api/delivery-zones` | admin | Bairros de entrega `{id, name, fee, is_active}`, em ordem alfabética |
+| POST | `/api/delivery-zones` | admin | Cria `{name, fee, is_active?}`. 409 "Esse bairro já está cadastrado" (sem acento e caixa) |
+| PUT | `/api/delivery-zones/{id}` | admin | Altera nome, taxa ou situação (campos não enviados ficam). Pedidos antigos não mudam |
+| DELETE | `/api/delivery-zones/{id}` | admin | Exclui o bairro. Pedidos antigos guardam cópia do bairro e da taxa |
 
 ## Reservas
 
@@ -275,10 +281,10 @@ Sem autenticação. Usadas por `/cliente`.
 
 | Método | Rota | Descrição |
 |---|---|---|
-| GET | `/api/public/config` | Nome, WhatsApp, taxa de entrega, pedido mínimo, horário |
-| GET | `/api/public/cardapio` | Produtos disponíveis só com `id, name, description, price, image_url, category_id, is_available` e categorias só com `id, name, icon`. Nenhum campo interno (custo, receita, tempo de preparo, item de balcão, histórico) |
+| GET | `/api/public/config` | Só o que vem das Configurações, nada fixo no código: `restaurant_name`, `whatsapp`, `address` (vazios se não preenchidos), `delivery_zones` (bairros ativos: `id`, `name`, `fee`), `delivery_enabled` (falso sem bairro: só retirada), `pickup_enabled` e `store_status` (aberto/fechado com o texto) |
+| GET | `/api/public/cardapio` | Produtos disponíveis só com `id, name, description, price, image_url, category_id, is_available, option_groups, accompaniment` (`price` é o preço do site, se preenchido; `accompaniment` = "batata 100 g" ou null) e categorias só com `id, name, icon`. Nas escolhas, só `id, name, required, max, show_if` e as opções com `id, name, price` (sem produto ligado nem estoque); opção ligada a produto sem saldo não aparece. Nenhum campo interno (custo, receita, tempo de preparo, item de balcão, histórico) |
 | GET | `/api/public/cardapio/categorias` | Categorias (`id, name, icon`) |
-| POST | `/api/public/pedido` | Cria pedido online `{customer_name, customer_phone, delivery_type, address, payment_method, change_for, items}` e devolve `order_code` (`EM-0001`, para falar do pedido) e `tracking_token` (código secreto do link de acompanhar). Até 10 pedidos por hora por IP (429) |
+| POST | `/api/public/pedido` | Cria pedido online `{customer_name, customer_phone, delivery_type ("retirada" ou "delivery"), address, delivery_zone_id, payment_method, change_for, items}`; cada item pode levar `choices` (`{group_id: [option_id]}`) e `notes` (até 140). Escolha obrigatória faltando, a mais, inválida ou de opção que acabou: 400 com a mensagem. Entrega exige endereço e bairro ativo; a taxa é a do bairro (400 com a mensagem). Loja fechada: 409 "Fechado agora · abre …" e devolve `order_code` (`EM-0001`, para falar do pedido) e `tracking_token` (código secreto do link de acompanhar). Até 10 pedidos por hora por IP (429) |
 | GET | `/api/public/pedido/{tracking_token}` | Status do pedido pelo código secreto (itens, status e total, sem dados do cliente). O código `EM-0001` e qualquer outro código recebem 404 "Peça o link do seu pedido pelo WhatsApp.", sem dizer se o pedido existe. Até 120 consultas a cada 10 min por IP (429) |
 
 ## Bot EMAÚS (teste)

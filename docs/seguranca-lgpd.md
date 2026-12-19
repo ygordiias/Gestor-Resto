@@ -8,7 +8,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 
 | Titular | Dado | Onde (coleção.campo) | Origem | Para quê |
 |---|---|---|---|---|
-| Cliente do cardápio online | Nome, telefone, endereço, forma de pagamento, troco | `orders.customer_name`, `customer_phone`, `address`, `payment_method`, `change_for` | `POST /api/public/pedido` | Preparar e entregar o pedido |
+| Cliente do cardápio online | Nome, telefone, endereço, bairro, forma de pagamento, troco | `orders.customer_name`, `customer_phone`, `address`, `delivery_zone.name`, `payment_method`, `change_for` | `POST /api/public/pedido` | Preparar e entregar o pedido |
 | Cliente da NostFood (iFood, 99) **[branch]** | Nome, telefone, endereço completo, CEP, latitude e longitude | `orders.customer_name`, `customer_phone`, `address`, `customer_address`, `latitude`, `longitude` | Integração NostFood | Entregar o pedido |
 | Cliente da NostFood **[branch]** | Pedido bruto completo como veio da NostFood | `nostfood_events.payload` | Webhook | Auditoria e reprocessamento. Apagado sozinho após 30 dias |
 | Cliente do WhatsApp **[branch]** | Número, primeiro nome do perfil do WhatsApp e texto, sem cartão nem CPF, de todas as mensagens (cliente, bot e atendente) | `whatsapp_conversas`, `whatsapp_mensagens` | Webhook da Meta e tela de atendimento | Atender o cliente. Apagado sozinho após 30 dias |
@@ -36,7 +36,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 | Contas de usuário | admin e superadmin (sem senha) |
 | Crédito de funcionários | caixa vê lista e saldos; admin vê extratos e faz acertos |
 | Fotos das tarefas | equipe, com regra por setor e responsável |
-| Status do pedido público | qualquer um com o código `EM-0000`. Mostra itens, status e total, **sem** nome, telefone ou endereço |
+| Status do pedido público | só quem tem o link secreto (`tracking_token`). Mostra itens, status e total, **sem** nome, telefone, endereço ou bairro. O código `EM-0000` não abre nada |
 
 ### Pontos de exposição conhecidos
 

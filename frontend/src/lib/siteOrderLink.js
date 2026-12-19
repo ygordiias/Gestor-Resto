@@ -2,7 +2,7 @@
 
 export function trackingLinkFromToken(token, origin = window.location.origin) {
   if (!token) return null;
-  return `${origin}/cliente/acompanhar/${encodeURIComponent(token)}`;
+  return `${origin}/pedir/acompanhar/${encodeURIComponent(token)}`;
 }
 
 // Link de um pedido visto pela equipe: só pedido do site com código secreto.
@@ -18,7 +18,7 @@ export function siteWhatsAppMessage(order, link) {
   (order.items || []).forEach(i => {
     msg += `${i.quantity}x ${i.name}\n`;
   });
-  msg += `\nTotal: *R$ ${Number(order.total || 0).toFixed(2)}*`;
+  msg += `\nTotal: *R$ ${Number(order.total || 0).toFixed(2).replace('.', ',')}*`;
   if (order.delivery_type) {
     msg += `\nEntrega: ${order.delivery_type === 'delivery' ? 'Delivery' : 'Retirada'}`;
   }

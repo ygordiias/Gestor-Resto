@@ -1,0 +1,165 @@
+import React, { act, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import SacolaPage from './SacolaPage';
+import { LojaConfigProvider } from '../LojaConfig';
+
+// O Jest do projeto não resolve o react-router-dom v7: a navegação é simulada.
+const mockNavigate = jest.fn();
+jest.mock('react-router-dom', () => ({ useNavigate: () => mockNavigate }), { virtual: true });
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const LANCHE = {
+  key: 'k1', product_id: 'p1', name: 'Sansão', price: 34, quantity: 2, choices: {}, notes: 'sem picles',
+  option_names: ['Só o lanche'], accompaniment: 'batata 100 g',
+};
+const CONFIG = {
+  delivery_enabled: true, pickup_enabled: true, address: 'Rua Exemplo, 100',
+  delivery_zones: [{ id: 'z1', name: 'Centro', fee: 5 }],
+};
+
+// Guarda a sacola como o ClienteApp: clearCart() esvazia e removeLine() tira a linha.
+function Sacola({ inicial }) {
+  const [cart, setCart] = useState(inicial);
+  const total = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+  return (
+    <LojaConfigProvider>
+      <SacolaPage cart={cart} cartTotal={total} clearCart={() => setCart([])}
+        removeLine={(key) => setCart(c => c.filter(i => i.key !== key))} replaceLine={() => {}} />
+    </LojaConfigProvider>
+  );
+}
+
+function type(el, value) {
+  const proto = el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+  el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+}
+
+let container;
+let root;
+let enviado;
+
+beforeEach(() => {
+  window.localStorage.clear();
+  mockNavigate.mockClear();
+  enviado = null;
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  global.fetch = jest.fn((url, opts) => {
+    if (url.endsWith('/api/public/config')) return Promise.resolve({ ok: true, json: () => Promise.resolve(CONFIG) });
+    enviado = JSON.parse(opts.body);
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ tracking_token: 'tok-123' }) });
+  });
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  delete global.fetch;
+});
+
+const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+
+test('mostra os itens do design: quantidade, escolhas, observação, cortesia e total com a taxa', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  const item = q('cart-item-p1');
+  expect(item.textContent).toMatch(/2×Sansão/);
+  expect(item.textContent).toMatch(/Só o lanche/);
+  expect(item.textContent).toMatch(/Obs\.: sem picles/);
+  expect(q('cortesia').textContent).toMatch(/2× Batata 100 g · cortesia do pedido direto/);
+  expect(q('total').textContent).toMatch(/68,00/);
+  await act(async () => { type(q('input-zone'), 'z1'); });
+  expect(q('total').textContent).toMatch(/73,00/);
+  expect(q('submit-order').textContent).toMatch(/Confirmar pedido · R\$\s73,00/);
+});
+
+test('entrega: envia rua + complemento, bairro e troco com vírgula; vai para a confirmação', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  await act(async () => {
+    type(q('input-phone'), '(16) 99999-0000');
+    type(q('input-name'), 'Maria');
+    type(q('input-address'), 'Rua A, 10');
+    type(q('input-complement'), 'apto 2');
+    type(q('input-zone'), 'z1');
+  });
+  await act(async () => { q('pay-cash').click(); });
+  await act(async () => { type(q('input-change'), '100,00'); });
+  await act(async () => { q('submit-order').click(); });
+
+  expect(enviado).toMatchObject({
+    customer_name: 'Maria', delivery_type: 'delivery', address: 'Rua A, 10 — apto 2',
+    delivery_zone_id: 'z1', payment_method: 'cash', change_for: 100,
+  });
+  expect(mockNavigate).toHaveBeenCalledWith('/pedir/confirmacao/tok-123');
+  expect(mockNavigate).not.toHaveBeenCalledWith('/pedir');
+});
+
+test('sem bairro não envia e avisa; trocar para retirada dispensa endereço', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  await act(async () => { type(q('input-phone'), '16999990000'); type(q('input-name'), 'Ana'); });
+  await act(async () => { q('submit-order').click(); });
+  expect(q('order-error').textContent).toMatch(/rua e o número/);
+  expect(enviado).toBeNull();
+
+  await act(async () => { q('delivery-retirada').click(); });
+  expect(q('pickup-info').textContent).toMatch(/Rua Exemplo, 100/);
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado).toMatchObject({ delivery_type: 'retirada', address: null, delivery_zone_id: null });
+});
+
+test('Remover tira a linha; sacola vazia sem pedido enviado volta ao cardápio', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  await act(async () => { q('remove-p1').click(); });
+  expect(mockNavigate).toHaveBeenCalledWith('/pedir');
+});
+
+const SALVO = {
+  customer_name: 'Ana', customer_phone: '(16) 98888-0000', address: 'Rua das Flores, 120', complement: 'fundos',
+  delivery_zone_id: 'z1', delivery_type: 'delivery',
+};
+
+test('por padrão lembra os dados neste aparelho depois do pedido', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('lembrar').checked).toBe(true);
+  await act(async () => {
+    type(q('input-phone'), '16999990000'); type(q('input-name'), 'Maria');
+    type(q('input-address'), 'Rua B, 5'); type(q('input-zone'), 'z1');
+  });
+  await act(async () => { q('submit-order').click(); });
+  expect(JSON.parse(window.localStorage.getItem('emaus.cliente.v1'))).toMatchObject({
+    customer_name: 'Maria', address: 'Rua B, 5', delivery_zone_id: 'z1',
+  });
+});
+
+test('próximo pedido vem preenchido, com o cartão do endereço e "Alterar" para editar', async () => {
+  window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('input-name').value).toBe('Ana');
+  expect(q('input-phone').value).toBe('(16) 98888-0000');
+  expect(q('endereco-salvo').textContent).toMatch(/Rua das Flores, 120.*Centro/);
+  expect(q('input-complement').value).toBe('fundos');
+  expect(q('total').textContent).toMatch(/73,00/);
+  await act(async () => { q('alterar-endereco').click(); });
+  expect(q('input-address').value).toBe('Rua das Flores, 120');
+  await act(async () => { type(q('input-address'), 'Rua Nova, 1'); });
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado.address).toBe('Rua Nova, 1 — fundos');
+});
+
+test('desmarcar "Lembrar" não guarda nada; "Esquecer meus dados" apaga e limpa os campos', async () => {
+  window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  await act(async () => { q('esquecer').click(); });
+  expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
+  expect(q('input-name').value).toBe('');
+  expect(q('lembrar').checked).toBe(false);
+  await act(async () => {
+    type(q('input-phone'), '16999990000'); type(q('input-name'), 'Zé');
+    type(q('input-address'), 'Rua C, 9'); type(q('input-zone'), 'z1');
+  });
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado.customer_name).toBe('Zé');
+  expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
+});
