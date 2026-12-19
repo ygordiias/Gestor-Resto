@@ -404,3 +404,57 @@ def test_rotas_ignoram_produto_excluido(db):
     assert "Jonas" not in r["texto"] and "Zaqueu" not in r["texto"] and "Keto" in r["texto"]
     _, r = admin("POST", "/api/bot/conversar", {"mensagem": "pq chama jonas"})
     assert r["intencao"] == "lanche_nao_encontrado" and "Jonas" not in r["texto"]
+
+
+# ------------------------------------------------------------------ links, reserva, pagamento e álcool
+def test_links_do_site_a_partir_de_um_campo_so():
+    from bot import rotas
+    assert rotas.links_do_site("https://emaus.exemplo") == ("https://emaus.exemplo/pedir", "https://emaus.exemplo/reservar")
+    assert rotas.links_do_site("https://emaus.exemplo/pedir") == ("https://emaus.exemplo/pedir",
+                                                                  "https://emaus.exemplo/reservar")
+    assert rotas.links_do_site(None) == (None, None)
+
+
+LINKS = dict(link_loja="https://emaus.exemplo/pedir", link_reservas="https://emaus.exemplo/reservar")
+
+
+@pytest.mark.parametrize("mensagem", ["quero reservar uma mesa", "tem mesa para 6 hoje?", "como faço uma reserva?"])
+def test_reserva_manda_o_link_e_nao_confirma(mensagem):
+    r = perguntar(mensagem, ctx=contexto(**LINKS))
+    assert r["intencao"] == "reserva" and "https://emaus.exemplo/reservar" in r["texto"]
+    assert "só vale depois que a equipe confirmar" in r["texto"]
+    assert "http" not in perguntar(mensagem, ctx=contexto(link_loja=None))["texto"]
+
+
+def test_pedido_manda_o_link_e_fechado_avisa_quando_abre():
+    r = perguntar("quero fazer um pedido", ctx=contexto(**LINKS))
+    assert "https://emaus.exemplo/pedir\n" in r["texto"] and "confirmado por lá" in r["texto"]
+    r = perguntar("quero fazer um pedido", ctx=contexto(aberto=False, quando="abre hoje às 18:00", **LINKS))
+    assert "estamos fechados 🙏 A casa abre hoje às 18:00." in r["texto"] and "/pedir" in r["texto"]
+
+
+@pytest.mark.parametrize("mensagem,intencao", [
+    ("já paguei o pix, segue o comprovante", "pagamento"), ("posso pagar no pix?", "pagamento"),
+    ("pode confirmar meu pagamento?", "confirmacao"), ("confirma a minha reserva por favor", "confirmacao"),
+    ("confirma meu pedido?", "confirmacao"),
+])
+def test_bot_nunca_confirma_pedido_pagamento_ou_reserva(mensagem, intencao):
+    r = perguntar(mensagem, ctx=contexto(**LINKS))
+    assert r["intencao"] == intencao and "*atendente*" in r["texto"]
+    assert re.search(r"não (recebo nem confirmo|consigo confirmar)", r["texto"])
+
+
+def test_bebida_alcoolica_nunca_e_oferecida():
+    extras = [{"id": "b1", "name": "Cerveja Pilsen", "price": 10, "type": "drink", "category_id": "c-beb"},
+              {"id": "b2", "name": "Cerveja zero álcool", "price": 10, "type": "drink", "category_id": "c-beb"}]
+    ctx = contexto(produtos=[dict(p) for p in PRODUTOS] + extras)
+    for mensagem in ("tem cerveja?", "vocês têm caipirinha?", "quais bebidas tem?"):
+        texto = perguntar(mensagem, ctx=ctx)["texto"]
+        assert "0% álcool" in texto and "Pilsen" not in texto and "Cerveja zero álcool" in texto
+
+
+def test_pedir_uma_pessoa_nao_e_tratado_como_reclamacao():
+    for mensagem in ("atendente", "quero falar com a equipe", "prefiro falar com um humano"):
+        r = perguntar(mensagem)
+        assert r["encaminhar_humano"] is True and "Sinto muito" not in r["texto"]
+    assert "Sinto muito" in perguntar("meu pedido veio errado, quero um atendente")["texto"]

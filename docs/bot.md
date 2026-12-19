@@ -1,6 +1,6 @@
 # Atendente virtual do EMAÚS (bot)
 
-Fonte: `backend/bot/`. Fase 5. **Ainda não está ligado ao WhatsApp**: hoje o admin conversa com ele pela tela **Bot EMAÚS** do Gestor. A ligação com o WhatsApp oficial é a fase 5B.
+Fonte: `backend/bot/`. O admin testa pela tela **Bot EMAÚS** do Gestor; a ligação com o WhatsApp oficial está em [whatsapp.md](whatsapp.md), desligada por padrão.
 
 Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), que fica fora deste repositório.
 
@@ -29,16 +29,19 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
   - **Lanche que não existe:** "não encontrei um lanche chamado X" e oferece o cardápio.
   - **Lanche do cardápio sem referência:** "ainda não tenho a história do nome", sem inventar.
   - **`revisado: false`:** responde normalmente e grava o aviso `[BOT] referência ainda não revisada pelo dono: X` no log.
-- **Dados do Gestor:** preço, ingredientes, disponibilidade e horário vêm sempre do banco: `products`, e o horário de `settings.public_config` (`hours`, `open`).
+- **Dados do Gestor:** preço, ingredientes, disponibilidade e horário vêm sempre do banco: `products`, e o horário único da loja (`settings.store_hours` e, sem ele, o das reservas), com aberto/fechado calculado no relógio de São Paulo (`bot/funcionamento.py`). Sem nenhum dia configurado, vale `settings.public_config` (`hours`, `open`).
   - Sem descrição, sem horário ou com produto indisponível, o bot diz que vai confirmar com a equipe, ou que o item está indisponível.
 - **Saudação:** "Paz do Senhor, {nome}! 🙏" na 1ª mensagem do dia daquele telefone (o dia vira às 05:00) ou quando o cliente cumprimenta.
   - "irmão/irmã" só aparece com o campo `tratamento` preenchido.
 - **Atendente humano:** reclamação, cancelamento, reembolso, alergia, item errado ou atrasado, pedido de atendente. A resposta vem com `encaminhar_humano: true`.
 - **Cartão:** nunca pede nem aceita dados de cartão.
-- **Bebidas:** 0% álcool, apresentadas como diferencial.
+- **Bebidas:** 0% álcool, apresentadas como diferencial. Bebida alcoólica cadastrada por engano não entra na lista.
 - **Batata de bonificação:** só em pedidos diretos (site/WhatsApp).
-- **Link da loja:** configurável na tela. Vazio, o bot diz "Pode pedir pelo nosso site." sem link.
+- **Links:** configuráveis na tela, num campo só. Com `https://site/pedir`, o bot manda esse link para pedidos e `https://site/reservar` para reservas. Só `https://site` também funciona (vira `/pedir`). Vazio, o bot diz "Pode pedir pelo nosso site." sem link.
+- **Não confirma nada sozinho:** pedido, pagamento e reserva nunca são confirmados pelo bot. Ele manda o link e diz que quem confirma é o site ou a equipe.
+- **Falar com uma pessoa:** em várias respostas o bot lembra que basta escrever *atendente*.
 - **Produto excluído** (exclusão lógica, campo `deleted` da PR #18): para o bot ele não existe. Some do cardápio, preço, recomendação, ingredientes, bebidas, do texto enviado à IA e do quadro "Lanches sem referência", e passa a contar como "fora do cardápio". Perguntar a origem do nome dele dá "Não encontrei esse lanche no nosso cardápio", sem repetir o nome. Se outro produto ativo tiver o mesmo nome, vale o ativo.
+- **Status do pedido:** "cadê meu pedido?" consulta pelo telefone os pedidos online do site e do WhatsApp das últimas 24 h e responde só status e Nº. Detalhes em [whatsapp.md](whatsapp.md).
 - **Fora das regras:** "Posso te mandar o cardápio ou chamar um atendente da casa". Com a IA ligada, essa é a única intenção que vai para o Claude.
 
 ## Categorias que contam como lanche

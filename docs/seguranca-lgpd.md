@@ -11,6 +11,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 | Cliente do cardápio online | Nome, telefone, endereço, bairro, forma de pagamento, troco | `orders.customer_name`, `customer_phone`, `address`, `delivery_zone.name`, `payment_method`, `change_for` | `POST /api/public/pedido` | Preparar e entregar o pedido |
 | Cliente da NostFood (iFood, 99) **[branch]** | Nome, telefone, endereço completo, CEP, latitude e longitude | `orders.customer_name`, `customer_phone`, `address`, `customer_address`, `latitude`, `longitude` | Integração NostFood | Entregar o pedido |
 | Cliente da NostFood **[branch]** | Pedido bruto completo como veio da NostFood | `nostfood_events.payload` | Webhook | Auditoria e reprocessamento. Apagado sozinho após 30 dias |
+| Cliente do WhatsApp **[branch]** | Número, primeiro nome do perfil do WhatsApp e texto, sem cartão nem CPF, de todas as mensagens (cliente, bot e atendente) | `whatsapp_conversas`, `whatsapp_mensagens` | Webhook da Meta e tela de atendimento | Atender o cliente. Apagado sozinho após 30 dias |
 | Cliente que pede nota | Nome e **CPF** | `invoices.customer_name`, `customer_cpf` | Caixa | Registro da nota (emissão ainda simulada) |
 | Funcionário com conta | Nome, e-mail, senha (só o hash bcrypt), perfil, datas de criação e desativação | `users` | Admin | Acesso ao sistema e autoria das ações |
 | Funcionário com conta | Autoria de ações: quem lançou, fechou, cancelou, autorizou, abriu o caixa | `orders.*_by_*`, `payments.created_by_id`, `cash_registers.opened_by*`, `closed_by*`, `cash_movements.created_by`, `productions.user_*` | Uso do sistema | Auditoria |
@@ -31,6 +32,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 |---|---|
 | Pedidos com dados do cliente | admin e caixa. Garçom, cozinha, bar e churrasqueira recebem o pedido sem telefone, endereço e troco, e só com o primeiro nome |
 | CPF das notas | ninguém pela API: `GET /api/invoices` e `POST /api/invoices` devolvem o CPF mascarado (`***.456.***-**`) e o histórico paginado não devolve o CPF. O banco guarda o CPF completo |
+| Conversas do WhatsApp **[branch]** | admin e caixa. O aviso em tempo real (`whatsapp_update`) vai só para admin e caixa e não leva texto. O bot responde o status do pedido só para o mesmo telefone e sem endereço nem itens |
 | Contas de usuário | admin e superadmin (sem senha) |
 | Crédito de funcionários | caixa vê lista e saldos; admin vê extratos e faz acertos |
 | Fotos das tarefas | equipe, com regra por setor e responsável |
@@ -66,6 +68,7 @@ Pedidos online e reservas têm limpeza automática (`backend/retencao.py`): roda
 | CPF em notas | Indefinida | Manter pelo prazo fiscal exigido |
 | Eventos da NostFood **[branch]** | 30 dias (índice TTL) | Manter |
 | Hash do IP da página de reservas | 1 h (índice TTL em `public_rate_limits`) | Manter |
+| Conversas do WhatsApp **[branch]** | 30 dias (`WHATSAPP_RETENCAO_DIAS`, limpeza de hora em hora) | Manter |
 | Usuários desativados | Indefinida (nunca são apagados, para preservar a autoria) | Manter nome e e-mail enquanto houver registros ligados; avaliar anonimizar o e-mail |
 | Crédito de funcionários | Indefinida | Manter até o acerto e pelo prazo trabalhista aplicável |
 | Reservas | Nome, telefone, observação e textos do histórico: **90 dias** depois da data da reserva (automático) | Manter |

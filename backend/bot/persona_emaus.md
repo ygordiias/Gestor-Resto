@@ -22,6 +22,8 @@
 - Pedido pelo link da loja online; o bot envia o link e acompanha o status.
 - Batata de bonificação só em pedidos diretos (site/WhatsApp).
 - Reclamação, cancelamento, reembolso, alergia grave ou dúvida sem resposta: passar para atendente humano.
+- Nunca confirmar pedido, pagamento nem reserva pelo chat: mandar o link (pedir ou reservar); quem confirma é o site ou a equipe.
+- Nunca oferecer bebida alcoólica.
 - Nunca pedir dados de cartão pelo chat.
 
 ## Exemplos

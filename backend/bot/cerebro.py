@@ -14,6 +14,9 @@ Regras (persona_emaus.md e decisões do dono em 08/12/2026):
   o dado: "vou confirmar com a equipe". Nunca inventar.
 - Reclamação, cancelamento, reembolso, alergia, pedido de atendente: humano.
 - Nunca pedir dados de cartão.
+- O bot NÃO confirma pedido, pagamento nem reserva: manda o link (/pedir, /reservar)
+  e quem confirma é o site ou a equipe.
+- A casa não vende álcool: bebida alcoólica nunca aparece na lista de bebidas.
 - Produto com exclusão lógica (deleted, PR #18) não existe para o bot: some do
   cardápio, preço, recomendação, ingredientes, bebidas e do quadro de
   referências; perguntar pelo nome dele dá "não encontrei esse lanche", sem
@@ -29,7 +32,8 @@ from . import nomes
 logger = logging.getLogger("bot")
 
 SAIDA_SEM_RESPOSTA = ("Não sei te responder isso com certeza 🙏 Posso te mandar o cardápio "
-                      "ou chamar um atendente da casa. O que prefere?")
+                      "ou chamar um atendente da casa: é só escrever *atendente*.")
+CHAMAR_ATENDENTE = "Se precisar, escreva *atendente* que eu chamo alguém da equipe."
 
 
 @dataclass
@@ -37,9 +41,11 @@ class Contexto:
     """O que o bot sabe do Gestor nesta conversa (carregado do banco pelas rotas)."""
     produtos: List[dict] = field(default_factory=list)   # name, description, price, is_available, type, category_id
     categorias_lanche: set = field(default_factory=set)  # ids das categorias que contam como lanche
-    horario: Optional[str] = None                        # public_config.hours, ex. "18:00 - 23:00"
-    aberto: Optional[bool] = None                        # public_config.open
+    horario: Optional[str] = None                        # ex. "18:00 - 23:00" ou a semana (bot/funcionamento.py)
+    aberto: Optional[bool] = None                        # aberto agora, no relógio de São Paulo
+    quando: Optional[str] = None                         # "fecha hoje às 23:30" / "abre amanhã às 18:00"
     link_loja: Optional[str] = None
+    link_reservas: Optional[str] = None
     excluidos: List[str] = field(default_factory=list)  # nomes de produtos com exclusão lógica
 
     def __post_init__(self):
@@ -69,8 +75,15 @@ def _reais(valor) -> str:
 
 # ---------------------------------------------------------------- intenções
 HUMANO = (r"\breclama", r"\bcancel", r"\breembols", r"\bestorn", r"\balergi", r"\bintoleran",
-          r"\batendente\b", r"\bgerente\b", r"\bfalar com (alguem|uma pessoa|humano|voces)\b",
           r"\bveio errado\b", r"\bnao chegou\b", r"\bdemorando\b")
+# Só pediu uma pessoa (sem problema relatado): passa para a equipe sem "sinto muito".
+ATENDENTE = (r"\batendente\b", r"\bgerente\b", r"\bhumano\b",
+             r"\b(falar|conversar) com (alguem|uma pessoa|voces|(a |o )?(equipe|dono|dona|responsavel|pessoal))\b")
+CONFIRMAR = (r"\bconfirm\w*\b.*\b(pedido|pagamento|pix|reserva|mesa)\b",
+             r"\b(pedido|pagamento|pix|reserva|mesa)\b.*\bconfirm")
+PAGAMENTO = (r"\bpix\b", r"\bpaguei\b", r"\bpagar\b", r"\bpagamento", r"\bcomprovante\b",
+             r"\baceita\w* (cartao|dinheiro|debito|credito|vale)\b")
+RESERVA = (r"\breserv", r"\bguardar (uma )?mesa\b", r"\bmesa (para|pra|p) (\d+|um|uma|dois|duas|tres|quatro|cinco|seis|hoje|amanha)\b")
 CARTAO = (r"\bnumero do cartao\b", r"\bcvv\b", r"\bcodigo de seguranca\b", r"\bdados do cartao\b",
           r"\bvalidade do cartao\b")
 ORACAO = (r"\bora(r|cao|coes)\b", r"\bore por\b", r"\breza\b", r"\bdesabaf", r"\b(to|estou|tou) (triste|mal|sozinh)",
@@ -80,11 +93,17 @@ ORIGEM = (r"\b(por que|porque|pq|por q)\b.*\b(chama|nome)\b", r"\bde onde vem\b"
           r"\bhistoria\b", r"\bnome (do|desse|deste|de|da)\b.*\bvem\b")
 INGREDIENTE = (r"\be de que\b", r"\bde que e\b", r"\bingrediente", r"\bo que (tem|vem|leva)\b",
                r"\bfeito (de|com)\b", r"\bleva o que\b", r"\bvem o que\b", r"\bcomo e o\b", r"\bqual (a|o) (carne|pao|molho|queijo)\b")
+STATUS_PEDIDO = (r"\bcade (o )?meu pedido\b", r"\bstatus do (meu )?pedido\b", r"\bacompanhar (o )?(meu )?pedido\b",
+                 r"\bonde (esta|ta) (o )?meu pedido\b", r"\bmeu pedido\b.*\b(saiu|esta|ta|vem|chega|pronto|ficou)\b",
+                 r"\b(ja )?saiu (o )?meu pedido\b")
 PRECO = (r"\bquanto\b", r"\bpreco", r"\bvalor\b", r"\bcusta\b")
 HORARIO = (r"\bhorario", r"\babre\b", r"\babert", r"\bfecha", r"\bfunciona", r"\bque horas\b", r"\bhoje tem\b")
 RECOMENDA = (r"\brecomend", r"\bindica", r"\bsugest", r"\bsugere\b", r"\bqual (o )?melhor\b", r"\bo que eu peco\b",
              r"\bqual (voce|vc) (gosta|pediria)\b", r"\bnao sei o que (pedir|escolher)\b")
-BEBIDA = (r"\balcool", r"\bcerveja", r"\bchopp?\b", r"\bbebida", r"\bdrink", r"\bvinho\b", r"\bpra beber\b")
+BEBIDA = (r"\balcool", r"\bcerveja", r"\bchopp?\b", r"\bbebida", r"\bdrink", r"\bvinho\b", r"\bpra beber\b",
+          r"\bvodka\b", r"\bwhisky\b", r"\bcaipirinha", r"\bcachaca\b", r"\bgin\b")
+_ALCOOLICA = r"\b(cerveja|chopp?|vinho|vodka|whisky|caipirinha|cachaca|gin|licor|espumante)\b"
+_SEM_ALCOOL = r"\b(sem alcool|zero|0|0 0)\b"
 BATATA = (r"\bbatata",)
 PEDIDO = (r"\bpedir\b", r"\bfazer (um )?pedido\b", r"\bencomend", r"\bdelivery\b", r"\bentrega", r"\blink\b",
           r"\bquero (pedir|um|uma|dois|duas|o|a)\b", r"\bcomo (eu )?(peco|compro)\b")
@@ -206,7 +225,11 @@ def _horario(ctx: Contexto) -> dict:
     if not ctx.horario:
         return _resposta("Vou confirmar o horário de hoje com a equipe e já te falo 🙏", "horario")
     if ctx.aberto is False:
-        return _resposta(f"No momento estamos fechados 🙏 Nosso horário é {ctx.horario}.", "horario")
+        quando = f" A casa {ctx.quando}." if ctx.quando else ""
+        return _resposta(f"No momento estamos fechados 🙏{quando} Nosso horário é {ctx.horario}.", "horario")
+    if ctx.aberto and ctx.quando:
+        return _resposta(f"Estamos abertos agora! A casa {ctx.quando}. Nosso horário é {ctx.horario}. {_link(ctx)}",
+                         "horario")
     return _resposta(f"Nosso horário é {ctx.horario}. {_link(ctx)}", "horario")
 
 
@@ -223,12 +246,49 @@ def _recomendacao(ctx: Contexto) -> dict:
     return _cardapio(ctx)
 
 
+def so_pediu_atendente(mensagem: str) -> bool:
+    """Pediu uma pessoa sem relatar problema (reclamação, cancelamento, alergia...)."""
+    t = nomes.normalizar(mensagem)
+    return _tem(t, *ATENDENTE) and not _tem(t, *HUMANO)
+
+
+def _alcoolica(nome: Optional[str]) -> bool:
+    t = nomes.normalizar(nome)
+    return bool(re.search(_ALCOOLICA, t)) and not re.search(_SEM_ALCOOL, t)
+
+
 def _bebidas(ctx: Contexto) -> dict:
-    bebidas = [p for p in ctx.produtos if p.get("type") == "drink" and p.get("is_available") is not False]
+    bebidas = [p for p in ctx.produtos if p.get("type") == "drink" and p.get("is_available") is not False
+               and p.get("name") and not _alcoolica(p["name"])]
     lista = ", ".join(p["name"] for p in sorted(bebidas, key=lambda p: p["name"])[:10])
     texto = "Aqui as bebidas são 0% álcool, é um diferencial da casa 🙌"
     texto += f" Hoje tem: {lista}." if lista else " Vou confirmar com a equipe o que tem hoje."
     return _resposta(texto, "bebidas")
+
+
+def _pedido(ctx: Contexto) -> dict:
+    if ctx.aberto is False:
+        quando = f" A casa {ctx.quando}." if ctx.quando else ""
+        return _resposta(f"No momento estamos fechados 🙏{quando} Quando abrirmos, o pedido é feito e confirmado "
+                         f"pelo site{': ' + ctx.link_loja if ctx.link_loja else '.'}", "pedido")
+    return _resposta(f"Que bom! {_link(ctx)}\nO pedido é feito e confirmado por lá 🙏",
+                     "pedido")
+
+
+def _reserva(ctx: Contexto) -> dict:
+    onde = f"aqui: {ctx.link_reservas}" if ctx.link_reservas else "na página de reservas do nosso site"
+    return _resposta(f"Que alegria receber você! Para reservar, é só preencher {onde}\n"
+                     "A reserva só vale depois que a equipe confirmar 🙏", "reserva")
+
+
+def _pagamento(ctx: Contexto) -> dict:
+    return _resposta("Por aqui eu não recebo nem confirmo pagamento 🙏 A forma de pagamento é escolhida no site, "
+                     f"na hora do pedido. {CHAMAR_ATENDENTE}", "pagamento")
+
+
+def _nao_confirmo(ctx: Contexto) -> dict:
+    return _resposta("Eu não consigo confirmar pedido, pagamento nem reserva por aqui 🙏 Quem confirma é a equipe. "
+                     f"{CHAMAR_ATENDENTE}", "confirmacao")
 
 
 def _saudacao_texto(cliente: Optional[dict]) -> str:
@@ -252,7 +312,8 @@ def responder(mensagem: str, contexto: Contexto, cliente: Optional[dict] = None,
         cumprimento = _saudacao_texto(cliente)
         resposta["texto"] = cumprimento if so_saudacao else f"{cumprimento} {resposta['texto']}"
         if so_saudacao:
-            resposta["texto"] += " Como posso te ajudar? Posso mandar o cardápio, o horário ou o link para pedir."
+            resposta["texto"] += (" Como posso te ajudar? Posso mandar o cardápio, o horário, o link para pedir ou "
+                                  "para reservar mesa. Para falar com uma pessoa, escreva *atendente*.")
     return resposta
 
 
@@ -265,9 +326,17 @@ def _classificar(t: str, ctx: Contexto) -> dict:
     if _tem(t, *HUMANO):
         return _resposta("Sinto muito por isso 🙏 Vou chamar um atendente da casa para te ajudar agora.",
                          "humano", humano=True)
+    if _tem(t, *ATENDENTE):
+        return _resposta("Claro 🙏 Vou chamar um atendente da casa para te ajudar.", "humano", humano=True)
+    if _tem(t, *STATUS_PEDIDO):
+        # O texto vem das rotas (precisa do banco e do telefone): bot.rotas.status_do_pedido.
+        return _resposta("Vou consultar o seu pedido 🙏", "status_pedido")
     if _tem(t, *ORACAO):
         return _resposta("Fica com Deus, de coração 🙏 Se quiser conversar com alguém da casa, "
                          "é só me dizer que eu chamo um atendente.", "acolhimento")
+    for padroes, funcao in ((CONFIRMAR, _nao_confirmo), (RESERVA, _reserva), (PAGAMENTO, _pagamento)):
+        if _tem(t, *padroes):
+            return funcao(ctx)
 
     achados = nomes.achar_na_frase(t, _nomes_conhecidos(ctx))
     pergunta_origem = _tem(t, *ORIGEM)
@@ -296,7 +365,7 @@ def _classificar(t: str, ctx: Contexto) -> dict:
     if _tem(t, *PRECO) or _tem(t, *CARDAPIO):
         return _cardapio(ctx)
     if _tem(t, *PEDIDO):
-        return _resposta(f"Que bom! {_link(ctx)}", "pedido")
+        return _pedido(ctx)
     if _tem(t, *DESPEDIDA):
         return _resposta("Deus abençoe! Até a próxima 🙏", "despedida")
     if _tem(t, *SAUDACAO):

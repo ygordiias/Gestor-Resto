@@ -1,4 +1,4 @@
-// /privacidade: política de privacidade dos pedidos online e das reservas (RASCUNHO, mesmo texto de
+// /privacidade: política de privacidade dos pedidos online, das reservas e do WhatsApp (RASCUNHO, mesmo texto de
 // docs/comercial/politica-de-privacidade.md). Ao mudar o texto, mude os dois e
 // PRIVACY_POLICY_VERSION no backend.
 import React, { useEffect } from 'react';
@@ -11,15 +11,15 @@ export default function PrivacidadePage() {
       <header className="rsv-head" style={{ paddingBottom: 28 }}>
         <div className="rsv-wrap">
           <h1>Política de privacidade <span className="rsv-mus">EMAÚS</span></h1>
-          <p>Pedidos online e reservas de mesa</p>
+          <p>Pedidos online, reservas de mesa e atendimento pelo WhatsApp</p>
         </div>
       </header>
       <main className="rsv-wrap rsv-policy">
         <p className="rsv-draft">Versão de rascunho (2026-12), em revisão.</p>
 
         <h2>Quem somos</h2>
-        <p>EMAÚS, hamburgueria em São Carlos/SP. Somos os responsáveis pelos dados dos pedidos online e das
-          reservas.</p>
+        <p>EMAÚS, hamburgueria em São Carlos/SP. Somos os responsáveis pelos dados dos pedidos online, das
+          reservas e do atendimento pelo WhatsApp.</p>
 
         <h2>Pedidos online</h2>
         <p><strong>O que pedimos:</strong> seu nome e um telefone (de preferência WhatsApp), além do endereço
@@ -53,6 +53,22 @@ export default function PrivacidadePage() {
         <h2>Por quanto tempo</h2>
         <p>Até 90 dias depois da data da reserva. Depois disso, nome, telefone e observações são apagados e ficam
           só números para estatística (data, horário, pessoas, ambiente).</p>
+
+        <h2>Atendimento pelo WhatsApp</h2>
+        <p>Quando você manda mensagem para o WhatsApp do EMAÚS, quem responde primeiro é um atendente virtual
+          (um robô). Para falar com uma pessoa, escreva "atendente".</p>
+        <p><strong>O que guardamos:</strong> seu primeiro nome (o do seu perfil no WhatsApp), seu número e o texto
+          das mensagens da conversa. Usamos só para atender você e, se você perguntar, informar como está o seu
+          pedido. Só a gerência e o caixa do EMAÚS veem as conversas.</p>
+        <p><strong>Por quanto tempo:</strong> cada mensagem é apagada depois de 30 dias. Seu nome e seu número são
+          apagados 30 dias depois da última mensagem da conversa.</p>
+        <p><strong>Cartão e CPF:</strong> não pedimos esses dados pelo WhatsApp. Se você escrever um número de cartão
+          ou um CPF, o sistema retira esse número antes de guardar a mensagem.</p>
+        <p><strong>Inteligência artificial:</strong> a maioria das respostas vem de regras prontas, sem inteligência
+          artificial. Só as mensagens que essas regras não sabem responder podem ser enviadas a um serviço de
+          inteligência artificial, que ajuda a escrever a resposta. Vai só o texto da mensagem, sem cartão nem CPF,
+          sem seu nome de perfil e sem seu número.</p>
+        <p>As mensagens passam pelo WhatsApp, que é da empresa Meta e tem a própria política de privacidade.</p>
 
         <h2>Seus direitos</h2>
         <p>Você pode pedir para ver, corrigir ou apagar seus dados, ou tirar o consentimento, pelo WhatsApp do EMAÚS.</p>

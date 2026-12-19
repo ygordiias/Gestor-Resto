@@ -10,14 +10,16 @@ import hashlib
 import logging
 import re
 import uuid
-from datetime import datetime, timezone
-from typing import List, Literal, Optional
+from datetime import datetime, timedelta, timezone
+from typing import List, Literal, Optional, Tuple
+from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
 import order_numbers
-from . import cerebro, ia, nomes
+from whatsapp.privacidade import texto_minimo
+from . import cerebro, funcionamento, ia, nomes, telefone as tel
 
 logger = logging.getLogger("bot")
 
@@ -51,14 +53,28 @@ async def ler_config(db) -> dict:
             "padrao": salvo.get("categorias_lanche") is None}
 
 
+def links_do_site(link: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    """(link para pedir, link das reservas) a partir do link salvo na tela do bot.
+
+    Só o endereço do site ("https://site") vira "https://site/pedir"; com caminho, vale
+    como foi salvo. As reservas ficam sempre em "/reservar" do mesmo site.
+    """
+    if not link:
+        return None, None
+    partes = urlsplit(link)
+    site = f"{partes.scheme}://{partes.netloc}"
+    return (link if partes.path.strip("/") else f"{site}/pedir"), f"{site}/reservar"
+
+
 async def carregar_contexto(db, config: dict) -> cerebro.Contexto:
     produtos = await db.products.find(
         {}, {"_id": 0, "id": 1, "name": 1, "description": 1, "price": 1, "is_available": 1,
              "type": 1, "category_id": 1, "deleted": 1}).to_list(None)  # deleted: o Contexto separa
-    publica = await db.settings.find_one({"_id": "public_config"}, {"_id": 0}) or {}
+    situacao = await funcionamento.situacao(db)
+    link_loja, link_reservas = links_do_site(config["link_loja"])
     return cerebro.Contexto(produtos=produtos, categorias_lanche=set(config["categorias_lanche"]),
-                            horario=publica.get("hours") or None, aberto=publica.get("open"),
-                            link_loja=config["link_loja"])
+                            horario=situacao["horario"], aberto=situacao["aberto"], quando=situacao["quando"],
+                            link_loja=link_loja, link_reservas=link_reservas)
 
 
 def comparar_cardapio(ctx: cerebro.Contexto) -> dict:
@@ -99,6 +115,48 @@ async def _primeira_do_dia(db, telefone: Optional[str]) -> bool:
     return True
 
 
+# Status do pedido pelo telefone (5B): só pedidos online do site e do WhatsApp,
+# das últimas 24 h; responde só status e Nº, nunca endereço nem itens.
+STATUS_TEXTO = {
+    "pending": "foi recebido e está aguardando o preparo",
+    "preparing": "está em preparo",
+    "delivered": "já foi entregue",
+    "cancelled": "foi cancelado",
+}
+
+
+def texto_status(pedido: dict) -> str:
+    status = pedido.get("status")
+    if status == "ready":
+        frase = ("está pronto e aguardando a retirada" if pedido.get("delivery_type") == "pickup"
+                 else "está pronto e vai sair para a entrega")
+    else:
+        frase = STATUS_TEXTO.get(status) or "está em andamento"
+    codigo = pedido.get("order_code")
+    numero = pedido.get("order_number")
+    nome = f"Seu pedido {codigo}" if codigo else "Seu pedido"
+    if numero is not None:
+        nome += f" (Nº {numero})"
+    return f"{nome} {frase} 🙏"
+
+
+async def status_do_pedido(db, telefone: Optional[str], agora: Optional[datetime] = None) -> str:
+    if not tel.chave(telefone):
+        return ("Para consultar, preciso que a mensagem venha do WhatsApp usado no pedido 🙏 "
+                "Se preferir, chamo um atendente da casa.")
+    agora = agora or datetime.now(timezone.utc)
+    desde = (agora - timedelta(hours=24)).isoformat()
+    candidatos = await db.orders.find(
+        {"source": "online", "origin": {"$in": ["web", "whatsapp"]}, "created_at": {"$gte": desde}},
+        {"_id": 0, "customer_phone": 1, "status": 1, "order_code": 1, "order_number": 1,
+         "delivery_type": 1, "created_at": 1}).to_list(None)
+    meus = [p for p in candidatos if tel.mesmo_telefone(p.get("customer_phone"), telefone)]
+    if not meus:
+        return ("Não encontrei pedido feito com este número nas últimas 24 horas 🙏 "
+                "Se foi por outro número, me passe o código do pedido que eu chamo um atendente.")
+    return texto_status(max(meus, key=lambda p: str(p.get("created_at") or "")))
+
+
 async def atender(db, mensagem: str, cliente: Optional[dict] = None) -> dict:
     """Ponto de entrada do bot (a rota de teste hoje; o WhatsApp na 5B)."""
     config = await ler_config(db)
@@ -106,8 +164,12 @@ async def atender(db, mensagem: str, cliente: Optional[dict] = None) -> dict:
     saudar = await _primeira_do_dia(db, (cliente or {}).get("telefone"))
     resposta = cerebro.responder(mensagem, ctx, cliente, saudar)
     resposta["ia"] = False
+    if resposta["intencao"] == "status_pedido":
+        resposta["texto"] = await status_do_pedido(db, (cliente or {}).get("telefone"))
+        if saudar:
+            resposta["texto"] = f"{cerebro._saudacao_texto(cliente)} {resposta['texto']}"
     if resposta["intencao"] == "fora_do_escopo":
-        texto = await ia.responder(mensagem, ctx, config["ia_ativa"])
+        texto = await ia.responder(texto_minimo(mensagem), ctx, config["ia_ativa"])
         if texto:
             resposta.update(texto=texto, ia=True)
     return resposta

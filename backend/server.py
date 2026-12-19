@@ -4749,7 +4749,7 @@ PUBLIC_RESERVATION_LIMIT_SECONDS = 3600  # por hora
 PUBLIC_MAX_PENDING_PER_PHONE = 2
 FORM_MIN_SECONDS = 4
 FORM_MAX_SECONDS = 2 * 3600
-PRIVACY_POLICY_VERSION = "2026-12-rascunho-2"
+PRIVACY_POLICY_VERSION = "2026-12-rascunho-3"
 
 
 def _reservation_or_400(data: dict) -> dict:
@@ -6055,6 +6055,10 @@ register_operational_routes(
 # Atendente virtual do EMAÚS (Fase 5): rotas de teste em /api/bot (só admin)
 from bot.rotas import register_bot_routes, verificar_referencias as bot_verificar_referencias
 register_bot_routes(api_router, lambda: db, require_role, UserRole)
+
+# WhatsApp oficial (5B): webhook da Meta (desligado por padrão), simulação e atendimento humano
+from whatsapp import atendimento as whatsapp_atendimento
+whatsapp_atendimento.register(api_router, app, sys.modules[__name__])
 
 # Integração NostFood (iFood/99): rotas em /api/integrations/nostfood
 nostfood.register(api_router, app, sys.modules[__name__])
