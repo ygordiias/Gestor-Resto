@@ -314,6 +314,7 @@ function printPreBill(order, paperWidth = '80') {
               )}
             </td>
           </tr>
+          ${order.origin === 'web' && order.delivery_fee > 0 ? summaryRow('Taxa de entrega', order.delivery_fee) : ''}
         </table>
 
         <div class="line"></div>

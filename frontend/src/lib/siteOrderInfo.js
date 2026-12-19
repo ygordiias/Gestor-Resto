@@ -12,7 +12,6 @@ export function siteOrderLines(order) {
   if (order.customer_phone) lines.push(`Telefone: ${formatarTelefone(order.customer_phone)}`);
   if (entrega && order.address) lines.push(`Endereço: ${order.address}`);
   if (entrega && order.delivery_zone?.name) lines.push(`Bairro: ${order.delivery_zone.name}`);
-  if (Number(order.delivery_fee) > 0) lines.push(`Taxa de entrega: ${reais(order.delivery_fee)}`);
   if (order.payment_method) lines.push(`Pagamento: ${PAGAMENTO[order.payment_method] || order.payment_method}`);
   const troco = Number(order.change_for) - Number(order.total);
   if (order.payment_method === 'cash' && troco > 0.001) {

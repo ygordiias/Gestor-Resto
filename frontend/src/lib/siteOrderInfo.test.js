@@ -5,9 +5,9 @@ const PEDIDO = {
   delivery_zone: { name: 'Centro' }, delivery_fee: 5, payment_method: 'cash', change_for: 100, total: 73,
 };
 
-test('entrega em dinheiro: endereço, bairro, taxa e troco a levar', () => {
+test('entrega em dinheiro: endereço, bairro e troco a levar', () => {
   expect(siteOrderLines(PEDIDO)).toEqual(['ENTREGA', 'Cliente: Ana', 'Telefone: (16) 99999-0000', 'Endereço: Rua A, 10',
-    'Bairro: Centro', 'Taxa de entrega: R$ 5,00', 'Pagamento: Dinheiro', 'TROCO PARA R$ 100,00 (levar R$ 27,00)']);
+    'Bairro: Centro', 'Pagamento: Dinheiro', 'TROCO PARA R$ 100,00 (levar R$ 27,00)']);
 });
 
 test('retirada, sem troco e pedido que não é do site', () => {

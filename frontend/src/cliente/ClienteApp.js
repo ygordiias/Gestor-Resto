@@ -1,5 +1,5 @@
-import React, { useState, useCallback } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import React, { useState, useCallback, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import CardapioPage from './pages/CardapioPage';
 import SacolaPage from './pages/SacolaPage';
 import PontosPage from './pages/PontosPage';
@@ -11,6 +11,13 @@ import { loja } from './rotas';
 import './emaus-theme.css';
 import './loja-cardapio.css';
 import { useDocumentoDaLoja } from './documentoDaLoja';
+
+// Trocar de tela começa do topo (a sacola não abre no meio da página).
+function AoTopo() {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  return null;
+}
 
 export default function ClienteApp() {
   useDocumentoDaLoja();
@@ -55,6 +62,7 @@ export default function ClienteApp() {
   return (
     <LojaConfigProvider>
     <div className="loja-app emaus-app">
+      <AoTopo />
       <Routes>
         <Route
           path="/"

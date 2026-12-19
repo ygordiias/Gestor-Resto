@@ -365,9 +365,9 @@
 /* Dados do cliente salvos no aparelho: "Olá, Nome" no topo e "Lembrar meus dados" na sacola. */
 .loja-saudacao {
   margin: 4px 20px 0; padding: 10px 14px; border-radius: var(--loja-raio-md); background: var(--loja-superficie);
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px;
 }
-.loja-saudacao-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.loja-saudacao-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; }
 .loja-saudacao-ola { font-weight: 700; font-size: 15px; }
 .loja-saudacao-endereco { font-size: 13px; color: var(--loja-texto-suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .loja-saudacao .loja-link { flex: none; }

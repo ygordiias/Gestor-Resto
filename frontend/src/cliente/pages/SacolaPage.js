@@ -287,7 +287,7 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
             <input className="loja-input" inputMode="decimal" placeholder="R$ 0,00"
               value={form.change_for} onChange={e => set('change_for', e.target.value)} data-testid="input-change" />
             <span className="loja-ajuda" data-testid="ajuda-troco">
-              {pagaCom > total ? `Seu troco: ${money(pagaCom - total)}` : 'Deixe vazio se não precisar de troco.'}
+              {pagaCom > total ? `Seu troco: ${money(pagaCom - total)}.` : 'Deixe vazio se não precisar de troco.'}
               {trocoMaximo > 0 && ` Levamos troco de até ${money(trocoMaximo)}.`}
             </span>
           </label>

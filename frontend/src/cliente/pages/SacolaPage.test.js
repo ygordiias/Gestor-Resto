@@ -244,5 +244,5 @@ test('mostra quanto falta para o mínimo e o troco que o cliente recebe', async 
   expect(q('falta-minimo').textContent).toContain('Faltam R$ 12,00');
   await act(async () => { type(q('input-zone'), 'z1'); q('pay-cash').click(); });
   await act(async () => { type(q('input-change'), '100'); });
-  expect(q('ajuda-troco').textContent).toBe('Seu troco: R$ 27,00 Levamos troco de até R$ 50,00.');
+  expect(q('ajuda-troco').textContent).toBe('Seu troco: R$ 27,00. Levamos troco de até R$ 50,00.');
 });

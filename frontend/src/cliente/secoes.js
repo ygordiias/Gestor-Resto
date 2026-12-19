@@ -31,7 +31,8 @@ export function useSecaoVisivel(ids) {
     }, { rootMargin: '-72px 0px -65% 0px' }); // faixa logo abaixo da barra presa no topo
     ids.forEach(id => { const el = document.getElementById(idDaSecao(id)); if (el) obs.observe(el); });
     const soltar = () => { tocada.current = null; };
-    const eventos = ['wheel', 'touchmove', 'keydown'];
+    // scrollend: a rolagem até a seção tocada terminou (vale também para quem arrasta a barra do navegador).
+    const eventos = ['wheel', 'touchmove', 'keydown', 'scrollend'];
     eventos.forEach(e => window.addEventListener(e, soltar, { passive: true }));
     return () => { obs.disconnect(); eventos.forEach(e => window.removeEventListener(e, soltar)); };
   }, [chave]); // eslint-disable-line react-hooks/exhaustive-deps

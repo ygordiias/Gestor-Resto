@@ -80,7 +80,10 @@
 
 .emaus-btn-whatsapp {
   background: #25D366;
-  color: #fff;
+}
+
+.loja-app a.emaus-btn-whatsapp, .loja-app a.emaus-btn-whatsapp:hover {
+  color: var(--loja-escuro); /* texto escuro no verde do WhatsApp: contraste de leitura */
 }
 
 .emaus-btn-whatsapp:hover {
