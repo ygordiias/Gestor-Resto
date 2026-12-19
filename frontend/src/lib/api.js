@@ -326,6 +326,9 @@ export const deliveryZonesAPI = {
   create: (data) => api.post('/delivery-zones', data),
   update: (id, data) => api.put(`/delivery-zones/${id}`, data),
   remove: (id) => api.delete(`/delivery-zones/${id}`),
+  // Entrega ligada, pedido mínimo e maior troco.
+  getSettings: () => api.get('/delivery-settings'),
+  saveSettings: (data) => api.put('/delivery-settings', data),
 };
 
 export const promotionsAPI = {

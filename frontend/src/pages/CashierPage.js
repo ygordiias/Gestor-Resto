@@ -9,6 +9,7 @@ import { changeFor } from '../lib/cashierTools';
 import PlatformTotals, { hasPlatformBreakdown } from '../components/PlatformTotals';
 import AddObservationDialog from '../components/AddObservationDialog';
 import CustomerPhone from '../components/CustomerPhone';
+import { siteOrderLines } from '../lib/siteOrderInfo';
 import CopySiteOrderLink from '../components/CopySiteOrderLink';
 import {
   BillingSummary,
@@ -189,6 +190,10 @@ function printPreBill(order, paperWidth = '80') {
         </table>
         <div class="line"></div>` : '';
 
+  // Pedido do site: entrega, endereço, pagamento e troco.
+  const siteHtml = siteOrderLines(order)
+    .map((line) => `<div>${escapeReceipt(line)}</div>`).join('');
+
   const html = `
     <!doctype html>
     <html lang="pt-BR">
@@ -281,6 +286,7 @@ function printPreBill(order, paperWidth = '80') {
         <p>${escapeReceipt(new Date().toLocaleString('pt-BR'))}</p>
 
         <div class="line"></div>
+        ${siteHtml ? `${siteHtml}<div class="line"></div>` : ''}
 
         <table>
           ${rows}
@@ -1694,10 +1700,13 @@ export default function CashierPage() {
                     </div>
                   )}
 
-                  {selectedOrder.external_source !== 'nostfood' && selectedOrder.customer_phone && (
+                  {selectedOrder.external_source !== 'nostfood' && (selectedOrder.customer_phone || selectedOrder.origin === 'web') && (
                     <div className="rounded border p-3 text-xs sm:text-sm space-y-1" data-testid="cashier-site-customer">
                       {selectedOrder.customer_name && <p className="font-bold">{selectedOrder.customer_name}</p>}
                       <CustomerPhone order={selectedOrder} />
+                      {siteOrderLines(selectedOrder).filter(line => !/^(Cliente|Telefone): /.test(line)).map(line => (
+                        <p key={line} className={line.startsWith('TROCO') ? 'font-bold' : undefined}>{line}</p>
+                      ))}
                     </div>
                   )}
 

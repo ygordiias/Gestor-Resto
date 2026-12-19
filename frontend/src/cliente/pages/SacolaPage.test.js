@@ -39,16 +39,18 @@ function type(el, value) {
 let container;
 let root;
 let enviado;
+let config;
 
 beforeEach(() => {
   window.localStorage.clear();
   mockNavigate.mockClear();
   enviado = null;
+  config = CONFIG;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   global.fetch = jest.fn((url, opts) => {
-    if (url.endsWith('/api/public/config')) return Promise.resolve({ ok: true, json: () => Promise.resolve(CONFIG) });
+    if (url.endsWith('/api/public/config')) return Promise.resolve({ ok: true, json: () => Promise.resolve(config) });
     enviado = JSON.parse(opts.body);
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ tracking_token: 'tok-123', order_code: 'EM-0007' }) });
   });
@@ -212,4 +214,35 @@ test('guarda o link do pedido mesmo sem "Lembrar"; "Esquecer" apaga os dois', as
   expect(q('esquecer').textContent).toBe('Esquecer meus dados e pedidos neste aparelho');
   await act(async () => { q('esquecer').click(); });
   expect(window.localStorage.getItem('emaus.pedidos.v1')).toBeNull();
+});
+
+test('Entrega e Retirada sempre visíveis; bairro fora da lista oferece retirada', async () => {
+  config = { ...CONFIG, delivery_zones: [{ id: 'z1', name: 'Centro', fee: 5, eta_minutes: 40 }] };
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('delivery-delivery').checked).toBe(true);
+  expect(q('delivery-retirada')).not.toBeNull();
+  await act(async () => { type(q('input-zone'), 'z1'); });
+  expect(q('tempo-entrega').textContent).toBe('Tempo estimado para Centro: cerca de 40 min');
+  await act(async () => { type(q('input-zone'), 'fora'); });
+  expect(q('bairro-fora').textContent).toContain('Ainda não entregamos nesse bairro');
+  await act(async () => { q('bairro-fora-retirada').click(); });
+  expect(q('delivery-retirada').checked).toBe(true);
+  expect(q('delivery-delivery')).not.toBeNull();
+  expect(q('total').textContent).toMatch(/68,00/);
+});
+
+test('entrega desligada: só retirada, sem os botões', async () => {
+  config = { ...CONFIG, delivery_enabled: false };
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('delivery-delivery')).toBeNull();
+  expect(q('pickup-only')).not.toBeNull();
+});
+
+test('mostra quanto falta para o mínimo e o troco que o cliente recebe', async () => {
+  config = { ...CONFIG, delivery_min_order: 80, delivery_max_change: 50 };
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('falta-minimo').textContent).toContain('Faltam R$ 12,00');
+  await act(async () => { type(q('input-zone'), 'z1'); q('pay-cash').click(); });
+  await act(async () => { type(q('input-change'), '100'); });
+  expect(q('ajuda-troco').textContent).toBe('Seu troco: R$ 27,00 Levamos troco de até R$ 50,00.');
 });

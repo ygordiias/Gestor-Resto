@@ -5359,6 +5359,24 @@ async def _zone_name_taken(name: str, ignore_id: Optional[str] = None) -> bool:
     return False
 
 
+@api_router.get("/delivery-settings")
+async def get_delivery_settings(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    return await _delivery_settings()
+
+
+@api_router.put("/delivery-settings")
+async def update_delivery_settings(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Entrega ligada, pedido mínimo e maior troco do site."""
+    try:
+        rules = delivery_zones.normalize_settings(data, await _delivery_settings())
+    except delivery_zones.ZoneError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await db.settings.update_one({"_id": delivery_zones.SETTINGS_ID}, {"$set": {
+        **rules, "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_by_name": current_user.get("name")}}, upsert=True)
+    return rules
+
+
 @api_router.get("/delivery-zones")
 async def list_delivery_zones(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
     zones = await db.delivery_zones.find({}, {"_id": 0}).to_list(1000)
@@ -5712,6 +5730,10 @@ async def _public_limit(request: Request, bucket: str, limit: tuple) -> None:
         raise HTTPException(status_code=429, detail="Muitas tentativas. Espere alguns minutos e tente de novo.")
 
 
+async def _delivery_settings() -> dict:
+    return delivery_zones.settings_view(await db.settings.find_one({"_id": delivery_zones.SETTINGS_ID}, {"_id": 0}))
+
+
 async def _public_delivery_zones() -> list:
     return delivery_zones.public_view(await db.delivery_zones.find({}, {"_id": 0}).to_list(1000))
 
@@ -5722,13 +5744,16 @@ async def get_public_config():
     endereço, bairros e taxas vêm das Configurações (vazio se não preenchido)."""
     doc = await db.settings.find_one({"_id": "public_config"}, {"_id": 0}) or {}
     zones = await _public_delivery_zones()
+    delivery = await _delivery_settings()
     return {
         "restaurant_name": doc.get("restaurant_name") or "",
         "whatsapp": doc.get("whatsapp") or "",
         "address": doc.get("address") or "",
         "delivery_zones": zones,
-        # Sem bairro cadastrado, só retirada.
-        "delivery_enabled": bool(zones),
+        # Entrega desligada ou sem bairro ativo: só retirada (Configurações › Entrega).
+        "delivery_enabled": delivery["enabled"] and bool(zones),
+        "delivery_min_order": delivery["min_order"],
+        "delivery_max_change": delivery["max_change"],
         "pickup_enabled": True,
         # Situação pelo horário único da loja (Configurações › Funcionamento).
         "store_status": store_hours.status(await _store_hours()),
@@ -5787,7 +5812,10 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
     if order_data.delivery_type not in ("delivery", "retirada"):
         raise HTTPException(status_code=400, detail="Escolha entrega ou retirada")
     zone = None
+    delivery_rules = await _delivery_settings()
     if order_data.delivery_type == "delivery":
+        if not delivery_rules["enabled"]:
+            raise HTTPException(status_code=400, detail="No momento, só retirada no balcão")
         if not (order_data.address or "").strip():
             raise HTTPException(status_code=400, detail="Endereço obrigatório para entrega")
         zone = next((z for z in await _public_delivery_zones() if z["id"] == order_data.delivery_zone_id), None)
@@ -5831,9 +5859,6 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
     for warning in (await validate_stock(stock_items)) or []:
         logger.warning("[STOCK] pedido do site: %s", warning)
 
-    # Gerar código do pedido
-    order_code = await generate_order_code()
-
     # Montar items no formato do sistema existente
     order_items = []
     for item, product, selected, note in zip(order_data.items, products, selections, notes):
@@ -5875,7 +5900,15 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
     delivery_fee = zone["fee"] if zone else 0.0
 
     total = subtotal + delivery_fee
+    try:
+        if zone:
+            delivery_zones.check_minimum(delivery_rules, subtotal)
+        change_for = delivery_zones.check_change(delivery_rules, order_data.change_for, total, bool(zone)) \
+            if order_data.payment_method == "cash" else None
+    except delivery_zones.ZoneError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
+    order_code = await generate_order_code()
     order_dict = {
         "id": str(uuid.uuid4()),
         "order_code": order_code,
@@ -5903,10 +5936,10 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         "delivery_type": order_data.delivery_type,
         "address": order_data.address,
         # Cópia do bairro: mudar ou excluir o bairro depois não mexe no pedido.
-        "delivery_zone": {"id": zone["id"], "name": zone["name"]} if zone else None,
+        "delivery_zone": {"id": zone["id"], "name": zone["name"], "eta_minutes": zone["eta_minutes"]} if zone else None,
         "payment_method": order_data.payment_method,
         "payment_status": "pending",
-        "change_for": order_data.change_for,
+        "change_for": change_for,
     }
     order_dict.update(_item_adjustment_totals(order_dict))
 

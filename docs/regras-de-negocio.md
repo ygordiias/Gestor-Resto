@@ -312,8 +312,8 @@ Fonte: `employee_credit.py`. Tela: Caixa › "Consumo de funcionários".
 Fonte: `server.py` (`create_public_order`, `generate_order_code`).
 
 - Código sequencial `EM-0001`, `EM-0002`... para a equipe e para o cliente falar do pedido. Preço e nome sempre do cadastro (o que vem do navegador é ignorado).
-- **Entrega ou retirada.** Entrega exige endereço e um **bairro** da lista de Configurações › Entrega (só admin cadastra, edita, desativa e exclui). A taxa de entrega é a do bairro; o valor enviado pelo navegador é ignorado. Sem nenhum bairro ativo, o site oferece **só retirada**, que nunca depende de bairro. Sem 10%.
-- O pedido guarda uma cópia do bairro (`delivery_zone: {id, name}`) e da taxa (`delivery_fee`): mudar a taxa ou excluir o bairro depois não altera pedidos feitos.
+- **Entrega ou retirada.** Entrega exige endereço e um **bairro** da lista de Configurações › Entrega (só admin cadastra, edita, desativa e exclui). A taxa de entrega é a do bairro; o valor enviado pelo navegador é ignorado. Cada bairro pode ter um tempo estimado. Na mesma tela ficam a chave da entrega, o pedido mínimo (só produtos, sem a taxa) e o maior troco que o motoboy leva; o servidor confere tudo. Entrega desligada ou sem nenhum bairro ativo, o site oferece **só retirada**, que nunca depende de bairro. Sem 10%.
+- O pedido guarda uma cópia do bairro (`delivery_zone: {id, name, eta_minutes}`) e da taxa (`delivery_fee`): mudar a taxa ou excluir o bairro depois não altera pedidos feitos.
 - Nome da loja, WhatsApp e endereço da `GET /api/public/config` vêm só das Configurações. Sem WhatsApp da loja, a confirmação do pedido não mostra o botão do WhatsApp (e avisa no console do navegador).
 - O pedido vai direto para cozinha e bar e avisa o caixa (`new_online_order`).
 - O cliente acompanha pelo **link secreto** (`tracking_token`, aleatório, 22 caracteres), que mostra itens, status e total, sem nome, telefone ou endereço. O código sequencial não abre nada: link antigo ou inventado mostra "Peça o link do seu pedido pelo WhatsApp."

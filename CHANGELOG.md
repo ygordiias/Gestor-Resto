@@ -5,6 +5,7 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 ## [Não lançado]
 
 ### Corrigido (loja online)
+- Entrega e Retirada sempre visíveis na sacola quando a entrega está ligada, com aviso de bairro não atendido, tempo por bairro, pedido mínimo e maior troco (Configurações › Entrega). Endereço, pagamento e troco aparecem no caixa e na pré-conta.
 - `/pedir` em seções por categoria, com barra fixa que acompanha a rolagem, card enxuto e folha do produto nova (adicionais com + e −, mínimo e máximo). Ordem das categorias no Cardápio do Gestor.
 - Cartão "Seu pedido em andamento" no topo do `/pedir` e botão "Copiar link" na confirmação. O link de acompanhar agora segue os itens da cozinha (antes ficava em "Recebido" até o fechamento).
 - Promoção ativa do cardápio próprio aparece no `/pedir` com preço riscado (antes só era descontada no pedido).
