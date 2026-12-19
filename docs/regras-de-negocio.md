@@ -253,6 +253,9 @@ Itens cancelados antes da baixa nunca têm baixa.
 ### Exclusão lógica (cardápio e estoque)
 
 - Só admin e superadmin (pelo token). Motivo obrigatório. Nada é apagado: o documento ganha `deleted`, `deleted_reason`, `deleted_by`, `deleted_at` e uma entrada em `deletion_history`; restaurar acrescenta outra entrada.
+- **Loja online (`backend/site_catalog.py`):** cada produto tem a chave "Mostrar na loja online" (`site_visible`, ligada por padrão). Desligado, sai do `/pedir` e continua no salão e no caixa.
+  - Produto ligado a uma escolha de outro produto, ou em categoria com nome de adicionais ("Adicionais", "Acréscimos", "Extras", "Complementos"), **nunca aparece sozinho**, mesmo com a chave ligada: só dentro do lanche. Vale também para bebida ligada como opção de combo.
+  - O pedido do site recusa esses itens avulsos.
 - Produto excluído some do cardápio, do PDV, do site/bot (`/public/cardapio`), das vendas pelo caixa, do consumo de funcionários e do CMV. Pedidos antigos guardam nome e preço, então os relatórios não mudam.
 - Insumo usado em receita mostra quais produtos o usam e pede confirmação. Excluído, ele sai das listas e alertas e deixa de receber baixa; as receitas continuam com o último custo dele e aparecem como "receita incompleta: <insumo> (excluído)".
 - Custo unitário do estoque tem até 4 casas (R$ 0,0420 por grama).

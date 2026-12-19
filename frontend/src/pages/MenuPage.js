@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '../components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { productsAPI, categoriesAPI, cmvAPI } from '../lib/api';
+import SiteVisibilitySwitch from '../components/SiteVisibilitySwitch';
 import RecipeDialog from '../components/RecipeDialog';
 import ProductOptionsDialog from '../components/ProductOptionsDialog';
 import { summary as optionsSummary } from '../lib/productOptionsEditor';
@@ -43,6 +44,9 @@ export default function MenuPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [loading, setLoading] = useState(true);
+  // Loja online: o que aparece agora (conta do servidor).
+  const [siteVisibility, setSiteVisibility] = useState(null);
+  const [savingSite, setSavingSite] = useState(null);
   
   // Product Form State
   const [isProductDialogOpen, setIsProductDialogOpen] = useState(false);
@@ -91,6 +95,25 @@ export default function MenuPage() {
     })
     .catch(() => {});
 
+  const loadSiteVisibility = () => productsAPI.getSiteVisibility()
+    .then(res => setSiteVisibility(res.data))
+    .catch(() => setSiteVisibility(null));
+
+  // Na própria lista, sem abrir o formulário: dá para revisar o cardápio inteiro de uma vez.
+  const handleSiteVisible = async (product, visible) => {
+    setSavingSite(product.id);
+    try {
+      await productsAPI.update(product.id, { site_visible: visible });
+      setProducts(list => list.map(p => (p.id === product.id ? { ...p, site_visible: visible } : p)));
+      toast.success(visible ? `${product.name}: ligado na loja online` : `${product.name} saiu da loja online`);
+      await loadSiteVisibility();
+    } catch (error) {
+      toast.error('Erro ao mudar a loja online');
+    } finally {
+      setSavingSite(null);
+    }
+  };
+
   const fetchData = async () => {
     try {
       const [productsRes, categoriesRes, deletedRes] = await Promise.all([
@@ -102,6 +125,7 @@ export default function MenuPage() {
       setCategories(categoriesRes.data);
       setDeletedProducts(deletedRes.data);
       loadCmv();
+      loadSiteVisibility();
     } catch (error) {
       toast.error('Erro ao carregar dados');
     } finally {
@@ -126,6 +150,7 @@ export default function MenuPage() {
         counter_item: !!product.counter_item,
         site_price: product.site_price != null ? product.site_price.toString() : '',
         site_side_product_id: product.site_side_product_id || '',
+        site_visible: product.site_visible !== false,
         site_featured: !!product.site_featured,
         site_featured_label: product.site_featured_label || '',
       });
@@ -144,6 +169,7 @@ export default function MenuPage() {
         counter_item: false,
         site_price: '',
         site_side_product_id: '',
+        site_visible: true,
         site_featured: false,
         site_featured_label: '',
       });
@@ -429,6 +455,13 @@ export default function MenuPage() {
                         </div>
                       </div>
                     </div>
+
+                    <SiteVisibilitySwitch
+                      product={product}
+                      info={siteVisibility?.[product.id]}
+                      saving={savingSite === product.id}
+                      onChange={handleSiteVisible}
+                    />
 
                     {/* CMV / Lucro / Margem (salão) — mesma regra da tela de CMV */}
                     {cmvMap[product.id]?.has_cost ? (
@@ -747,6 +780,20 @@ export default function MenuPage() {
                     <Label>Item de balcão</Label>
                     <p className="text-xs text-muted-foreground">
                       Entregue na hora (água, trufa...): não vai para Cozinha, Bar nem Churrasqueira e não paga os 10%.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Switch
+                    id="product-site-visible"
+                    checked={productForm.site_visible !== false}
+                    onCheckedChange={(v) => setProductForm({ ...productForm, site_visible: v })}
+                    data-testid="product-site-visible"
+                  />
+                  <div>
+                    <Label htmlFor="product-site-visible">Mostrar na loja online</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Desligado, sai do /pedir e continua no salão e no caixa. Adicional aparece só dentro do lanche.
                     </p>
                   </div>
                 </div>

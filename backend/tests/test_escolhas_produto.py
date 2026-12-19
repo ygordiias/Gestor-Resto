@@ -150,7 +150,12 @@ def test_cardapio_mostra_so_nome_e_acrescimo_das_opcoes_com_saldo(db):
     texto = str(amos_)
     for interno in ("p-bat", "p-coca", "product_id", "Guaraná"):
         assert interno not in texto
-    # Produto sem escolhas continua igual, com a lista vazia.
+    # Batata e refri ligados como escolha não aparecem sozinhos (site_catalog.py).
+    assert not {"p-bat", "p-coca"} & {p["id"] for p in body["products"]}
+
+
+def test_produto_sem_escolhas_vem_com_a_lista_vazia(db):
+    _, body = call("GET", "/api/public/cardapio")
     assert next(p for p in body["products"] if p["id"] == "p-bat")["option_groups"] == []
 
 

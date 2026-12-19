@@ -38,6 +38,7 @@ import kiosk_sessions
 import promotions
 import reservations
 import reservations_notify
+import site_catalog
 import store_hours
 import delivery_zones
 import product_options
@@ -275,6 +276,8 @@ class ProductBase(BaseModel):
     # incluso nesse preço (ex.: batata 100 g), que entra no pedido a R$ 0,00 e baixa no estoque.
     site_price: Optional[float] = None
     site_side_product_id: Optional[str] = None
+    # Mostrar na loja online (site_catalog.py). Adicional nunca aparece sozinho, mesmo ligado.
+    site_visible: bool = True
     # Destaque no site: entra no carrossel do topo da loja, com o texto curto do selo (ex.: PROMOÇÃO).
     site_featured: bool = False
     site_featured_label: Optional[str] = None
@@ -769,6 +772,14 @@ async def get_deleted_products():
     products = await db.products.find({"deleted": True}, {"_id": 0}).to_list(1000)
     return sorted(products, key=lambda p: p.get("deleted_at") or "", reverse=True)
 
+@api_router.get("/products/site-visibility", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+async def get_products_site_visibility():
+    """{product_id: {visible, reason, used_in}}: o que aparece sozinho na loja online agora e,
+    se não aparece, por quê. Mesma conta do cardápio público."""
+    products, reasons, used, _ = await _site_catalog()
+    return {p["id"]: {"visible": reasons[p["id"]] is None, "reason": reasons[p["id"]],
+                      "used_in": sorted(used.get(p["id"], []))} for p in products}
+
 @api_router.get("/products/{product_id}", dependencies=[Depends(require_role(STAFF_ROLES))])
 async def get_product(product_id: str):
     product = await db.products.find_one({"id": product_id}, {"_id": 0})
@@ -809,6 +820,29 @@ async def _option_availability(product_ids) -> dict:
 SITE_FEATURED_LABEL_MAX = 20
 
 
+async def _site_catalog(with_groups: bool = True):
+    """(produtos, {id: motivo ou None}, {id: [onde é escolha]}, {id: escolhas públicas}).
+    with_groups=False: só a chave e os adicionais, sem conferir o saldo das opções."""
+    products = await db.products.find(
+        NOT_DELETED, _projection(PUBLIC_PRODUCT_FIELDS + SITE_PRODUCT_FIELDS)).to_list(None)
+    categories = await db.categories.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(None)
+    used = site_catalog.used_in(products)
+    addon_categories = site_catalog.addon_category_ids(categories)
+    reasons = {p["id"]: site_catalog.hidden_reason(p, used, addon_categories) for p in products}
+    if not with_groups:
+        return products, reasons, used, {}
+    shown = [p for p in products if reasons[p["id"]] is None]
+    # Escolhas: só nome e acréscimo das opções que podem sair agora (sem custo nem estoque).
+    available = await _option_availability(
+        pid for p in shown for pid in product_options.linked_product_ids(p.get("option_groups")))
+    groups = {}
+    for p in shown:
+        groups[p["id"]] = product_options.public_groups(p.get("option_groups") or [], available)
+        if groups[p["id"]] is None:
+            reasons[p["id"]] = site_catalog.NO_OPTION
+    return products, reasons, used, groups
+
+
 async def _checked_site_fields(data: dict, product_id: Optional[str] = None) -> dict:
     """Preço no site (vazio = preço do salão) e acompanhamento incluso no site."""
     out = {}
@@ -832,6 +866,10 @@ async def _checked_site_fields(data: dict, product_id: Optional[str] = None) -> 
             if not await db.products.find_one({"id": side, **NOT_DELETED}, {"_id": 0, "id": 1}):
                 raise HTTPException(status_code=422, detail="O acompanhamento escolhido não existe mais")
         out["site_side_product_id"] = side
+    if "site_visible" in data:
+        if not isinstance(data["site_visible"], bool):
+            raise HTTPException(status_code=422, detail="Mostrar na loja online: use verdadeiro ou falso")
+        out["site_visible"] = data["site_visible"]
     if "site_featured" in data:
         out["site_featured"] = data["site_featured"] is True
     if "site_featured_label" in data:
@@ -862,7 +900,7 @@ async def _site_side(product: dict) -> Optional[dict]:
 async def create_product(product_data: ProductBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
     product_data.option_groups = await _checked_option_groups(product_data.option_groups)
     site = await _checked_site_fields(product_data.model_dump(
-        include={"site_price", "site_side_product_id", "site_featured", "site_featured_label"}))
+        include={"site_price", "site_side_product_id", "site_visible", "site_featured", "site_featured_label"}))
     for k, v in site.items():
         setattr(product_data, k, v)
     product = Product(**product_data.model_dump())
@@ -5632,6 +5670,9 @@ async def generate_order_code():
 # Campos do cardápio que o site pode ver (nada de custo, receita, estoque ou flags internas).
 PUBLIC_PRODUCT_FIELDS = ("id", "name", "description", "price", "image_url", "category_id", "is_available")
 PUBLIC_CATEGORY_FIELDS = ("id", "name", "icon")
+# Lidos do produto para montar o cardápio do site; não vão na resposta pública.
+SITE_PRODUCT_FIELDS = ("option_groups", "site_price", "site_side_product_id", "site_visible",
+                       "site_featured", "site_featured_label")
 # Limites por IP (só o hash do IP vai para o banco, por no máximo 1 h).
 PUBLIC_ORDER_LIMIT = (10, 3600)        # criar pedido: 10 por hora
 PUBLIC_TRACKING_LIMIT = (120, 600)     # acompanhar: 120 a cada 10 min (a tela atualiza a cada 15 s)
@@ -5684,21 +5725,11 @@ async def get_public_categories():
 @api_router.get("/public/cardapio")
 async def get_public_menu():
     """Retorna cardápio público (sem custo/margem)."""
-    products = await db.products.find(
-        {"is_available": True, **NOT_DELETED},
-        _projection(PUBLIC_PRODUCT_FIELDS + ("option_groups", "site_price", "site_side_product_id",
-                                             "site_featured", "site_featured_label"))
-    ).to_list(500)
-    categories = await db.categories.find({}, _projection(PUBLIC_CATEGORY_FIELDS)).to_list(100)
-    # Escolhas: só nome e acréscimo das opções que podem sair agora (sem custo nem estoque).
-    available = await _option_availability(
-        pid for p in products for pid in product_options.linked_product_ids(p.get("option_groups")))
+    products, reasons, _, groups = await _site_catalog()
+    products = [p for p in products if reasons[p["id"]] is None]
     public = []
     for product, view in zip(products, _only(products, PUBLIC_PRODUCT_FIELDS)):
-        groups = product_options.public_groups(product.get("option_groups") or [], available)
-        if groups is None:
-            continue  # escolha obrigatória sem nenhuma opção disponível: produto sai do site
-        view["option_groups"] = groups
+        view["option_groups"] = groups[product["id"]]
         # Preço do pedido direto e o que acompanha ("Acompanha batata 100 g").
         view["price"] = _site_price(product)
         side = await _site_side(product)
@@ -5707,8 +5738,11 @@ async def get_public_menu():
         view["featured"] = product.get("site_featured") is True
         view["featured_label"] = (product.get("site_featured_label") or "DESTAQUE") if view["featured"] else None
         public.append(view)
+    # Só as categorias com algum produto na loja (sem aba "Adicionais" vazia).
+    with_products = {p.get("category_id") for p in public}
+    categories = await db.categories.find({}, _projection(PUBLIC_CATEGORY_FIELDS)).to_list(100)
     return {"products": public,
-            "categories": _only(categories, PUBLIC_CATEGORY_FIELDS)}
+            "categories": _only([c for c in categories if c.get("id") in with_products], PUBLIC_CATEGORY_FIELDS)}
 
 @api_router.post("/public/pedido")
 async def create_public_order(order_data: PublicOrderCreate, request: Request):
@@ -5733,12 +5767,14 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
     # Preço e nome vêm SEMPRE do cadastro: o "price" e o "name" enviados pelo
     # navegador são ignorados. Produto inexistente ou indisponível é recusado.
     # Escolhas e acréscimos também vêm do cadastro (product_options.resolve).
+    _, site_reasons, _, _ = await _site_catalog(with_groups=False)
     products, selections, notes = [], [], []
     for item in order_data.items:
         if item.quantity < 1:
             raise HTTPException(status_code=400, detail="Quantidade inválida")
         product = await db.products.find_one({"id": item.product_id}, {"_id": 0})
-        if not _sellable(product):
+        # Adicional sozinho ou produto fora da loja também é recusado (sacola antiga, chamada direta).
+        if not _sellable(product) or site_reasons.get(item.product_id):
             raise HTTPException(status_code=400, detail="Produto indisponível no cardápio")
         groups = product.get("option_groups") or []
         try:

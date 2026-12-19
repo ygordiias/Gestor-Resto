@@ -41,6 +41,8 @@ export function buildProductPayload(form) {
       // Vazio: o site usa o preço de venda (salão) e não inclui acompanhamento.
       site_price: sitePrice,
       site_side_product_id: form.site_side_product_id || null,
+      // Só sai da loja quem foi desligado de propósito.
+      site_visible: form.site_visible !== false,
       site_featured: form.site_featured === true,
       // Selo só vale com o destaque ligado; vazio, a loja mostra "DESTAQUE".
       site_featured_label: form.site_featured === true ? (selo || null) : null,

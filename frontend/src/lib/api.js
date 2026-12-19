@@ -199,6 +199,8 @@ export const productsAPI = {
   // Exclusão lógica: exige motivo; o produto continua no banco e pode ser restaurado.
   delete: (id, reason) => api.delete(`/products/${id}`, { data: { reason } }),
   getDeleted: () => api.get('/products/deleted'),
+  // { id: { visible, reason, used_in } }: o que aparece na loja online agora.
+  getSiteVisibility: () => api.get('/products/site-visibility'),
   restore: (id, reason) => api.post(`/products/${id}/restore`, { reason: reason || null }),
 };
 
