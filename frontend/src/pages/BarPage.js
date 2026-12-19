@@ -20,6 +20,7 @@ import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import { toast } from 'sonner';
 
+import ItemOptions from '../components/ItemOptions';
 import {
   Clock,
   Check,
@@ -633,6 +634,8 @@ export default function BarPage() {
                     <p className="text-lg sm:text-xl font-medium">
                       {item.product_name}
                     </p>
+
+                    <ItemOptions item={item} className="text-sm font-medium" />
 
                     {item.notes && (
                       <p className="text-sm text-muted-foreground mt-1 p-2 bg-muted rounded">

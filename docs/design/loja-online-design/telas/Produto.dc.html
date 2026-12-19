@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>EMAÚS · Lanche e combo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#C2410C}a:hover{color:#9A3412}
+.opt{display:flex;align-items:center;gap:12px;min-height:52px;padding:0 14px;border-radius:12px;background:#FFFFFF;border:1px solid #EADFD3;font-size:15px;cursor:pointer}
+.opt input{width:20px;height:20px;accent-color:#C2410C;margin:0}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 1480px; box-sizing: border-box; background: #FFFAF5; color: #1D1B19; font-family: Inter, system-ui, sans-serif; position: relative; padding-bottom: 130px">
+
+<div style="position: relative; height: 250px; background: #FFE3D6; display: flex; align-items: center; justify-content: center; color: #6B645C; font-size: 13px">Foto do combo
+<a href="Main.dc.html" aria-label="Voltar ao cardápio" style="position: absolute; top: 16px; left: 16px; width: 44px; height: 44px; border-radius: 22px; background: rgba(255,255,255,.92); color: #1D1B19; display: flex; align-items: center; justify-content: center">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+</a>
+</div>
+
+<section style="padding: 22px 20px 0; display: flex; flex-direction: column; gap: 10px">
+<h1 style="margin: 0; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-weight: 800; font-size: 32px; line-height: 1.05">Combo Amós</h1>
+<div style="font-size: 14px; color: {{accent}}; font-weight: 600">Simples e justo · Amós 1 e 5</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #4A443D">Amós era pastor e boiadeiro em Tecoa quando Deus o chamou para ser profeta da justiça.</p>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: 14px; border: 1px solid #EADFD3; margin-top: 6px">
+<div style="font-size: 12px; font-weight: 700; letter-spacing: .06em; color: #6B645C">VEM NO COMBO</div>
+<div style="font-size: 15px; line-height: 1.5">Hambúrguer Amós + batata individual + refrigerante</div>
+<div style="font-size: 13px; color: #6B645C; line-height: 1.4">[Ingredientes vindos do cadastro do Gestor]</div>
+</div>
+</section>
+
+<fieldset style="border: 0; margin: 0; padding: 26px 20px 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="padding: 0; width: 100%; display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px"><span style="font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 20px; font-weight: 700">Escolha a carne</span><span style="font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 10px; background: #1D1B19; color: #FFFAF5">OBRIGATÓRIO</span></legend>
+<label class="opt"><input type="radio" name="carne" checked>[Carne 1 do cadastro]</label>
+<label class="opt"><input type="radio" name="carne">[Carne 2 do cadastro]</label>
+</fieldset>
+
+<fieldset style="border: 0; margin: 0; padding: 26px 20px 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="padding: 0; width: 100%; display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px"><span style="font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 20px; font-weight: 700">Escolha o refrigerante</span><span style="font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 10px; background: #1D1B19; color: #FFFAF5">OBRIGATÓRIO</span></legend>
+<label class="opt"><input type="radio" name="refri">[Refrigerante 1]</label>
+<label class="opt"><input type="radio" name="refri">[Refrigerante 2]</label>
+<label class="opt"><input type="radio" name="refri">[Refrigerante 3]</label>
+</fieldset>
+
+<fieldset style="border: 0; margin: 0; padding: 26px 20px 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="padding: 0; width: 100%; display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px"><span style="font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 20px; font-weight: 700">Adicionais</span><span style="font-size: 12px; color: #6B645C">opcional</span></legend>
+<label class="opt"><input type="checkbox"><span style="flex: 1">[Adicional 1]</span><span style="color: #6B645C">+ R$ [PREÇO]</span></label>
+<label class="opt"><input type="checkbox"><span style="flex: 1">[Adicional 2]</span><span style="color: #6B645C">+ R$ [PREÇO]</span></label>
+</fieldset>
+
+<section style="padding: 26px 20px 0">
+<label style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 20px; font-weight: 700">Observação para a cozinha</span>
+<textarea rows="3" placeholder="Ex.: sem picles e sem tomate" style="box-sizing: border-box; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #EADFD3; background: #FFFFFF; color: #1D1B19; font: 400 15px/1.4 Inter, sans-serif; resize: none"></textarea>
+</label>
+</section>
+
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 16px 24px; background: #FFFAF5; border-top: 1px solid #EADFD3; display: flex; gap: 12px; align-items: center">
+<div style="display: flex; align-items: center; border: 1px solid #EADFD3; border-radius: 14px; height: 56px">
+<button aria-label="Diminuir quantidade" style="width: 46px; height: 56px; border: 0; background: transparent; color: #1D1B19; font-size: 22px">−</button>
+<span style="width: 24px; text-align: center; font-weight: 700; font-size: 17px">1</span>
+<button aria-label="Aumentar quantidade" style="width: 46px; height: 56px; border: 0; background: transparent; color: #1D1B19; font-size: 22px">+</button>
+</div>
+<a href="Sacola.dc.html" style="flex: 1; height: 56px; border-radius: 14px; background: {{accent}}; color: #FFFFFF; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; font-weight: 700; font-size: 16px">Adicionar · R$ [PREÇO]</a>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#C2410C","options":["#C2410C","#D9480F","#B45309","#1F6E52"]},"$preview":{"width":390,"height":1480}}'>
+class Component extends DCLogic {
+renderVals() {
+return { accent: this.props.accent ?? '#C2410C' };
+}
+}
+</script>
+</body>
+</html>

@@ -15,6 +15,7 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
 import { reservationsAPI, tablesAPI } from '../lib/api';
+import { WEEKDAYS, dayText } from '../lib/storeHours';
 import { useAuth } from '../contexts/AuthContext';
 import socketService from '../lib/socket';
 import { toast } from 'sonner';
@@ -52,13 +53,6 @@ const errorText = (e, fallback) => {
 
 const AREAS = [['salao', 'Salão'], ['externa', 'Área externa'], ['calcada', 'Calçada']];
 const AREA_LABEL = Object.fromEntries(AREAS);
-const WEEKDAYS = [['1', 'Segunda'], ['2', 'Terça'], ['3', 'Quarta'], ['4', 'Quinta'], ['5', 'Sexta'], ['6', 'Sábado'], ['7', 'Domingo']];
-// Sugestão para o botão "preencher com o horário atual" (o admin confere e salva).
-const CURRENT_HOURS = {
-  1: null, 2: { open: '19:00', close: '00:00' }, 3: { open: '19:00', close: '00:00' }, 4: { open: '19:00', close: '00:00' },
-  5: { open: '19:00', close: '01:00' }, 6: { open: '19:00', close: '01:00' }, 7: { open: '19:00', close: '01:00' },
-};
-
 // Selo de status: texto + ícone + cor (a cor nunca é a única informação).
 const STATUS = {
   pending: { label: 'Pendente', icon: Hourglass, className: 'border-amber-600 text-amber-900 bg-amber-50' },
@@ -612,7 +606,6 @@ function SettingsDialog({ open, onClose, settings, tables, onSaved }) {
     if (!open) return;
     setDraft({
       ...settings,
-      closed_text: (settings.closed_dates || []).join(', '),
       caps: Object.fromEntries(AREAS.map(([k]) => [k, settings.capacities?.[k] ?? ''])),
     });
     setTableAreas(Object.fromEntries(tables.map((t) => [t.id, t.area || ''])));
@@ -620,13 +613,10 @@ function SettingsDialog({ open, onClose, settings, tables, onSaved }) {
 
   if (!draft) return null;
   const num = (key) => (e) => setDraft({ ...draft, [key]: e.target.value });
-  const setDay = (d, value) => setDraft({ ...draft, schedule: { ...draft.schedule, [d]: value } });
 
   const save = async () => {
     const toInt = (v) => parseInt(v, 10);
     const body = {
-      schedule: draft.schedule,
-      closed_dates: draft.closed_text.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean),
       tolerance_minutes: toInt(draft.tolerance_minutes),
       conflict_window_minutes: toInt(draft.conflict_window_minutes),
       slot_interval_minutes: toInt(draft.slot_interval_minutes),
@@ -665,42 +655,19 @@ function SettingsDialog({ open, onClose, settings, tables, onSaved }) {
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Configurações de reservas</DialogTitle></DialogHeader>
         <div className="space-y-5 text-sm">
-          <section>
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-semibold">Horário de funcionamento</h3>
-              <Button size="sm" variant="outline" onClick={() => setDraft({ ...draft, schedule: { ...CURRENT_HOURS } })}>
-                Preencher com o horário atual
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">Fechamento depois da meia-noite vale para a mesma noite (ex.: sexta 19:00 às 01:00).</p>
-            <div className="mt-2 space-y-1">
-              {WEEKDAYS.map(([d, label]) => {
-                const h = draft.schedule?.[d];
-                return (
-                  <div key={d} className="flex flex-wrap items-center gap-2">
-                    <label className="w-28 flex items-center gap-2">
-                      <input type="checkbox" checked={!!h}
-                        onChange={(e) => setDay(d, e.target.checked ? { open: '19:00', close: '00:00' } : null)} />
-                      {label}
-                    </label>
-                    {h ? (
-                      <>
-                        <Input type="time" className="w-28" value={h.open} aria-label={`${label}: abre`}
-                          onChange={(e) => setDay(d, { ...h, open: e.target.value })} />
-                        <span>às</span>
-                        <Input type="time" className="w-28" value={h.close} aria-label={`${label}: fecha`}
-                          onChange={(e) => setDay(d, { ...h, close: e.target.value })} />
-                      </>
-                    ) : <span className="text-muted-foreground">Fechado</span>}
-                  </div>
-                );
-              })}
-            </div>
-            <div className="mt-2">
-              <Label htmlFor="cfg-closed">Datas fechadas (AAAA-MM-DD, separadas por vírgula)</Label>
-              <Input id="cfg-closed" value={draft.closed_text} placeholder="2026-12-24, 2026-12-31"
-                onChange={(e) => setDraft({ ...draft, closed_text: e.target.value })} />
-            </div>
+          <section data-testid="reservation-hours-summary">
+            <h3 className="font-semibold">Horário de funcionamento</h3>
+            <p className="text-xs text-muted-foreground">
+              É o mesmo horário do pedido pelo site. Para mudar: Configurações › Funcionamento.
+            </p>
+            <ul className="mt-1 grid grid-cols-2 gap-x-4">
+              {WEEKDAYS.map(([d, label]) => (
+                <li key={d}>{label}: {dayText(draft.schedule?.[d])}</li>
+              ))}
+            </ul>
+            {(draft.closed_dates || []).length > 0 && (
+              <p className="mt-1">Datas fechadas: {draft.closed_dates.join(', ')}</p>
+            )}
           </section>
 
           <section className="grid grid-cols-2 gap-3">

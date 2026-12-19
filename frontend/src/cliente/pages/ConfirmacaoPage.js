@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { CheckCircle, MessageCircle, Search } from 'lucide-react';
 import FooterTecnoDias from '../components/FooterTecnoDias';
-import { fetchPedido, PEDIDO_NAO_ENCONTRADO } from '../pedidoPublico';
+import { fetchPedido, PEDIDO_NAO_ENCONTRADO, statusLabel } from '../pedidoPublico';
 import { siteWhatsAppMessage, trackingLinkFromToken } from '../../lib/siteOrderLink';
+import { money } from '../escolhas';
+import { loja } from '../rotas';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -30,7 +32,13 @@ export default function ConfirmacaoPage() {
   // Com o link de acompanhar: a loja recebe o link na conversa e pode reenviar se o cliente perder.
   const buildWhatsAppMsg = () => encodeURIComponent(siteWhatsAppMessage(order, trackingLinkFromToken(codigo)));
 
-  const whatsappNumber = config?.whatsapp || '5516981214154';
+  // Número da loja só das Configurações (Restaurante › "WhatsApp da loja"); nada fixo no código.
+  const whatsappNumber = config?.whatsapp || '';
+  useEffect(() => {
+    if (config && !config.whatsapp) {
+      console.warn('[confirmação] WhatsApp da loja não configurado: o botão do WhatsApp não aparece.');
+    }
+  }, [config]);
 
   if (loading) {
     return (
@@ -44,8 +52,8 @@ export default function ConfirmacaoPage() {
     return (
       <div className="emaus-app flex flex-col items-center justify-center min-h-screen gap-4 px-4">
         <p style={{ color: 'var(--emaus-text-muted)' }} data-testid="order-not-found">{PEDIDO_NAO_ENCONTRADO}</p>
-        <button className="emaus-btn emaus-btn-outline" onClick={() => navigate('/cliente')}>
-          Voltar ao cardapio
+        <button className="emaus-btn emaus-btn-outline" onClick={() => navigate(loja())}>
+          Voltar ao cardápio
         </button>
       </div>
     );
@@ -73,19 +81,23 @@ export default function ConfirmacaoPage() {
         <div className="rounded-xl p-4"
           style={{ background: 'var(--emaus-bg-card)', border: '1px solid var(--emaus-border)' }}>
           {order.items.map((i, idx) => (
-            <div key={idx} className="flex justify-between text-sm mb-1">
-              <span style={{ color: 'var(--emaus-text-muted)' }}>{i.quantity}x {i.name}</span>
-              <span style={{ color: 'var(--emaus-cream)' }}>{i.status}</span>
+            <div key={idx} className="flex justify-between gap-3 text-sm mb-1">
+              <span style={{ color: 'var(--emaus-text-muted)' }}>
+                {i.quantity}x {i.name}
+                {i.options?.length > 0 && <span className="block text-xs">{i.options.join(' · ')}</span>}
+              </span>
+              <span style={{ color: 'var(--emaus-cream)' }}>{statusLabel(i.status)}</span>
             </div>
           ))}
           <div className="flex justify-between mt-2 pt-2 font-bold"
             style={{ borderTop: '1px solid var(--emaus-border)' }}>
             <span style={{ color: 'var(--emaus-gold)' }}>Total</span>
-            <span style={{ color: 'var(--emaus-gold)' }}>R$ {order.total.toFixed(2)}</span>
+            <span style={{ color: 'var(--emaus-gold)' }}>{money(order.total)}</span>
           </div>
         </div>
 
-        {/* Botão WhatsApp */}
+        {/* Botão WhatsApp (só com o número da loja configurado) */}
+        {whatsappNumber && (
         <a
           href={`https://wa.me/${whatsappNumber}?text=${buildWhatsAppMsg()}`}
           target="_blank"
@@ -95,11 +107,12 @@ export default function ConfirmacaoPage() {
         >
           <MessageCircle size={20} /> Enviar para WhatsApp
         </a>
+        )}
 
         {/* Acompanhar */}
         <button
           className="emaus-btn emaus-btn-outline w-full"
-          onClick={() => navigate(`/cliente/acompanhar/${codigo}`)}
+          onClick={() => navigate(loja(`/acompanhar/${codigo}`))}
           data-testid="track-btn"
         >
           <Search size={18} /> Acompanhar pedido
@@ -108,7 +121,7 @@ export default function ConfirmacaoPage() {
         {/* Novo pedido */}
         <button
           className="emaus-btn emaus-btn-outline w-full"
-          onClick={() => navigate('/cliente')}
+          onClick={() => navigate(loja())}
         >
           Fazer novo pedido
         </button>

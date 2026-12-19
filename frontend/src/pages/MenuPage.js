@@ -13,10 +13,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { productsAPI, categoriesAPI, cmvAPI } from '../lib/api';
 import RecipeDialog from '../components/RecipeDialog';
+import ProductOptionsDialog from '../components/ProductOptionsDialog';
+import { summary as optionsSummary } from '../lib/productOptionsEditor';
 import { DeleteReasonDialog, DeletedItemsList } from '../components/SoftDelete';
 import { COST_SOURCE_LABEL } from '../lib/cmv';
 import { cn, formatCurrency } from '../lib/utils';
 import { toast } from 'sonner';
+import { buildProductPayload, SELO_MAX } from '../lib/productForm';
 import { 
   Plus, 
   Pencil, 
@@ -28,6 +31,7 @@ import {
   DollarSign,
   FileText,
   Calculator,
+  ListChecks,
 } from 'lucide-react';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -68,6 +72,7 @@ export default function MenuPage() {
 
   // Receita técnica (CMV)
   const [recipeProduct, setRecipeProduct] = useState(null);
+  const [optionsProduct, setOptionsProduct] = useState(null);
   // Exclusão lógica
   const [deletingProduct, setDeletingProduct] = useState(null);
   const [deletedProducts, setDeletedProducts] = useState([]);
@@ -119,6 +124,10 @@ export default function MenuPage() {
         is_available: product.is_available,
         preparation_time: product.preparation_time,
         counter_item: !!product.counter_item,
+        site_price: product.site_price != null ? product.site_price.toString() : '',
+        site_side_product_id: product.site_side_product_id || '',
+        site_featured: !!product.site_featured,
+        site_featured_label: product.site_featured_label || '',
       });
     } else {
       setEditingProduct(null);
@@ -133,22 +142,27 @@ export default function MenuPage() {
         is_available: true,
         preparation_time: 10,
         counter_item: false,
+        site_price: '',
+        site_side_product_id: '',
+        site_featured: false,
+        site_featured_label: '',
       });
     }
     setIsProductDialogOpen(true);
   };
 
   const handleSaveProduct = async () => {
-    if (!productForm.name || !productForm.price || !productForm.category_id) {
+    if (!productForm.name || !String(productForm.price ?? '').trim() || !productForm.category_id) {
       toast.error('Preencha os campos obrigatórios');
       return;
     }
 
-    const data = {
-      ...productForm,
-      price: parseFloat(productForm.price),
-      cost: parseFloat(productForm.cost) || 0,
-    };
+    // Aceita vírgula: "38,90" -> 38.9 (antes o parseFloat cortava para 38).
+    const { data, error } = buildProductPayload(productForm);
+    if (error) {
+      toast.error(error);
+      return;
+    }
 
     try {
       if (editingProduct) {
@@ -391,12 +405,27 @@ export default function MenuPage() {
                           <span className="text-lg font-bold text-primary">
                             {formatCurrency(product.price)}
                           </span>
+                          {product.site_price != null && (
+                            <span className="text-sm text-muted-foreground" data-testid={`site-price-${product.id}`}>
+                              · site {formatCurrency(product.site_price)}
+                            </span>
+                          )}
                         </div>
+                        {product.site_side_product_id && (
+                          <p className="mt-1 text-xs text-muted-foreground" data-testid={`site-side-${product.id}`}>
+                            No site acompanha: {products.find(p => p.id === product.site_side_product_id)?.name || '—'}
+                          </p>
+                        )}
                         <div className="mt-2 flex items-center gap-2">
                           <Badge variant={product.is_available ? 'default' : 'destructive'}>
                             {product.is_available ? 'Disponível' : 'Indisponível'}
                           </Badge>
                           {product.counter_item && <Badge variant="outline">Balcão</Badge>}
+                          {product.site_featured && (
+                            <Badge variant="outline" data-testid={`site-featured-${product.id}`}>
+                              Destaque no site{product.site_featured_label ? `: ${product.site_featured_label}` : ''}
+                            </Badge>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -484,6 +513,17 @@ export default function MenuPage() {
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full mt-2 justify-start"
+                      onClick={() => setOptionsProduct(product)}
+                      data-testid={`options-btn-${product.id}`}
+                      title="Adicionais e escolhas do site (ex.: Como você quer?)"
+                    >
+                      <ListChecks className="h-4 w-4 mr-2 shrink-0" />
+                      <span className="truncate">Escolhas: {optionsSummary(product.option_groups)}</span>
+                    </Button>
                   </CardContent>
                 </Card>
               ))}
@@ -563,7 +603,7 @@ export default function MenuPage() {
 
         {/* Product Dialog */}
         <Dialog open={isProductDialogOpen} onOpenChange={setIsProductDialogOpen}>
-          <DialogContent className="max-w-lg">
+          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="font-heading">
                 {editingProduct ? 'Editar Produto' : 'Novo Produto'}
@@ -622,8 +662,8 @@ export default function MenuPage() {
                 <div className="space-y-2">
                   <Label>Preço de Venda *</Label>
                   <Input
-                    type="number"
-                    step="0.01"
+                    inputMode="decimal"
+                    placeholder="ex.: 38,90"
                     value={productForm.price}
                     onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
                     data-testid="product-price-input"
@@ -632,15 +672,46 @@ export default function MenuPage() {
                 <div className="space-y-2">
                   <Label>Custo manual</Label>
                   <Input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    inputMode="decimal"
+                    placeholder="ex.: 12,50"
                     value={productForm.cost}
                     onChange={(e) => setProductForm({ ...productForm, cost: e.target.value })}
                     data-testid="product-cost-input"
                   />
                   <p className="text-[11px] text-muted-foreground">
                     Usado só se o produto não tiver receita nem item de estoque com custo.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="product-site-price">Preço no site (delivery próprio)</Label>
+                  <Input
+                    id="product-site-price"
+                    inputMode="decimal"
+                    placeholder={productForm.price ? `Vazio = ${productForm.price}` : 'Vazio = preço de venda'}
+                    value={productForm.site_price}
+                    onChange={(e) => setProductForm({ ...productForm, site_price: e.target.value })}
+                    data-testid="product-site-price-input"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Site e WhatsApp. Salão, garçom e caixa usam o preço de venda.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="product-site-side">Acompanha no site (incluso no preço)</Label>
+                  <select
+                    id="product-site-side"
+                    className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm"
+                    value={productForm.site_side_product_id}
+                    onChange={(e) => setProductForm({ ...productForm, site_side_product_id: e.target.value })}
+                    data-testid="product-site-side-select"
+                  >
+                    <option value="">Nada</option>
+                    {products.filter(p => p.id !== editingProduct?.id).map(p => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Ex.: Batata 100 g. Entra a R$ 0,00 em cada lanche do site, baixa no estoque e aparece na cozinha.
                   </p>
                 </div>
                 <div className="col-span-2 space-y-2">
@@ -677,6 +748,33 @@ export default function MenuPage() {
                     <p className="text-xs text-muted-foreground">
                       Entregue na hora (água, trufa...): não vai para Cozinha, Bar nem Churrasqueira e não paga os 10%.
                     </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <Switch
+                    id="product-site-featured"
+                    checked={!!productForm.site_featured}
+                    onCheckedChange={(v) => setProductForm({ ...productForm, site_featured: v })}
+                    data-testid="product-site-featured"
+                  />
+                  <div className="flex-1 space-y-2">
+                    <Label htmlFor="product-site-featured">Destaque no site</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Aparece no carrossel do topo da loja. Sem nenhum produto marcado, o carrossel não aparece.
+                    </p>
+                    {productForm.site_featured && (
+                      <div className="space-y-1">
+                        <Label htmlFor="product-site-featured-label">Texto do selo (até {SELO_MAX} letras)</Label>
+                        <Input
+                          id="product-site-featured-label"
+                          maxLength={SELO_MAX}
+                          placeholder="Ex.: PROMOÇÃO, NOVO (vazio = DESTAQUE)"
+                          value={productForm.site_featured_label}
+                          onChange={(e) => setProductForm({ ...productForm, site_featured_label: e.target.value })}
+                          data-testid="product-site-featured-label"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -750,6 +848,14 @@ export default function MenuPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <ProductOptionsDialog
+          open={!!optionsProduct}
+          onOpenChange={(v) => { if (!v) setOptionsProduct(null); }}
+          product={optionsProduct}
+          products={products}
+          onSaved={fetchData}
+        />
 
         <RecipeDialog
           open={!!recipeProduct}

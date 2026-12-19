@@ -9,12 +9,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { toast } from 'sonner';
 import NostfoodPanel from '../components/NostfoodPanel';
 import PromotionsPanel from '../components/PromotionsPanel';
-import { Settings, Store, Receipt, Database, Save, Loader2, Bike, Tag } from 'lucide-react';
+import StoreHoursPanel from '../components/StoreHoursPanel';
+import DeliveryZonesPanel from '../components/DeliveryZonesPanel';
+import { Settings, Store, Receipt, Database, Save, Loader2, Bike, Tag, Clock, MapPin } from 'lucide-react';
 
 const API = process.env.REACT_APP_BACKEND_URL;
+const SELF_SAVING_TABS = ['hours', 'delivery', 'nostfood', 'promotions'];
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
+  // Abas com botão próprio de salvar: o "Salvar Configurações" de baixo não vale para elas.
+  const [tab, setTab] = useState('restaurant');
   const [saving, setSaving] = useState(false);
   const [restaurant, setRestaurant] = useState({
     name: '',
@@ -92,11 +97,19 @@ export default function SettingsPage() {
   return (
     <Layout title="Configurações">
       <div className="space-y-6 max-w-4xl" data-testid="settings-page">
-        <Tabs defaultValue="restaurant">
+        <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="mb-6 h-auto flex-wrap">
             <TabsTrigger value="restaurant">
               <Store className="h-4 w-4 mr-2" />
               Estabelecimento
+            </TabsTrigger>
+            <TabsTrigger value="hours" data-testid="settings-tab-hours">
+              <Clock className="h-4 w-4 mr-2" />
+              Funcionamento
+            </TabsTrigger>
+            <TabsTrigger value="delivery" data-testid="settings-tab-delivery">
+              <MapPin className="h-4 w-4 mr-2" />
+              Entrega
             </TabsTrigger>
             <TabsTrigger value="operation">
               <Settings className="h-4 w-4 mr-2" />
@@ -118,6 +131,14 @@ export default function SettingsPage() {
 
           <TabsContent value="nostfood">
             <NostfoodPanel />
+          </TabsContent>
+
+          <TabsContent value="hours">
+            <StoreHoursPanel />
+          </TabsContent>
+
+          <TabsContent value="delivery">
+            <DeliveryZonesPanel />
           </TabsContent>
 
           <TabsContent value="promotions">
@@ -307,12 +328,14 @@ export default function SettingsPage() {
           </TabsContent>
         </Tabs>
 
+        {!SELF_SAVING_TABS.includes(tab) && (
         <div className="flex justify-end">
           <Button onClick={handleSave} disabled={saving} className="font-heading uppercase tracking-widest" data-testid="save-settings-btn">
             {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
             Salvar Configurações
           </Button>
         </div>
+        )}
 
         <Card className="bg-muted/50">
           <CardContent className="p-4">
