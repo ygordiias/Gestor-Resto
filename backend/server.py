@@ -2,6 +2,7 @@
 Gestor Restô - Sistema de Gestão para Restaurante
 Backend FastAPI com Socket.IO para comunicação em tempo real
 """
+import asyncio
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
@@ -38,6 +39,7 @@ import kiosk_sessions
 import promotions
 import reservations
 import reservations_notify
+import retencao
 import site_catalog
 import store_hours
 import telefone
@@ -98,6 +100,9 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(level
 logger = logging.getLogger(__name__)
 
 # ==================== STARTUP: validação real do MongoDB ====================
+_background_tasks = {}  # referência às tarefas em segundo plano (sem ela, o Python pode descartá-las)
+
+
 @app.on_event("startup")
 async def startup_validate_db():
     """Valida conexão com MongoDB no startup. Se falhar, para o servidor."""
@@ -129,6 +134,9 @@ async def startup_validate_db():
         # Índices de vendas, pagamentos, notas e caixa (db_indexes.py).
         # Uma falha só fica no log: não derruba o servidor.
         await db_indexes.ensure_indexes(db, logger)
+
+        # Telefone e endereço vencidos (90 dias, retencao.py). Roda em segundo plano.
+        _background_tasks["retencao"] = asyncio.create_task(retencao.rodar_sempre(lambda: db, logger))
 
     except Exception as e:
         # Só o tipo do erro: a mensagem do driver pode conter o endereço do banco.
@@ -6056,6 +6064,8 @@ app.add_middleware(
 # Shutdown handler (must be registered on FastAPI before wrapping)
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    for task in _background_tasks.values():
+        task.cancel()
     client.close()
 
 # Wrap FastAPI with Socket.IO for combined HTTP + WebSocket ASGI app

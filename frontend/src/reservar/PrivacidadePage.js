@@ -28,9 +28,9 @@ export default function PrivacidadePage() {
           item, avisar de um atraso ou achar o endereço. Não usamos para propaganda.</p>
         <p><strong>Quem vê:</strong> só a gerência e o caixa do EMAÚS veem seu telefone. Ele não aparece para a
           cozinha nem no link de acompanhar o pedido.</p>
-        <p><strong>Por quanto tempo:</strong> o pedido, com seu nome e telefone, fica guardado no sistema do
-          restaurante. Hoje não há uma data automática para apagar: você pode pedir quando quiser, pelo WhatsApp
-          do EMAÚS.</p>
+        <p><strong>Por quanto tempo:</strong> o telefone e o endereço são apagados 90 dias depois do pedido. Seu
+          nome, os itens e os valores ficam no histórico de vendas do restaurante. Você pode pedir para apagar
+          antes, pelo WhatsApp do EMAÚS.</p>
         <p><strong>No seu aparelho:</strong> se você deixar marcado "Lembrar meus dados neste aparelho", nome,
           telefone e endereço ficam salvos no seu navegador para o próximo pedido.
           O número e o link dos seus 3 últimos pedidos ficam por até 24 horas, para você acompanhar. "Esquecer meus
