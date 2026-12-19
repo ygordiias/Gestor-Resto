@@ -257,6 +257,7 @@ Itens cancelados antes da baixa nunca têm baixa.
   - Produto ligado a uma escolha de outro produto, ou em categoria com nome de adicionais ("Adicionais", "Acréscimos", "Extras", "Complementos"), **nunca aparece sozinho**, mesmo com a chave ligada: só dentro do lanche. Vale também para bebida ligada como opção de combo.
   - O pedido do site recusa esses itens avulsos.
   - `scripts/diagnostico_cardapio_site.py` (só leitura) lista adicionais, prováveis itens de teste, duplicados e nomes sem acento.
+- **Telefone no pedido online (`backend/telefone.py`):** obrigatório, celular (9 dígitos) ou fixo (8 dígitos) com DDD que existe; guardado só com dígitos. Caixa e admin veem no pedido, com botão do WhatsApp; garçom, cozinha, bar, churrasqueira e o link de acompanhar não recebem. Pedido antigo sem telefone continua igual.
 - Produto excluído some do cardápio, do PDV, do site/bot (`/public/cardapio`), das vendas pelo caixa, do consumo de funcionários e do CMV. Pedidos antigos guardam nome e preço, então os relatórios não mudam.
 - Insumo usado em receita mostra quais produtos o usam e pede confirmação. Excluído, ele sai das listas e alertas e deixa de receber baixa; as receitas continuam com o último custo dele e aparecem como "receita incompleta: <insumo> (excluído)".
 - Custo unitário do estoque tem até 4 casas (R$ 0,0420 por grama).

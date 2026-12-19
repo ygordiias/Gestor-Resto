@@ -1,4 +1,4 @@
-// /privacidade: política de privacidade das reservas (RASCUNHO, mesmo texto de
+// /privacidade: política de privacidade dos pedidos online e das reservas (RASCUNHO, mesmo texto de
 // docs/comercial/politica-de-privacidade.md). Ao mudar o texto, mude os dois e
 // PRIVACY_POLICY_VERSION no backend.
 import React, { useEffect } from 'react';
@@ -11,14 +11,29 @@ export default function PrivacidadePage() {
       <header className="rsv-head" style={{ paddingBottom: 28 }}>
         <div className="rsv-wrap">
           <h1>Política de privacidade <span className="rsv-mus">EMAÚS</span></h1>
-          <p>Reservas de mesa pela internet</p>
+          <p>Pedidos online e reservas de mesa</p>
         </div>
       </header>
       <main className="rsv-wrap rsv-policy">
         <p className="rsv-draft">Versão de rascunho (2026-12), em revisão.</p>
 
         <h2>Quem somos</h2>
-        <p>EMAÚS, hamburgueria em São Carlos/SP. Somos os responsáveis pelos dados das reservas.</p>
+        <p>EMAÚS, hamburgueria em São Carlos/SP. Somos os responsáveis pelos dados dos pedidos online e das
+          reservas.</p>
+
+        <h2>Pedidos online</h2>
+        <p><strong>O que pedimos:</strong> seu nome e um telefone (de preferência WhatsApp), além do endereço
+          quando o pedido é para entrega.</p>
+        <p><strong>Para que usamos o telefone:</strong> só para falar com você sobre o pedido, como confirmar um
+          item, avisar de um atraso ou achar o endereço. Não usamos para propaganda.</p>
+        <p><strong>Quem vê:</strong> só a gerência e o caixa do EMAÚS veem seu telefone. Ele não aparece para a
+          cozinha nem no link de acompanhar o pedido.</p>
+        <p><strong>Por quanto tempo:</strong> o pedido, com seu nome e telefone, fica guardado no sistema do
+          restaurante. Hoje não há uma data automática para apagar: você pode pedir quando quiser, pelo WhatsApp
+          do EMAÚS.</p>
+        <p><strong>No seu aparelho:</strong> se você deixar marcado "Lembrar meus dados neste aparelho", nome,
+          telefone e endereço ficam salvos no seu navegador para o próximo pedido. "Esquecer meus dados" apaga
+          essa cópia.</p>
 
         <h2>Quais dados pedimos</h2>
         <p>Na página de reservas: nome e telefone (WhatsApp), além de data, horário, número de pessoas,

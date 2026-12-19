@@ -5,6 +5,9 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 ## [Não lançado]
 
 ### Corrigido (loja online)
+- Telefone obrigatório e válido no pedido online, com máscara. Caixa e admin veem no pedido e abrem o WhatsApp do cliente. `/privacidade` ganhou a seção de pedidos online.
+- `GET /orders/open`, `/orders/{id}`, `/orders/table/{id}` e `/tables/{id}/tabs` não entregam mais telefone, endereço e troco para garçom, cozinha, bar e churrasqueira (antes só a tela escondia).
+- Telefone mascarado nos logs.
 - Chave "Mostrar na loja online" por produto no Cardápio, com filtro "Só o que aparece na loja". Adicionais e escolhas não aparecem mais sozinhos no `/pedir`, só dentro do lanche, e categoria sem produto na loja não vira aba.
 - `backend/scripts/diagnostico_cardapio_site.py`: lista adicionais, itens de teste, duplicados e nomes sem acento, sem alterar o banco.
 

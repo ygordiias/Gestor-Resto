@@ -8,6 +8,7 @@ import { MergeOrderDialog, TableMoveDialog } from '../components/MoveDialogs';
 import { changeFor } from '../lib/cashierTools';
 import PlatformTotals, { hasPlatformBreakdown } from '../components/PlatformTotals';
 import AddObservationDialog from '../components/AddObservationDialog';
+import CustomerPhone from '../components/CustomerPhone';
 import CopySiteOrderLink from '../components/CopySiteOrderLink';
 import {
   BillingSummary,
@@ -1682,7 +1683,7 @@ export default function CashierPage() {
                         Pedido {orderDisplayLabel(selectedOrder)}
                         {selectedOrder.customer_name ? ` · ${selectedOrder.customer_name}` : ''}
                       </p>
-                      {selectedOrder.customer_phone && <p>Telefone: {selectedOrder.customer_phone}</p>}
+                      <CustomerPhone order={selectedOrder} />
                       {selectedOrder.address && <p>Endereço: {selectedOrder.address}</p>}
                       <p>
                         Pagamento: {selectedOrder.payment_method || 'não informado'} ·{' '}
@@ -1690,6 +1691,13 @@ export default function CashierPage() {
                           {isCollectOnDelivery(selectedOrder) ? 'COBRAR NA ENTREGA' : 'PAGO ONLINE (repasse)'}
                         </strong>
                       </p>
+                    </div>
+                  )}
+
+                  {selectedOrder.external_source !== 'nostfood' && selectedOrder.customer_phone && (
+                    <div className="rounded border p-3 text-xs sm:text-sm space-y-1" data-testid="cashier-site-customer">
+                      {selectedOrder.customer_name && <p className="font-bold">{selectedOrder.customer_name}</p>}
+                      <CustomerPhone order={selectedOrder} />
                     </div>
                   )}
 

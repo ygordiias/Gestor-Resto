@@ -40,6 +40,7 @@ import reservations
 import reservations_notify
 import site_catalog
 import store_hours
+import telefone
 import delivery_zones
 import product_options
 import sobre
@@ -1108,10 +1109,10 @@ async def register_physical_tabs(data: TabRangeCreate, current_user: dict = Depe
 
 @api_router.get("/tables/{table_id}/tabs")
 async def get_table_tabs(table_id: str, current_user: dict = Depends(get_current_user)):
-    return await db.orders.find(
+    return orders_for(current_user, await db.orders.find(
         {"table_id": table_id, "is_closed": False, "tab_number": {"$ne": None}},
         {"_id": 0},
-    ).sort("tab_number", 1).to_list(1000)
+    ).sort("tab_number", 1).to_list(1000))
 
 @api_router.post("/tables/{table_id}/tabs")
 async def link_physical_tab(table_id: str, data: TabLinkCreate, current_user: dict = Depends(get_current_user)):
@@ -1171,21 +1172,26 @@ async def list_open_orders():
     return await db.orders.find({"is_closed": False}, {"_id": 0}).sort(
         [("created_at", 1), ("_id", 1)]).to_list(None)
 
-@api_router.get("/orders/open", dependencies=[Depends(require_role(STAFF_ROLES))])
-async def get_open_orders():
-    return await list_open_orders()
+def orders_for(user: dict, data):
+    """Pedido(s) para quem pediu: telefone, endereço e troco só para admin e caixa
+    (a mesma regra dos avisos em tempo real, emit_orders)."""
+    return data if user.get("role") in SOCKET_PII_ROLES else strip_customer_data(data)
 
-@api_router.get("/orders/table/{table_id}", dependencies=[Depends(require_role(STAFF_ROLES))])
-async def get_table_order(table_id: str):
+@api_router.get("/orders/open")
+async def get_open_orders(current_user: dict = Depends(require_role(STAFF_ROLES))):
+    return orders_for(current_user, await list_open_orders())
+
+@api_router.get("/orders/table/{table_id}")
+async def get_table_order(table_id: str, current_user: dict = Depends(require_role(STAFF_ROLES))):
     order = await db.orders.find_one({"table_id": table_id, "is_closed": False}, {"_id": 0})
-    return order
+    return orders_for(current_user, order)
 
-@api_router.get("/orders/{order_id}", dependencies=[Depends(require_role(STAFF_ROLES))])
-async def get_order(order_id: str):
+@api_router.get("/orders/{order_id}")
+async def get_order(order_id: str, current_user: dict = Depends(require_role(STAFF_ROLES))):
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    return order
+    return orders_for(current_user, order)
 
 async def _apply_counter_flags(items: list) -> None:
     """Marca os itens de balcão pelo cadastro do produto, nunca pelo que veio na requisição.
@@ -1375,7 +1381,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
 
         # Emit events for kitchen and bar
         await emit_order_updates(items)
-        return {**updated_order, "stock_warnings": stock_warnings}
+        return {**orders_for(current_user, updated_order), "stock_warnings": stock_warnings}
     
     # Create new traditional order only if table has no active physical tabs.
     if order_data.tab_number is None:
@@ -2361,7 +2367,7 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
 
     return {
         "message": "Item cancelado",
-        "order": updated,
+        "order": orders_for(current_user, updated),
         "cancelled_qty": cancel_qty,
         "stock_restored": stock_restored,
         "authorized_by": admin.get("name"),
@@ -2771,7 +2777,7 @@ ADMIN_PHONE = "5516981214154"
 
 async def send_whatsapp_message(phone: str, message: str):
     """Preparação para envio via WhatsApp. Loga mensagem até API ser configurada."""
-    logger.info(f"[WHATSAPP → {phone}] {message}")
+    logger.info(f"[WHATSAPP → {telefone.mascarar(phone)}] {message}")
 async def check_stock_alert(stock_item_id: str):
     """Verifica se um item de estoque ficou abaixo do mínimo após baixa e emite alerta."""
     stock_item = await db.stock.find_one({"id": stock_item_id}, {"_id": 0})
@@ -4714,7 +4720,7 @@ PUBLIC_RESERVATION_LIMIT_SECONDS = 3600  # por hora
 PUBLIC_MAX_PENDING_PER_PHONE = 2
 FORM_MIN_SECONDS = 4
 FORM_MAX_SECONDS = 2 * 3600
-PRIVACY_POLICY_VERSION = "2026-12-rascunho"
+PRIVACY_POLICY_VERSION = "2026-12-rascunho-2"
 
 
 def _reservation_or_400(data: dict) -> dict:
@@ -5647,7 +5653,7 @@ class PublicOrderItem(BaseModel):
 
 class PublicOrderCreate(BaseModel):
     customer_name: str
-    customer_phone: str
+    customer_phone: Optional[str] = None  # obrigatório: conferido na rota, com mensagem clara
     delivery_type: str  # "retirada" | "delivery"
     address: Optional[str] = None
     delivery_zone_id: Optional[str] = None  # bairro (delivery_zones); obrigatório na entrega
@@ -5753,6 +5759,10 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         raise HTTPException(status_code=409, detail=f"{store_status['label']}. Não estamos recebendo pedidos agora.")
     if not order_data.items:
         raise HTTPException(status_code=400, detail="Pedido deve ter pelo menos 1 item")
+    try:
+        customer_phone = telefone.normalizar(order_data.customer_phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     if order_data.delivery_type not in ("delivery", "retirada"):
         raise HTTPException(status_code=400, detail="Escolha entrega ou retirada")
@@ -5869,7 +5879,7 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         "created_at": datetime.now(timezone.utc).isoformat(),
         "closed_at": None,
         "customer_name": order_data.customer_name,
-        "customer_phone": order_data.customer_phone,
+        "customer_phone": customer_phone,  # só dígitos, com DDD
         "delivery_type": order_data.delivery_type,
         "address": order_data.address,
         # Cópia do bairro: mudar ou excluir o bairro depois não mexe no pedido.

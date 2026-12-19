@@ -62,7 +62,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 
 | Dado | Retenção atual | Sugestão **[confirmar com jurídico e contador]** |
 |---|---|---|
-| Pedidos e pagamentos | Indefinida | Manter os valores pelo prazo fiscal; **anonimizar** nome, telefone e endereço do cliente depois de alguns meses (ex.: 6 meses) |
+| Pedidos e pagamentos | Indefinida | Manter os valores pelo prazo fiscal; **anonimizar** nome, telefone e endereço do cliente 90 dias depois do pedido (proposta, sem rotina ainda). O telefone é obrigatório no pedido online, só caixa e admin recebem pela API, e nos logs sai mascarado: `(16) 9****-8683` |
 | CPF em notas | Indefinida | Manter pelo prazo fiscal exigido |
 | Eventos da NostFood **[branch]** | 30 dias (índice TTL) | Manter |
 | Hash do IP da página de reservas | 1 h (índice TTL em `public_rate_limits`) | Manter |

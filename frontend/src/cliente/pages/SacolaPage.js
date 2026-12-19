@@ -11,6 +11,7 @@ import { useLojaConfig } from '../LojaConfig';
 import { money } from '../escolhas';
 import { loja } from '../rotas';
 import { corpoDoPedido, cortesias, problema } from '../sacola';
+import { formatarTelefone, problemaTelefone } from '../../lib/telefone';
 import { esquecerDados, lerDados, salvarDados } from '../dadosCliente';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -41,7 +42,11 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
     customer_name: '', customer_phone: '', delivery_type: 'retirada',
     address: '', complement: '', delivery_zone_id: '', payment_method: 'pix', change_for: '',
     ...(salvo || {}),
+    ...(salvo?.customer_phone ? { customer_phone: formatarTelefone(salvo.customer_phone) } : {}),
   }));
+  // Erro do telefone embaixo do campo: só depois de sair dele ou de tentar enviar.
+  const [conferirTelefone, setConferirTelefone] = useState(false);
+  const campoTelefone = useRef(null);
   const [lembrar, setLembrar] = useState(true);
   const [mudarEndereco, setMudarEndereco] = useState(false);
   const [editando, setEditando] = useState(null);
@@ -71,6 +76,7 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
   const taxa = entrega && zone ? zone.fee : 0;
   const total = cartTotal + taxa;
   const fechada = storeIsClosed(config);
+  const erroTelefone = conferirTelefone ? problemaTelefone(form.customer_phone) : null;
   // Endereço salvo e bairro ainda atendido: cartão com "Alterar" (design); senão, os campos.
   const cartaoEndereco = entrega && !mudarEndereco && !!salvo?.address && !!zone
     && form.address === salvo.address && form.delivery_zone_id === salvo.delivery_zone_id;
@@ -80,13 +86,18 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
     setSalvo(null);
     setLembrar(false);
     setMudarEndereco(true);
+    setConferirTelefone(false);
     setForm(prev => ({ ...prev, customer_name: '', customer_phone: '', address: '', complement: '', delivery_zone_id: '' }));
   };
 
   const confirmar = async (e) => {
     e.preventDefault();
     const erro = problema(form, { zone, total });
-    if (erro) { setError(erro); return; }
+    if (erro) {
+      setError(erro);
+      if (problemaTelefone(form.customer_phone)) { setConferirTelefone(true); campoTelefone.current?.focus(); }
+      return;
+    }
     setSending(true);
     setError('');
     try {
@@ -152,11 +163,15 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
 
       <section className="loja-sacola-secao">
         <h2 className="loja-h2">Seus dados</h2>
-        <label className="loja-campo">Celular (WhatsApp)
-          <input className="loja-input" type="tel" inputMode="tel" autoComplete="tel" placeholder="(16) 9 0000-0000"
-            value={form.customer_phone} onChange={e => set('customer_phone', e.target.value)} data-testid="input-phone" />
+        <label className="loja-campo">WhatsApp / telefone
+          <input ref={campoTelefone} className="loja-input" type="tel" inputMode="tel" autoComplete="tel" required
+            placeholder="(16) 99999-9999" value={form.customer_phone} aria-invalid={!!erroTelefone}
+            aria-describedby={erroTelefone ? 'telefone-erro telefone-ajuda' : 'telefone-ajuda'}
+            onChange={e => set('customer_phone', formatarTelefone(e.target.value))}
+            onBlur={() => { if (form.customer_phone) setConferirTelefone(true); }} data-testid="input-phone" />
         </label>
-        <p className="loja-ajuda">Usamos seu WhatsApp só para falar sobre este pedido.</p>
+        {erroTelefone && <p id="telefone-erro" className="loja-erro" data-testid="phone-error">{erroTelefone}</p>}
+        <p id="telefone-ajuda" className="loja-ajuda">Usamos só para falar sobre este pedido.</p>
         <label className="loja-campo">Nome
           <input className="loja-input" autoComplete="name" placeholder="Seu nome"
             value={form.customer_name} onChange={e => set('customer_name', e.target.value)} data-testid="input-name" />
@@ -164,7 +179,7 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
         <label className="loja-lembrar">
           <input type="checkbox" checked={lembrar} onChange={e => setLembrar(e.target.checked)} data-testid="lembrar" />
           <span>Lembrar meus dados neste aparelho
-            <span className="loja-ajuda">Nome, celular e endereço ficam só aqui, para o próximo pedido vir preenchido.</span>
+            <span className="loja-ajuda">Nome, telefone e endereço ficam só aqui, para o próximo pedido vir preenchido.</span>
           </span>
         </label>
         {salvo && (

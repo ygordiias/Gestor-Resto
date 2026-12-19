@@ -163,3 +163,34 @@ test('desmarcar "Lembrar" não guarda nada; "Esquecer meus dados" apaga e limpa 
   expect(enviado.customer_name).toBe('Zé');
   expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
 });
+
+test('telefone: máscara, texto de uso e erro claro embaixo do campo; inválido não envia', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(container.textContent).toContain('Usamos só para falar sobre este pedido.');
+  await act(async () => { q('submit-order').click(); });
+  expect(q('phone-error').textContent).toMatch(/Informe seu WhatsApp ou telefone/);
+  expect(document.activeElement).toBe(q('input-phone'));
+  await act(async () => { type(q('input-phone'), '1699998888'); });
+  expect(q('input-phone').value).toBe('(16) 99998-888');
+  expect(q('phone-error').textContent).toMatch(/Confira o telefone/);
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado).toBeNull();
+  await act(async () => { type(q('input-phone'), '16999998888'); });
+  expect(q('input-phone').value).toBe('(16) 99999-8888');
+  expect(q('phone-error')).toBeNull();
+});
+
+test('telefone fica guardado com nome e endereço, e "Esquecer" apaga', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  await act(async () => { q('delivery-retirada').click(); });
+  await act(async () => { type(q('input-phone'), '16999998888'); type(q('input-name'), 'Ana'); });
+  await act(async () => { q('submit-order').click(); });
+  expect(JSON.parse(window.localStorage.getItem('emaus.cliente.v1')).customer_phone).toBe('(16) 99999-8888');
+  act(() => root.unmount());
+  root = createRoot(container);
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('input-phone').value).toBe('(16) 99999-8888');
+  await act(async () => { q('esquecer').click(); });
+  expect(q('input-phone').value).toBe('');
+  expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
+});

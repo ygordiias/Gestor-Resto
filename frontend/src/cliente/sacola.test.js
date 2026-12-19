@@ -21,7 +21,7 @@ test('troco aceita vírgula, ponto e "R$"; texto é inválido', () => {
 });
 
 test('validação na ordem do formulário', () => {
-  expect(problema({ ...form, customer_phone: '' }, { zone, total: 40 })).toMatch(/celular/);
+  expect(problema({ ...form, customer_phone: '' }, { zone, total: 40 })).toMatch(/Informe seu WhatsApp ou telefone/);
   expect(problema({ ...form, customer_phone: '9999' }, { zone, total: 40 })).toMatch(/DDD/);
   expect(problema({ ...form, customer_name: ' ' }, { zone, total: 40 })).toMatch(/nome/);
   expect(problema({ ...form, address: '' }, { zone, total: 40 })).toMatch(/rua/);

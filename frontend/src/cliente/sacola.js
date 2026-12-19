@@ -1,4 +1,5 @@
 // Regras da sacola (design Sacola): cortesia, troco, validação e corpo do pedido.
+import { problemaTelefone } from '../lib/telefone';
 
 // "batata 100 g" -> "Batata 100 g"
 const capitaliza = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
@@ -28,8 +29,8 @@ export const enderecoCompleto = (form) =>
 
 // Primeiro problema do formulário (texto para o cliente) ou null.
 export function problema(form, { zone, total }) {
-  if (!form.customer_phone.trim()) return 'Informe seu celular (WhatsApp)';
-  if (form.customer_phone.replace(/\D/g, '').length < 10) return 'Confira o celular com DDD';
+  const erroTelefone = problemaTelefone(form.customer_phone);
+  if (erroTelefone) return erroTelefone;
   if (!form.customer_name.trim()) return 'Informe seu nome';
   if (form.delivery_type === 'delivery') {
     if (!form.address.trim()) return 'Informe a rua e o número para a entrega';
