@@ -42,6 +42,9 @@ import {
 import { ordersAPI, cashRegisterAPI, tablesAPI, invoicesAPI, productsAPI, nostfoodAPI } from '../lib/api';
 import { cn, formatCurrency, formatDate } from '../lib/utils';
 import socketService from '../lib/socket';
+import { useKdsLive } from '../lib/kdsLive';
+import { useOnlineOrderAlerts } from '../lib/onlineOrderAlerts';
+import OnlineOrderAlert from '../components/OnlineOrderAlert';
 import { toast } from 'sonner';
 import {
   OnlineOrderBadge,
@@ -642,6 +645,8 @@ function PaymentRow({ payment, index, onUpdate, onRemove, canRemove }) {
   );
 }
 
+const CASHIER_POLL_MS = 30000;
+
 export default function CashierPage() {
   const { user } = useAuth();
   const isAdmin = ['admin', 'superadmin'].includes(user?.role);
@@ -691,6 +696,8 @@ export default function CashierPage() {
   const [moveMode, setMoveMode] = useState(null); // 'merge' (comanda) | 'table'
   const [cashReceived, setCashReceived] = useState('');
   const isMountedRef = useRef(true);
+  const fetchVersion = useRef(0);
+  const [loaded, setLoaded] = useState(false); // a primeira busca deu certo
 
   // Encontra o pedido selecionado de forma memoizada
   const selectedOrder = useMemo(() => {
@@ -701,16 +708,18 @@ export default function CashierPage() {
 
   const fetchData = useCallback(async () => {
     if (!isMountedRef.current) return;
+    const version = ++fetchVersion.current; // resposta atrasada não apaga a mais nova
     try {
       const [ordersRes, tablesRes, registerRes] = await Promise.all([
         ordersAPI.getOpen(),
         tablesAPI.getAll(),
         cashRegisterAPI.getCurrent(),
       ]);
-      if (isMountedRef.current) {
+      if (isMountedRef.current && version === fetchVersion.current) {
         setOrders(ordersRes.data);
         setTables(tablesRes.data);
         setRegister(registerRes.data);
+        setLoaded(true);
         setLoading(false);
       }
     } catch (error) {
@@ -733,13 +742,19 @@ export default function CashierPage() {
     socketService.connect();
     socketService.on('order_closed', handleOrderClosed);
     socketService.on('tables_updated', handleTablesUpdate);
+    socketService.on('new_online_order', () => fetchData());
 
     return () => {
       isMountedRef.current = false;
       socketService.off('order_closed');
       socketService.off('tables_updated');
+      socketService.off('new_online_order');
     };
   }, [fetchData]);
+
+  // Busca de novo ao reconectar, ao voltar para a aba e, de reserva, a cada 30 s.
+  const liveStatus = useKdsLive([fetchData], { intervalMs: CASHIER_POLL_MS });
+  const onlineAlerts = useOnlineOrderAlerts(loaded ? orders : null);
 
   const handleOpenRegister = async () => {
     if (!openRegisterAmount || parseFloat(openRegisterAmount) < 0) {
@@ -961,6 +976,12 @@ export default function CashierPage() {
     setSelectedOrderId(order.id);
     setPayments([{ id: Date.now(), method: 'cash', amount: orderSummary(order).remaining }]);
   }, []);
+
+  // "Ver pedido" do aviso: limpa a busca para o cartão aparecer na lista.
+  const openAlertedOrder = (order) => {
+    setOrderSearch('');
+    selectOrder(order);
+  };
 
   useEffect(() => { setCashReceived(''); }, [selectedOrderId]);
 
@@ -1271,7 +1292,8 @@ export default function CashierPage() {
   if (!register) {
     return (
       <Layout title="Caixa">
-        <div className="max-w-md mx-auto px-4" data-testid="cashier-page">
+        <div className="max-w-md mx-auto space-y-4 px-4" data-testid="cashier-page">
+          <OnlineOrderAlert alerts={onlineAlerts} status={liveStatus} />
           <Card>
             <CardHeader>
               <CardTitle className="font-heading text-center">
@@ -1319,6 +1341,7 @@ export default function CashierPage() {
         className="space-y-4 sm:space-y-6"
         data-testid="cashier-page"
       >
+        <OnlineOrderAlert alerts={onlineAlerts} status={liveStatus} onOpen={openAlertedOrder} />
         <FinancialModulesPanel />
         <Calculator open={calcOpen} onOpenChange={setCalcOpen} onUse={applyCalculatorValue} />
         <CashierItemsDialog
