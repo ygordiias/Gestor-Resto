@@ -30,9 +30,10 @@ for _k, _v in _saved_env.items():
         os.environ[_k] = _v
 
 
-def call(method, path, token=None, body=None, headers=None, with_headers=False):
+def call(method, path, token=None, body=None, headers=None, with_headers=False, raw_body=False):
     """Executa uma requisição no app ASGI. Devolve (status, json_ou_None) ou,
-    com with_headers=True, (status, json_ou_None, {cabeçalho: valor})."""
+    com with_headers=True, (status, json_ou_None, {cabeçalho: valor}).
+    raw_body=True: no lugar do JSON, os bytes da resposta (arquivos)."""
     extra = headers or {}
     headers = [(b"content-type", b"application/json")]
     if token:
@@ -65,7 +66,7 @@ def call(method, path, token=None, body=None, headers=None, with_headers=False):
 
     asyncio.run(server.app(scope, receive, send))
     try:
-        data = json.loads(result["body"] or b"null")
+        data = result["body"] if raw_body else json.loads(result["body"] or b"null")
     except ValueError:
         data = None
     if with_headers:

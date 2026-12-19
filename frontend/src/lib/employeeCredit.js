@@ -9,8 +9,12 @@ export const METHOD_LABELS = {
   external_manual_settlement: 'Acerto manual',
 };
 
-export const money = value =>
-  Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+// Formatadores criados uma vez: criar um por célula deixa as tabelas longas lentas.
+const MONEY = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const TIME = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+const DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+
+export const money = value => MONEY.format(Number(value || 0));
 
 // "2026-12-05" → "05/12/2026"
 export const brDate = day => (day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.split('-').reverse().join('/') : '');
@@ -19,7 +23,13 @@ export const brTime = iso => {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+  return TIME.format(d);
+};
+
+// Dia do calendário em São Paulo, "2026-12-05" (não é o dia de operação).
+export const realDay = iso => {
+  const d = new Date(iso || '');
+  return Number.isNaN(d.getTime()) ? '' : DAY.format(d);
 };
 
 // Erro do axios → { status, message, code, canException, detail }.

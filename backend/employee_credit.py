@@ -28,7 +28,7 @@ from typing import Literal, Optional
 import re
 import uuid
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
@@ -207,6 +207,8 @@ class CreditSettings(BaseModel):
 
 def register_employee_credit_routes(api_router, db, require_role, UserRole, authorize_admin):
     """`db` pode ser um proxy: é lido a cada uso (os testes trocam o banco)."""
+    import employee_credit_report  # usa as funções deste módulo
+
     admin_only = require_role([UserRole.ADMIN])
     cashier_or_admin = require_role([UserRole.ADMIN, UserRole.CASHIER])
 
@@ -376,6 +378,40 @@ def register_employee_credit_routes(api_router, db, require_role, UserRole, auth
                 "status": _employee_view(emp, accounts, today, settings),
                 "totals": _period_totals(accounts, start, end, start_hour),
                 "transactions": rows}
+
+    # ----- relatório (só admin; employee_credit_report.py) -----
+
+    async def _report(start, end, employee_id):
+        today = await _today()
+        start = valid_day(start) if start else f"{today[:7]}-01"
+        end = valid_day(end) if end else today
+        if start > end:
+            raise HTTPException(status_code=422, detail="A data inicial é depois da final")
+        if employee_id:
+            await _employee(employee_id)
+        employees = await db.employee_credit_employees.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(length=None)
+        accounts = await db.employee_credit_accounts.find(
+            {"employee_id": employee_id} if employee_id else {}, {"_id": 0}).to_list(length=None)
+        report = employee_credit_report.build(
+            employees, accounts, start, end, await order_numbers.start_hour(db), employee_id or None)
+        return {**report, "today": today}
+
+    @api_router.get("/employee-credit/report")
+    async def consumption_report(start: Optional[str] = Query(default=None), end: Optional[str] = Query(default=None),
+                                 employee_id: Optional[str] = Query(default=None, max_length=100),
+                                 current_user: dict = Depends(admin_only)):
+        return await _report(start, end, employee_id)
+
+    @api_router.get("/employee-credit/report.xlsx")
+    async def consumption_report_xlsx(start: Optional[str] = Query(default=None), end: Optional[str] = Query(default=None),
+                                      employee_id: Optional[str] = Query(default=None, max_length=100),
+                                      current_user: dict = Depends(admin_only)):
+        report = await _report(start, end, employee_id)
+        return Response(
+            content=employee_credit_report.xlsx(report, report["today"]),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="consumo-funcionarios-{report["start"]}-a-{report["end"]}.xlsx"',
+                     "Cache-Control": "no-store"})
 
     # ----- configuração (admin) -----
 

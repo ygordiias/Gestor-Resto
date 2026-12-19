@@ -209,6 +209,8 @@ Regras em `docs/regras-de-negocio.md` (Consumo de funcionários). Datas `start`/
 | POST | `/api/employee-credit/employees` | admin | Cadastra `{name, monthly_limit, discount_pct}` |
 | PUT | `/api/employee-credit/employees/{id}` | admin | Altera limite, desconto e ativo |
 | POST | `/api/employee-credit/employees/{id}/void-purchase` | admin | Estorna um consumo `{request_id, purchase_id, note}` |
+| GET | `/api/employee-credit/report?start=&end=&employee_id=` | admin | Relatório: `rows` (uma linha por item), `by_employee`, `by_item` e `totals`. Estornos vêm com `voided: true` e fora dos totais |
+| GET | `/api/employee-credit/report.xlsx?start=&end=&employee_id=` | admin | A mesma consulta em planilha, com 3 abas |
 | GET / PUT | `/api/employee-credit/settings` | caixa lê, admin altera | `{settle_day, exception_cap}` |
 
 O fechamento do caixa (`/api/cash-register/preview` e `/close`) traz `employee_receipts: {cash, pix, card, total}`; `expected_cash` inclui só `cash`.
