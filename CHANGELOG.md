@@ -5,6 +5,8 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 ## [Não lançado]
 
 ### Corrigido (loja online)
+- `/pedir` em seções por categoria, com barra fixa que acompanha a rolagem, card enxuto e folha do produto nova (adicionais com + e −, mínimo e máximo). Ordem das categorias no Cardápio do Gestor.
+- Promoção ativa do cardápio próprio aparece no `/pedir` com preço riscado (antes só era descontada no pedido).
 - Telefone obrigatório e válido no pedido online, com máscara. Caixa e admin veem no pedido e abrem o WhatsApp do cliente. `/privacidade` ganhou a seção de pedidos online.
 - `GET /orders/open`, `/orders/{id}`, `/orders/table/{id}` e `/tables/{id}/tabs` não entregam mais telefone, endereço e troco para garçom, cozinha, bar e churrasqueira (antes só a tela escondia).
 - Telefone mascarado nos logs.

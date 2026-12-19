@@ -15,3 +15,8 @@ test('item sem escolhas (pedido antigo) não mostra nada', () => {
   expect(itemOptionLines({})).toEqual([]);
   expect(itemOptionLines(null)).toEqual([]);
 });
+
+test('adicional repetido aparece com a quantidade', () => {
+  const bacon = { group_name: 'Adicionais', name: 'Bacon' };
+  expect(itemOptionLines({ options: [bacon, bacon, { group_name: 'Adicionais', name: 'Ovo' }] })).toEqual(['Adicionais: 2x Bacon, Ovo']);
+});

@@ -6,6 +6,8 @@ export const emptyOption = (extra = {}) => ({
   id: newId(), name: '', price: '', product_id: '', ...extra,
 });
 
+export const MAX_PICKS = 20; // igual a product_options.MAX_PICKS
+
 export const DRINK_PRICE = '6,00';
 
 export const emptyGroup = (extra = {}) => ({
@@ -47,7 +49,7 @@ export function nextDrinkPrice(group) {
 // Cópia das escolhas de outro produto, para o formulário (preço como texto).
 export function fromSaved(groups) {
   return (groups || []).map((g) => ({
-    id: g.id, name: g.name || '', required: !!g.required, max: g.max || 1, show_if: g.show_if || null,
+    id: g.id, name: g.name || '', required: !!g.required, min: g.min || 1, max: g.max || 1, show_if: g.show_if || null,
     options: (g.options || []).map((o) => ({
       id: o.id, name: o.name || '', price: o.price == null ? '' : Number(o.price).toFixed(2).replace('.', ','),
       product_id: o.product_id || '',
@@ -57,7 +59,9 @@ export function fromSaved(groups) {
 
 export function toPayload(groups) {
   return groups.map((g) => ({
-    id: g.id, name: g.name.trim(), required: !!g.required, max: Number(g.max) || 1, show_if: g.show_if || null,
+    id: g.id, name: g.name.trim(), required: !!g.required,
+    ...(g.required && Number(g.min) > 1 ? { min: Number(g.min) } : {}), // sem min: obrigatório = 1
+    max: Number(g.max) || 1, show_if: g.show_if || null,
     options: g.options.map((o) => ({
       id: o.id, name: o.name.trim(), price: String(o.price).trim(),
       product_id: o.product_id || null,

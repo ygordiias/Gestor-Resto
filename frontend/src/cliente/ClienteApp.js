@@ -5,10 +5,11 @@ import SacolaPage from './pages/SacolaPage';
 import PontosPage from './pages/PontosPage';
 import ConfirmacaoPage from './pages/ConfirmacaoPage';
 import AcompanharPage from './pages/AcompanharPage';
-import { lineKey, selectedOptions, unitPrice } from './escolhas';
+import { lineKey, nomeComQuantidade, selectedOptions, unitPrice } from './escolhas';
 import { LojaConfigProvider } from './LojaConfig';
 import { loja } from './rotas';
 import './emaus-theme.css';
+import './loja-cardapio.css';
 import { useDocumentoDaLoja } from './documentoDaLoja';
 
 export default function ClienteApp() {
@@ -31,7 +32,7 @@ export default function ClienteApp() {
         image_url: product.image_url,
         choices: selected,
         notes,
-        option_names: selectedOptions(product.option_groups, selected).map(o => o.name),
+        option_names: selectedOptions(product.option_groups, selected).map(nomeComQuantidade),
         accompaniment: product.accompaniment || null,
         product, // para "Editar" na sacola reabrir as escolhas
       }];
@@ -59,8 +60,8 @@ export default function ClienteApp() {
           path="/"
           element={
             <CardapioPage
-              cart={cart}
               cartCount={cartCount}
+              cartTotal={cartTotal}
               addToCart={addToCart}
             />
           }

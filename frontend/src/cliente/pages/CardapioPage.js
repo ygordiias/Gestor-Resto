@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import ProdutoCard from '../components/ProdutoCard';
 import CategoriaNav from '../components/CategoriaNav';
 import CarrinhoFlutuante from '../components/CarrinhoFlutuante';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 import StoreStatusBanner from '../components/StoreStatusBanner';
 import ProdutoSheet from '../components/ProdutoSheet';
-import { hasChoices } from '../escolhas';
+import { idDaSecao, montarSecoes, useSecaoVisivel } from '../secoes';
 import LojaCabecalho from '../components/LojaCabecalho';
 import { useLojaConfig } from '../LojaConfig';
 import { filtrarProdutos } from '../busca';
@@ -15,10 +15,9 @@ import AtalhoPontos from '../components/AtalhoPontos';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
-export default function CardapioPage({ cart, cartCount, addToCart }) {
+export default function CardapioPage({ cartCount, cartTotal, addToCart }) {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [selectedCat, setSelectedCat] = useState(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const config = useLojaConfig();
@@ -35,7 +34,11 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const filtered = filtrarProdutos(products, { categoria: selectedCat, busca: search });
+  const secoes = useMemo(
+    () => montarSecoes(filtrarProdutos(products, { categoria: null, busca: search }), categories),
+    [products, categories, search]);
+  const { ativa, irPara } = useSecaoVisivel(secoes.map(s => s.id));
+  const abrir = useCallback((produto) => setOpen(produto), []);
 
   return (
     <div className="loja-pagina">
@@ -48,7 +51,7 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
       <Destaques produtos={products} onPedir={setOpen} />
 
       <div className="px-4 py-3">
-        <label className="loja-busca mb-3">
+        <label className="loja-busca">
           <span className="loja-so-leitor">Buscar no cardápio</span>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
             strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
@@ -60,32 +63,28 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
             data-testid="search-input"
           />
         </label>
-
-        <CategoriaNav categories={categories} selected={selectedCat} onSelect={setSelectedCat} />
       </div>
 
-      <main className="px-4 pb-24">
+      <CategoriaNav categories={secoes} selected={ativa} onSelect={irPara} />
+
+      <main className="loja-cardapio-lista">
         {loading ? (
-          <div className="text-center py-12" style={{ color: 'var(--emaus-text-muted)' }}>
-            Carregando cardápio…
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="text-center py-12" style={{ color: 'var(--emaus-text-muted)' }}>
-            Nenhum produto encontrado
-          </div>
-        ) : (
-          <div className="loja-grade-produtos">
-            {filtered.map(p => (
-              <ProdutoCard key={p.id} product={p} onOpen={setOpen}
-                onAdd={(product) => (hasChoices(product) ? setOpen(product) : addToCart(product))} />
-            ))}
-          </div>
-        )}
+          <div className="loja-vazio">Carregando cardápio…</div>
+        ) : secoes.length === 0 ? (
+          <div className="loja-vazio">Nenhum produto encontrado</div>
+        ) : secoes.map(s => (
+          <section key={s.id} id={idDaSecao(s.id)} className="loja-secao" aria-label={s.name} data-testid={`secao-${s.id}`}>
+            <h2>{s.name}</h2>
+            <div className="loja-secao-cards">
+              {s.produtos.map(p => <ProdutoCard key={p.id} product={p} onOpen={abrir} />)}
+            </div>
+          </section>
+        ))}
       </main>
 
       {open && <ProdutoSheet product={open} onClose={() => setOpen(null)} onAdd={addToCart} />}
 
-      <CarrinhoFlutuante count={cartCount} />
+      <CarrinhoFlutuante count={cartCount} total={cartTotal} />
       <FooterTecnoDias />
     </div>
   );

@@ -120,7 +120,8 @@ def test_so_admin_edita_as_escolhas(db):
     ([{"name": "Vazio", "options": []}], "precisa de pelo menos uma opção"),
     ([{"name": "G", "options": [{"name": "A"}]}], "Informe o acréscimo de “A”"),
     ([{"name": "G", "options": [{"name": "A", "price": -1}]}], "entre R$ 0,00"),
-    ([{"name": "G", "max": 3, "options": [{"name": "A", "price": 0}]}], "máximo de escolhas vai de 1 a 1"),
+    ([{"name": "G", "max": 21, "options": [{"name": "A", "price": 0}]}], "máximo de escolhas vai de 1 a 20"),
+    ([{"name": "G", "required": True, "min": 3, "max": 2, "options": [{"name": "A", "price": 0}]}], "mínimo de escolhas"),
     ([{"name": "G", "options": [{"name": "A", "price": 0}, {"name": "a", "price": 1}]}], "Opção repetida"),
     ([{"name": "G", "show_if": "o-x", "options": [{"id": "o-x", "name": "A", "price": 0}]}], "grupo anterior"),
     ([{"name": "", "options": [{"name": "A", "price": 0}]}], "Informe o nome do grupo"),
@@ -145,7 +146,7 @@ def test_cardapio_mostra_so_nome_e_acrescimo_das_opcoes_com_saldo(db):
     _, body = call("GET", "/api/public/cardapio")
     amos_ = next(p for p in body["products"] if p["id"] == "p-amos")
     refri = amos_["option_groups"][1]
-    assert refri == {"id": "g-refri", "name": "Refrigerante", "required": True, "max": 1, "show_if": "o-combo",
+    assert refri == {"id": "g-refri", "name": "Refrigerante", "required": True, "min": 1, "max": 1, "show_if": "o-combo",
                      "options": [{"id": "o-coca", "name": "Coca-Cola lata", "price": 0.0}]}
     texto = str(amos_)
     for interno in ("p-bat", "p-coca", "product_id", "Guaraná"):

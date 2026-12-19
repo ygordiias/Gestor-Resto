@@ -1,133 +1,147 @@
-import React, { useState } from 'react';
-import { Minus, Plus, X } from 'lucide-react';
-import { visibleGroups, toggleOption, missingGroup, unitPrice, money } from '../escolhas';
+// Folha do produto (design Produto no celular, DesktopProduto no computador): foto grande, descrição
+// completa, escolhas, observação e "Adicionar • R$" presos embaixo. O servidor confere tudo de novo.
+// inicial (opcional): editar uma linha da sacola, com escolhas, observação e quantidade já marcadas.
+import React, { useEffect, useRef, useState } from 'react';
+import { contar, missingGroup, money, mudarQuantidade, regraDoGrupo, toggleOption, unitPrice, visibleGroups } from '../escolhas';
+import { Preco } from './ProdutoCard';
+import LogoEmaus from './LogoEmaus';
 
 const NOTES_MAX = 140;
 
-// Folha do produto: escolhas ("Como você quer?", refrigerante, adicionais), observação e quantidade.
-// inicial (opcional): editar uma linha da sacola, com escolhas, observação e quantidade já marcadas.
+function Quantidade({ valor, onMenos, onMais, menosOff, maisOff, rotulo, testId }) {
+  return (
+    <span className="loja-qtd">
+      {valor > 0 && (
+        <>
+          <button type="button" onClick={onMenos} disabled={menosOff} aria-label={`Diminuir ${rotulo}`} data-testid={`${testId}-menos`}>−</button>
+          <span aria-live="polite" data-testid={`${testId}-qtd`}>{valor}</span>
+        </>
+      )}
+      <button type="button" onClick={onMais} disabled={maisOff} aria-label={`Aumentar ${rotulo}`} data-testid={`${testId}-mais`}>+</button>
+    </span>
+  );
+}
+
 export default function ProdutoSheet({ product, onClose, onAdd, inicial }) {
   const [selected, setSelected] = useState(inicial?.selected || {});
   const [notes, setNotes] = useState(inicial?.notes || '');
   const [quantity, setQuantity] = useState(inicial?.quantity || 1);
-  const [warning, setWarning] = useState('');
+  const folha = useRef(null);
   const groups = product.option_groups || [];
-  const price = unitPrice(product, selected);
+  const falta = missingGroup(groups, selected);
 
-  const pick = (group, optionId) => {
-    setWarning('');
-    setSelected((prev) => toggleOption(groups, prev, group, optionId));
-  };
+  // Foco dentro da folha, Esc fecha, a página de trás não rola, e o foco volta ao card no fim.
+  useEffect(() => {
+    const antes = document.activeElement;
+    const rolagem = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    folha.current?.focus();
+    const tecla = (e) => {
+      if (e.key === 'Escape') { onClose(); return; }
+      if (e.key !== 'Tab' || !folha.current) return;
+      const foco = [...folha.current.querySelectorAll('button:not(:disabled), input, textarea')];
+      const [primeiro, ultimo] = [foco[0], foco[foco.length - 1]];
+      if (e.shiftKey && (document.activeElement === primeiro || document.activeElement === folha.current)) { e.preventDefault(); ultimo.focus(); }
+      else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro.focus(); }
+    };
+    document.addEventListener('keydown', tecla);
+    return () => {
+      document.removeEventListener('keydown', tecla);
+      document.body.style.overflow = rolagem;
+      antes?.focus?.({ preventScroll: true });
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = () => {
-    const missing = missingGroup(groups, selected);
-    if (missing) {
-      setWarning(`Escolha uma opção em “${missing.name}”.`);
-      return;
-    }
+    if (falta) return;
     onAdd(product, { selected, notes: notes.trim(), quantity });
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true"
-      aria-label={product.name} data-testid="product-sheet">
-      <button className="absolute inset-0 bg-black/60" aria-label="Fechar" onClick={onClose} />
-      <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-t-2xl pb-28"
-        style={{ background: 'var(--emaus-bg-card)', borderTop: '1px solid var(--emaus-border)' }}>
-        <div className="flex items-start gap-3 p-4">
-          <div className="flex-1 min-w-0">
-            <h2 className="emaus-title text-xl font-bold">{product.name}</h2>
-            {product.description && (
-              <p className="text-sm mt-1" style={{ color: 'var(--emaus-text-muted)' }}>{product.description}</p>
-            )}
-            {product.accompaniment && (
-              <p className="text-sm font-semibold mt-1" style={{ color: 'var(--emaus-gold-light)' }}
-                data-testid="sheet-accompaniment">
-                Acompanha {product.accompaniment}
-              </p>
-            )}
-            <p className="font-bold mt-1" style={{ color: 'var(--emaus-gold)' }}>{money(product.price)}</p>
-          </div>
-          <button onClick={onClose} aria-label="Fechar" data-testid="sheet-close">
-            <X size={22} style={{ color: 'var(--emaus-text-muted)' }} />
-          </button>
-        </div>
-
-        {visibleGroups(groups, selected).map((group) => {
-          const picked = selected[group.id] || [];
-          const multi = group.max > 1;
-          return (
-            <fieldset key={group.id} className="px-4 py-3" style={{ borderTop: '1px solid var(--emaus-border)' }}
-              data-testid={`group-${group.id}`}>
-              <legend className="w-full flex items-baseline justify-between gap-2 mb-2">
-                <span className="font-semibold" style={{ color: 'var(--emaus-cream)' }}>{group.name}</span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md shrink-0"
-                  style={group.required
-                    ? { background: 'var(--emaus-gold)', color: '#1a1510' }
-                    : { border: '1px solid var(--emaus-border)', color: 'var(--emaus-text-muted)' }}>
-                  {group.required ? 'OBRIGATÓRIO' : multi ? `ATÉ ${group.max}` : 'OPCIONAL'}
-                </span>
-              </legend>
-              <div className="space-y-2">
-                {group.options.map((option) => {
-                  const checked = picked.includes(option.id);
-                  return (
-                    <label key={option.id}
-                      className="flex items-center gap-3 rounded-xl px-3 py-3 cursor-pointer"
-                      style={{ background: 'var(--emaus-bg-elevated)',
-                        border: `1px solid ${checked ? 'var(--emaus-gold)' : 'var(--emaus-border)'}` }}>
-                      <input type={multi ? 'checkbox' : 'radio'} name={group.id} checked={checked}
-                        onChange={() => pick(group, option.id)} className="accent-[#c9a84c] w-4 h-4"
-                        data-testid={`opt-${option.id}`} />
-                      <span className="flex-1 text-sm">{option.name}</span>
-                      <span className="text-sm" style={{ color: 'var(--emaus-text-muted)' }}>
-                        {option.price > 0 ? `+ ${money(option.price)}` : 'sem acréscimo'}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-          );
-        })}
-
-        <div className="px-4 py-3" style={{ borderTop: '1px solid var(--emaus-border)' }}>
-          <label htmlFor="sheet-notes" className="font-semibold text-sm" style={{ color: 'var(--emaus-cream)' }}>
-            Observação para a cozinha <span style={{ color: 'var(--emaus-text-muted)' }}>(opcional)</span>
-          </label>
-          <textarea id="sheet-notes" className="emaus-input mt-2" rows={2} maxLength={NOTES_MAX}
-            placeholder="Ex.: sem cebola" value={notes} onChange={(e) => setNotes(e.target.value)}
-            data-testid="sheet-notes" />
-          <p className="text-[11px] text-right" style={{ color: 'var(--emaus-text-muted)' }}>
-            {notes.length}/{NOTES_MAX}
-          </p>
-        </div>
-
-        <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg p-4 space-y-2"
-          style={{ background: 'var(--emaus-bg-card)', borderTop: '1px solid var(--emaus-border)' }}>
-          {warning && (
-            <p className="text-sm font-semibold" style={{ color: 'var(--emaus-red)' }} role="alert"
-              data-testid="sheet-warning">{warning}</p>
-          )}
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <button className="w-10 h-10 rounded-lg flex items-center justify-center"
-                style={{ background: 'var(--emaus-bg-elevated)', color: 'var(--emaus-gold)' }}
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))} aria-label="Diminuir"
-                data-testid="sheet-minus">
-                <Minus size={16} />
-              </button>
-              <span className="w-6 text-center font-bold" data-testid="sheet-qty">{quantity}</span>
-              <button className="w-10 h-10 rounded-lg flex items-center justify-center"
-                style={{ background: 'var(--emaus-bg-elevated)', color: 'var(--emaus-gold)' }}
-                onClick={() => setQuantity((q) => Math.min(20, q + 1))} aria-label="Aumentar"
-                data-testid="sheet-plus">
-                <Plus size={16} />
-              </button>
+    <div className="loja-folha-fundo" data-testid="product-sheet">
+      <button type="button" className="loja-folha-sair" aria-label="Fechar" tabIndex={-1} onClick={onClose} />
+      <div ref={folha} className="loja-folha" role="dialog" aria-modal="true" aria-label={product.name} tabIndex={-1}>
+        <button type="button" className="loja-folha-fechar" onClick={onClose} aria-label="Fechar" data-testid="sheet-close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+            strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+        <div className="loja-folha-corpo">
+          <div className="loja-folha-info">
+            <div className="loja-folha-foto loja-sem-foto">
+              {product.image_url ? <img src={product.image_url} alt={product.name} /> : <LogoEmaus tamanho={96} />}
             </div>
-            <button className="emaus-btn emaus-btn-primary flex-1 text-base" onClick={add} data-testid="sheet-add">
-              {inicial ? 'Salvar' : 'Adicionar'} · {money(price * quantity)}
+            <div className="loja-folha-texto">
+              {product.original_price > product.price && <span className="loja-promo">PROMO</span>}
+              <h2 className="loja-titulo">{product.name}</h2>
+              {product.description && <p>{product.description}</p>}
+              {product.accompaniment && (
+                <p className="loja-folha-acompanha" data-testid="sheet-accompaniment">Acompanha {product.accompaniment}</p>
+              )}
+              <Preco product={product} />
+            </div>
+          </div>
+
+          <div className="loja-folha-escolhas">
+            {visibleGroups(groups, selected).map((group) => {
+              const total = (selected[group.id] || []).length;
+              return (
+                <fieldset key={group.id} className="loja-grupo" data-testid={`group-${group.id}`}>
+                  <legend>
+                    <span>
+                      <span className="loja-h2">{group.name}</span>
+                      <span className="loja-ajuda">{regraDoGrupo(group)}{group.max > 1 && total > 0 ? ` · ${total} de ${group.max}` : ''}</span>
+                    </span>
+                    <span className={group.required ? 'loja-grupo-obrigatorio' : 'loja-grupo-opcional'}>
+                      {group.required ? 'OBRIGATÓRIO' : 'OPCIONAL'}
+                    </span>
+                  </legend>
+                  {group.options.map((option) => {
+                    const n = contar(selected, group, option.id);
+                    const preco = option.price > 0 && <span className="loja-ajuda">+ {money(option.price)}</span>;
+                    if (group.max > 1) {
+                      return (
+                        <div key={option.id} className={`loja-opcao ${n ? 'marcada' : ''}`} data-testid={`opt-${option.id}`}>
+                          <span className="loja-opcao-nome">{option.name}{preco}</span>
+                          <Quantidade valor={n} rotulo={option.name} testId={`opt-${option.id}`} maisOff={total >= group.max}
+                            onMenos={() => setSelected(s => mudarQuantidade(groups, s, group, option.id, -1))}
+                            onMais={() => setSelected(s => mudarQuantidade(groups, s, group, option.id, 1))} />
+                        </div>
+                      );
+                    }
+                    return (
+                      <label key={option.id} className={`loja-opcao ${n ? 'marcada' : ''}`}>
+                        <input type={group.required ? 'radio' : 'checkbox'} name={group.id} checked={n > 0}
+                          onChange={() => setSelected(s => toggleOption(groups, s, group, option.id))} data-testid={`opt-${option.id}`} />
+                        <span className="loja-opcao-nome">{option.name}{preco}</span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              );
+            })}
+            <label className="loja-grupo loja-grupo-obs">
+              <span className="loja-h2">Alguma observação?</span>
+              <textarea className="loja-input" rows={3} maxLength={NOTES_MAX} placeholder="Ex.: sem cebola"
+                value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="sheet-notes" />
+              <span className="loja-ajuda">{notes.length}/{NOTES_MAX}</span>
+            </label>
+          </div>
+        </div>
+
+        <div className="loja-folha-barra">
+          {falta && <p className="loja-ajuda" id="folha-falta" role="status" data-testid="sheet-falta">Falta escolher: {falta.name}</p>}
+          <div className="loja-folha-acoes">
+            <span className="loja-qtd loja-qtd-grande">
+              <button type="button" onClick={() => setQuantity(q => Math.max(1, q - 1))} disabled={quantity === 1}
+                aria-label="Diminuir" data-testid="sheet-minus">−</button>
+              <span data-testid="sheet-qty">{quantity}</span>
+              <button type="button" onClick={() => setQuantity(q => Math.min(20, q + 1))} disabled={quantity === 20}
+                aria-label="Aumentar" data-testid="sheet-plus">+</button>
+            </span>
+            <button type="button" className="loja-botao-principal" onClick={add} disabled={!!falta}
+              aria-describedby={falta ? 'folha-falta' : undefined} data-testid="sheet-add">
+              {inicial ? 'Salvar' : 'Adicionar'} • {money(unitPrice(product, selected) * quantity)}
             </button>
           </div>
         </div>

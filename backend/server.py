@@ -258,6 +258,9 @@ class Category(CategoryBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+class CategoryOrder(BaseModel):
+    ids: List[str] = Field(min_length=1, max_length=200)
+
 class ProductBase(BaseModel):
     name: str
     description: Optional[str] = None
@@ -686,8 +689,7 @@ async def revoke_user_sessions(user_id: str, current_user: dict = Depends(requir
 # ==================== CATEGORY ROUTES ====================
 @api_router.get("/categories", response_model=List[dict], dependencies=[Depends(require_role(STAFF_ROLES))])
 async def get_categories():
-    categories = await db.categories.find({}, {"_id": 0}).to_list(100)
-    return categories
+    return site_catalog.in_order(await db.categories.find({}, {"_id": 0}).to_list(100))
 
 @api_router.post("/categories", response_model=dict)
 async def create_category(category_data: CategoryBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
@@ -696,6 +698,16 @@ async def create_category(category_data: CategoryBase, current_user: dict = Depe
     cat_dict["created_at"] = cat_dict["created_at"].isoformat()
     await db.categories.insert_one(cat_dict)
     return {k: v for k, v in cat_dict.items() if k != "_id"}
+
+@api_router.put("/categories/order")
+async def reorder_categories(data: CategoryOrder, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Ordem das seções na loja online e das categorias no Gestor: lista de ids, do primeiro ao último."""
+    known = {c["id"] for c in await db.categories.find({}, {"_id": 0, "id": 1}).to_list(None)}
+    if len(set(data.ids)) != len(data.ids) or not set(data.ids) <= known:
+        raise HTTPException(status_code=400, detail="A lista de categorias mudou. Atualize a página e tente de novo.")
+    for position, category_id in enumerate(data.ids):
+        await db.categories.update_one({"id": category_id}, {"$set": {"sort_order": position}})
+    return {"message": "Ordem salva"}
 
 @api_router.put("/categories/{category_id}")
 async def update_category(category_id: str, category_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
@@ -5733,11 +5745,18 @@ async def get_public_menu():
     """Retorna cardápio público (sem custo/margem)."""
     products, reasons, _, groups = await _site_catalog()
     products = [p for p in products if reasons[p["id"]] is None]
+    # Promoção vigente do canal "cardapio": a mesma conta do pedido (_apply_launch_promotions).
+    promos = await db.promotions.find({"is_active": True}, {"_id": 0}).to_list(None)
+    moment = promotions.now_local()
     public = []
     for product, view in zip(products, _only(products, PUBLIC_PRODUCT_FIELDS)):
         view["option_groups"] = groups[product["id"]]
         # Preço do pedido direto e o que acompanha ("Acompanha batata 100 g").
         view["price"] = _site_price(product)
+        best = promotions.best_for(promos, product, billing.cents(view["price"]), "cardapio", moment)
+        view["original_price"] = view["price"] if best else None
+        if best:
+            view["price"] = round(best[1] / 100, 2)
         side = await _site_side(product)
         view["accompaniment"] = product_options.side_label(side["name"]) if side else None
         # Destaque no carrossel do topo (sem produto marcado, o carrossel não aparece).
@@ -5746,9 +5765,10 @@ async def get_public_menu():
         public.append(view)
     # Só as categorias com algum produto na loja (sem aba "Adicionais" vazia).
     with_products = {p.get("category_id") for p in public}
-    categories = await db.categories.find({}, _projection(PUBLIC_CATEGORY_FIELDS)).to_list(100)
-    return {"products": public,
-            "categories": _only([c for c in categories if c.get("id") in with_products], PUBLIC_CATEGORY_FIELDS)}
+    categories = await db.categories.find(
+        {}, _projection(PUBLIC_CATEGORY_FIELDS + ("sort_order",))).to_list(100)
+    return {"products": public, "categories": _only(
+        [c for c in site_catalog.in_order(categories) if c.get("id") in with_products], PUBLIC_CATEGORY_FIELDS)}
 
 @api_router.post("/public/pedido")
 async def create_public_order(order_data: PublicOrderCreate, request: Request):
@@ -5934,7 +5954,7 @@ async def get_public_order_status(codigo: str, request: Request):
             "status": item["status"],
         }
         if item.get("options"):
-            line["options"] = [o.get("name") for o in item["options"]]
+            line["options"] = product_options.option_labels(item["options"])
         items_status.append(line)
 
     return {

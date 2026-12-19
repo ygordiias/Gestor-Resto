@@ -157,11 +157,8 @@
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
 
-/* Grade de produtos: 2 por linha no celular; acima de 900 px, 3 ou 4 conforme a largura. */
-.loja-grade-produtos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (min-width: 900px) {
-  .loja-grade-produtos { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
-  .loja-pagina .loja-cabecalho, .loja-pagina > .px-4, .loja-pagina > main { padding-left: 24px; padding-right: 24px; }
+  .loja-pagina .loja-cabecalho, .loja-pagina > .px-4 { padding-left: 24px; padding-right: 24px; }
 }
 
 /* Produto sem foto: logo do EMAÚS no fundo laranja-claro. */

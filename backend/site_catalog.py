@@ -38,6 +38,11 @@ def addon_category_ids(categories) -> set:
     return {c["id"] for c in categories or [] if c.get("id") and is_addon_category(c.get("name"))}
 
 
+def in_order(categories) -> list:
+    """Ordem escolhida no Gestor (`sort_order`); categoria sem ordem vai para o fim, como já estava."""
+    return sorted(categories, key=lambda c: c["sort_order"] if isinstance(c.get("sort_order"), int) else 10 ** 6)
+
+
 def used_in(products) -> dict:
     """{product_id: [nomes dos produtos que o usam como escolha]} (excluídos não contam)."""
     out = {}
