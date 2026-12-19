@@ -45,6 +45,10 @@ jest.mock('../components/AddObservationDialog', () => () => null);
 jest.mock('../components/CustomerPhone', () => () => null);
 jest.mock('../components/CopySiteOrderLink', () => () => null);
 jest.mock('../components/ItemOptions', () => () => null);
+jest.mock('../components/TaxaServico', () => ({ TaxaServicoControle: () => null, DezRetirados: () => null }));
+jest.mock('../components/ContagemGaveta', () => ({
+  ContagemGaveta: () => null, HistoricoCaixa: () => null, conferirContagem: () => ({ pronto: false }),
+}));
 jest.mock('../components/CashierBilling', () => ({
   BillingSummary: () => null, CourtesyDialog: () => null, DiscountDialog: () => null, ItemBillingActions: () => null,
   ItemBillingInfo: () => null, PartialPaymentDialog: () => null, PartialPaymentsList: () => null,

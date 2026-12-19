@@ -31,6 +31,9 @@ import nostfood_integration as nostfood
 import kds_batches
 import kds_cancel
 import order_billing as billing
+import taxa_servico
+import gaveta
+import troco_delivery
 import order_observations
 import physical_tabs
 import order_moves
@@ -1662,6 +1665,30 @@ def _refuse_if_partially_paid(order: dict, action: str) -> None:
                    f"Estorne os pagamentos parciais antes de {action}.")
 
 
+def _refuse_if_change_is_out(order: dict) -> None:
+    try:
+        troco_delivery.checar_mudanca(order)
+    except troco_delivery.TrocoError as exc:
+        raise _troco_http(exc)
+
+
+async def _change_back_on_cancel(order: dict, user: dict, now_iso: str) -> tuple:
+    """Cancelamento com o motoboy na rua: o troco volta para a gaveta do caixa aberto, sem pagamento.
+    Devolve (campos do pedido, movimento do caixa ou None)."""
+    if not troco_delivery.na_rua(order):
+        return {}, None
+    register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0, "id": 1})
+    if not register:
+        raise HTTPException(status_code=409, detail="Abra o caixa para receber de volta o troco do motoboy")
+    dc = order["delivery_cash"]
+    back = {**dc, "status": "returned", "returned_at": now_iso, "returned_by_id": user.get("id"),
+            "returned_by_name": user.get("name"), "return_register_id": register["id"], "received_amount": 0}
+    movement = {"id": str(uuid.uuid4()), "register_id": register["id"], "type": "delivery_change_back",
+                "amount": dc.get("change_amount"), "reason": f"Troco devolvido · {troco_delivery.rotulo(order)} cancelado",
+                "order_id": order["id"], "created_by": user.get("id"), "created_at": now_iso} if dc.get("change_amount") else None
+    return {"delivery_cash": back}, movement
+
+
 @api_router.patch("/orders/{order_id}/cancel")
 async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Cancela uma comanda aberta. Exige credenciais de admin/superadmin no payload."""
@@ -1689,10 +1716,12 @@ async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(g
     _refuse_if_partially_paid(order, "cancelar a comanda")
 
     now_iso = datetime.now(timezone.utc).isoformat()
+    change_back, change_movement = await _change_back_on_cancel(order, current_user, now_iso)
     # Condicionado à versão da cobrança: um pagamento parcial no meio impede o cancelamento.
     saved = await db.orders.update_one(
         {"id": order_id, "is_closed": False, "billing_version": order.get("billing_version")},
         {"$set": {
+            **change_back,
             "status": OrderStatus.CANCELLED.value,
             "is_closed": True,
             "closed_at": now_iso,
@@ -1708,6 +1737,8 @@ async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(g
     )
     if saved.matched_count != 1:
         raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
+    if change_movement:
+        await db.cash_movements.insert_one(change_movement)
     # Libera a mesa
     await release_physical_tab(order)
     await refresh_table_after_order(order.get("table_id"))
@@ -1767,8 +1798,11 @@ async def _load_open_order(order_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Comanda não encontrada")
     try:
         billing.ensure_editable(order)
+        troco_delivery.checar_mudanca(order)
     except billing.BillingError as exc:
         raise _billing_http(exc)
+    except troco_delivery.TrocoError as exc:
+        raise _troco_http(exc)
     return order
 
 
@@ -1857,6 +1891,150 @@ async def remove_item_discount(order_id: str, item_id: str, current_user: dict =
     updated = await _save_billing(order)
     await emit_orders('order_updated', updated)
     return updated
+
+
+# ---------------------------------------------------------------- tirar os 10% (taxa_servico.py)
+@api_router.post("/orders/{order_id}/service-fee/remove")
+async def remove_service_fee(order_id: str, data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Caixa tira os 10% sem gerente. Body: {reason_code, reason_text?}. Só presencial."""
+    order = await _load_open_order(order_id)
+    try:
+        taxa_servico.checar_retirada(order)
+        mot = taxa_servico.motivo(data)
+    except billing.BillingError as exc:
+        raise _billing_http(exc)
+    valor = billing.totals(order)["service_fee"]
+    register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0, "id": 1})
+    rec = taxa_servico.registro(order, valor, mot, current_user, register and register["id"])
+    order["service_fee_percentage"] = 0
+    new_totals = billing.totals(order)
+    saved = await db.orders.update_one(
+        {"id": order["id"], "is_closed": False, "billing_version": order.get("billing_version")},
+        {"$set": {**new_totals, "service_fee_removal": {k: rec[k] for k in (
+            "id", "amount", "percentage", "reason_code", "reason_label", "reason_text",
+            "removed_by_id", "removed_by_name", "removed_at")}},
+         "$inc": {"billing_version": 1}})
+    if saved.matched_count != 1:
+        raise HTTPException(status_code=409, detail="A comanda mudou enquanto isso. Abra de novo e tente outra vez")
+    await db.service_fee_removals.insert_one(dict(rec))
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_orders('order_updated', updated)
+    logger.info(f"[10% RETIRADO] pedido={order_id} valor={valor} motivo={mot['code']} por={current_user.get('name')}")
+    return updated
+
+
+@api_router.post("/orders/{order_id}/service-fee/restore")
+async def restore_service_fee(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Devolve os 10% enquanto a comanda não fecha."""
+    order = await _load_open_order(order_id)
+    removal = order.get("service_fee_removal")
+    if not removal:
+        raise HTTPException(status_code=409, detail="Os 10% desta comanda não foram retirados")
+    order["service_fee_percentage"] = removal.get("percentage") or billing.SERVICE_FEE_DEFAULT
+    new_totals = billing.totals(order)
+    saved = await db.orders.update_one(
+        {"id": order["id"], "is_closed": False, "billing_version": order.get("billing_version")},
+        {"$set": {**new_totals, "service_fee_removal": None}, "$inc": {"billing_version": 1}})
+    if saved.matched_count != 1:
+        raise HTTPException(status_code=409, detail="A comanda mudou enquanto isso. Abra de novo e tente outra vez")
+    await db.service_fee_removals.update_one(
+        {"id": removal.get("id")},
+        {"$set": {"restored_at": datetime.now(timezone.utc).isoformat(), "restored_by_name": current_user.get("name")}})
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_orders('order_updated', updated)
+    return updated
+
+
+async def _service_fee_removed_between(start: str, end: str) -> dict:
+    """Lista "10% retirados" do período do caixa (taxa_servico.resumo_do_caixa)."""
+    retiradas = await db.service_fee_removals.find(
+        {"removed_at": {"$gte": start, "$lte": end}}, {"_id": 0}).to_list(2000)
+    ids = list({r.get("order_id") for r in retiradas})
+    pedidos = await db.orders.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "status": 1, "is_closed": 1}).to_list(2000) if ids else []
+    return taxa_servico.resumo_do_caixa(retiradas, {p["id"]: p for p in pedidos})
+
+
+# ---------------------------------------------------------------- troco do delivery (troco_delivery.py)
+def _troco_http(exc: "troco_delivery.TrocoError") -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@api_router.post("/orders/{order_id}/delivery/dispatch")
+async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Saiu para entrega: o troco (troco para − total) sai da gaveta do caixa aberto."""
+    order = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    if not order:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    try:
+        troco_delivery.checar_saida(order)
+    except troco_delivery.TrocoError as exc:
+        raise _troco_http(exc)
+    register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0})
+    if not register:
+        raise HTTPException(status_code=409, detail="Abra o caixa antes de entregar o troco ao motoboy")
+    troco = troco_delivery.troco_centavos(order)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    dc = {"status": "out", "change_amount": troco / 100, "change_for": order.get("change_for"),
+          "total": order.get("total"), "out_at": now_iso, "out_by_id": current_user.get("id"),
+          "out_by_name": current_user.get("name"), "out_register_id": register["id"]}
+    saved = await db.orders.update_one({"id": order_id, "is_closed": False, "delivery_cash": None},
+                                       {"$set": {"delivery_cash": dc}})
+    if saved.modified_count != 1:
+        raise HTTPException(status_code=409, detail="A saída para entrega já foi registrada")
+    if troco:
+        await db.cash_movements.insert_one({
+            "id": str(uuid.uuid4()), "register_id": register["id"], "type": "delivery_change_out",
+            "amount": troco / 100, "reason": f"Troco do motoboy · {troco_delivery.rotulo(order)}",
+            "order_id": order_id, "created_by": current_user["id"], "created_at": now_iso})
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_staff("order_updated", {"order_id": order_id})
+    return updated
+
+
+@api_router.post("/orders/{order_id}/delivery/return")
+async def confirm_delivery_cash_return(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Motoboy voltou: entra o valor recebido do cliente e o pedido fecha pago em dinheiro."""
+    order = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    if not order:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    try:
+        troco_delivery.checar_volta(order)
+    except troco_delivery.TrocoError as exc:
+        raise _troco_http(exc)
+    register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0})
+    if not register:
+        raise HTTPException(status_code=409, detail="Abra o caixa para receber o dinheiro do motoboy")
+    recebido = troco_delivery.recebido_centavos(order)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for item in order.get("items", []):
+        if item.get("status") == "cancelled" or item.get("stock_deducted"):
+            continue
+        await deduct_item_stock(item, item["quantity"], order_code=order_id)  # com as escolhas (batata, refri)
+        item["stock_deducted"] = True
+    dc = {**order["delivery_cash"], "status": "returned", "returned_at": now_iso,
+          "returned_by_id": current_user.get("id"), "returned_by_name": current_user.get("name"),
+          "return_register_id": register["id"], "received_amount": recebido / 100}
+    saved = await db.orders.update_one(
+        {"id": order_id, "is_closed": False},
+        {"$set": {"items": order.get("items", []), "delivery_cash": dc, "is_closed": True, "closed_at": now_iso,
+                  "status": OrderStatus.DELIVERED.value, "payment_status": "paid"}})
+    if saved.modified_count != 1:
+        raise HTTPException(status_code=409, detail="Pedido já foi finalizado")
+    pay = Payment(order_id=order_id, amount=recebido / 100, method="cash").model_dump()
+    pay.update({"created_at": now_iso, "created_by_id": current_user["id"], "created_by_name": current_user.get("name"),
+                "register_id": register["id"], "kind": "delivery_return"})
+    await db.payments.insert_one(pay)
+    updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    await emit_staff("order_closed", {"order_id": order_id})
+    return updated
+
+
+async def _delivery_change_for_register(register_id: str) -> tuple:
+    """(ajuste do esperado em centavos, trocos pendentes) para o caixa (troco_delivery.py)."""
+    pedidos = await db.orders.find(
+        {"$or": [{"delivery_cash.status": "out"}, {"delivery_cash.return_register_id": register_id}]},
+        {"_id": 0}).to_list(None)
+    return troco_delivery.ajuste_e_pendentes(register_id, pedidos)
 
 
 async def _open_register_or_409(session=None) -> dict:
@@ -2272,6 +2450,7 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
         raise HTTPException(status_code=404, detail="Comanda não encontrada")
     if order.get("is_closed"):
         raise HTTPException(status_code=400, detail="Comanda fechada é somente leitura")
+    _refuse_if_change_is_out(order)
 
     # --- Localiza o item ---
     idx = next((i for i, it in enumerate(order.get("items", [])) if it.get("id") == item_id), -1)
@@ -2419,6 +2598,8 @@ async def complete_online_order(
         raise HTTPException(status_code=400, detail="Pedido cancelado ou cortesia não pode gerar repasse")
     if nostfood.is_to_collect(order) and not order.get("is_test"):
         raise HTTPException(status_code=409, detail="Pedido cobrado na entrega: use Fechar Comanda e registre o pagamento")
+    if order.get("delivery_cash"):
+        raise HTTPException(status_code=409, detail="Pedido em dinheiro na entrega: confirme a volta do motoboy")
     existing = await db.payments.count_documents({"order_id": order_id})
     if existing:
         raise HTTPException(status_code=409, detail="Pedido já possui pagamentos; confira antes de finalizar")
@@ -2694,6 +2875,7 @@ async def mark_order_comp(order_id: str, data: dict, current_user: dict = Depend
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    _refuse_if_change_is_out(order)
     if is_comp:
         _refuse_if_partially_paid(order, "marcar a comanda inteira como cortesia/permuta")
     result = await db.orders.update_one(
@@ -2753,6 +2935,7 @@ async def quick_cancel_order(order_id: str, current_user: dict = Depends(require
     if order.get("is_closed"):
         raise HTTPException(status_code=400, detail="Pedido já está fechado")
     _refuse_if_partially_paid(order, "cancelar o pedido")
+    _refuse_if_change_is_out(order)
 
     # Verificar se algum item já passou de "pending"
     for item in order.get("items", []):
@@ -3475,6 +3658,7 @@ async def preview_cash_register(
     withdrawals = cents(register.get("withdrawals"))
     employee_receipts = _employee_receipts(register)
 
+    troco_ajuste, troco_pendentes = await _delivery_change_for_register(register["id"])
     open_orders = await db.orders.count_documents(nostfood.OPEN_CASH_ORDERS_QUERY)
     online_cursor = db.orders.find({
         "is_closed": False,
@@ -3511,8 +3695,10 @@ async def preview_cash_register(
         "withdrawals": money(withdrawals),
         "employee_receipts": _serialize_employee_receipts(employee_receipts),
         "expected_cash": money(
-            initial + methods["cash"] + deposits - withdrawals + employee_receipts["cash"]
+            initial + methods["cash"] + deposits - withdrawals + employee_receipts["cash"] + troco_ajuste
         ),
+        "delivery_change_adjustment": money(troco_ajuste),
+        "delivery_change_pending": troco_pendentes,
         "warnings": warnings,
         # Descontos manuais, cortesias e promoções dos itens, separados.
         **_serialize_adjustments(adjustments),
@@ -3521,6 +3707,7 @@ async def preview_cash_register(
         # NostFood: a cobrar na entrega ainda abertos (bloqueiam) e marcados "Não recebido".
         "pending_to_collect": await nostfood.pending_to_collect(),
         "not_received": await nostfood.not_received_between(opened_at, generated_at),
+        "service_fee_removed": await _service_fee_removed_between(opened_at, generated_at),
     }
     report["preview_token"] = _make_closing_preview_token(report, current_user["id"])
     return report
@@ -3553,6 +3740,12 @@ async def close_register(
     # O navegador NÃO consegue confirmar automaticamente que houve papel.
     if close_data.get("printed_confirmed") is not True:
         raise HTTPException(status_code=400, detail="Confirme a impressão e conferência da prévia")
+
+    # Dinheiro contado na gaveta (gaveta.py): obrigatório; a diferença é conferida mais abaixo.
+    try:
+        counted_cents = gaveta.contado_em_centavos(close_data.get("counted_cash"))
+    except gaveta.GavetaError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     preview_token = close_data.get("preview_token")
     if not isinstance(preview_token, str) or not preview_token:
@@ -3702,12 +3895,14 @@ async def close_register(
     withdrawals = cents(register.get("withdrawals"))
 
     employee_receipts = _employee_receipts(register)
+    troco_ajuste, troco_pendentes = await _delivery_change_for_register(register["id"])
     expected_cash = (
         initial
         + methods["cash"]
         + deposits
         - withdrawals
         + employee_receipts["cash"]
+        + troco_ajuste
     )
 
     report = {
@@ -3739,7 +3934,10 @@ async def close_register(
         "withdrawals": money(withdrawals),
         "employee_receipts": _serialize_employee_receipts(employee_receipts),
         "expected_cash": money(expected_cash),
+        "delivery_change_adjustment": money(troco_ajuste),
+        "delivery_change_pending": troco_pendentes,
         "not_received": await nostfood.not_received_between(opened_at, closed_at),
+        "service_fee_removed": await _service_fee_removed_between(opened_at, closed_at),
     }
 
     if (report["total_sales"] != fresh["total_sales"]
@@ -3756,6 +3954,12 @@ async def close_register(
     if token.get("digest") != _closing_preview_hash(latest):
         raise HTTPException(status_code=409, detail="Movimentação detectada; reimprima a prévia")
 
+    try:
+        contagem = gaveta.conferir(counted_cents, expected_cash, close_data.get("difference_justification"))
+    except gaveta.GavetaError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    report.update(contagem)
+
     result = await db.cash_registers.update_one(
         {
             "id": register["id"],
@@ -3770,6 +3974,7 @@ async def close_register(
                 "final_amount": money(expected_cash),
                 "total_sales": money(total_sales),
                 "closing_report": report,
+                **contagem,
             }
         }
     )
@@ -3785,6 +3990,17 @@ async def close_register(
         "final_amount": money(expected_cash),
         "report": report,
     }
+
+
+@api_router.get("/cash-register/history")
+async def cash_register_history(
+    limit: int = 30,
+    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))
+):
+    """Histórico do caixa: últimos fechamentos com esperado, contado, diferença e justificativa."""
+    limit = max(1, min(int(limit or 30), 200))
+    regs = await db.cash_registers.find({"is_open": False}, {"_id": 0}).sort("closed_at", -1).to_list(limit)
+    return [gaveta.linha_historico(r) for r in regs]
 
 
 @api_router.get("/cash-register/last-closed/report")
@@ -4014,7 +4230,7 @@ SOCKET_ADMIN_ROLES = ("superadmin", "admin")
 SOCKET_ALL_ROLES = ("superadmin", "admin", "waiter", "cashier", "kitchen", "bar", "grill")
 # Campos do pedido que só os perfis de SOCKET_PII_ROLES recebem.
 # customer_address, latitude e longitude: endereço dos pedidos da NostFood.
-ORDER_PRIVATE_FIELDS = ("customer_phone", "address", "change_for", "customer_address", "latitude", "longitude")
+ORDER_PRIVATE_FIELDS = ("customer_phone", "address", "change_for", "delivery_cash", "customer_address", "latitude", "longitude")
 SOCKET_ITEM_READY_ROLES = ("superadmin", "admin", "kitchen", "bar", "grill", "waiter")
 SOCKET_CLEANING_ROLES = ("superadmin", "admin", "waiter", "cashier")
 

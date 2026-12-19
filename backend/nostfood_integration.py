@@ -468,7 +468,10 @@ def is_to_collect(order: Optional[dict]) -> bool:
 
 def settles_on_platform(order: Optional[dict]) -> bool:
     """Pedido online cujo dinheiro vem por repasse (não entra no caixa)."""
-    return bool(order) and order.get("source") == "online" and not is_to_collect(order)
+    # Pedido do site pago em dinheiro na entrega e confirmado na volta do motoboy
+    # (troco_delivery.py) entra no caixa como qualquer comanda.
+    return bool(order) and order.get("source") == "online" and not is_to_collect(order) \
+        and not order.get("delivery_cash")
 
 
 def excluded_from_cash(order: Optional[dict]) -> bool:

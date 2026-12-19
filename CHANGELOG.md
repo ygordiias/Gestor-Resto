@@ -24,6 +24,11 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 - Telefone e endereço dos pedidos online são apagados sozinhos 90 dias depois do pedido; nas reservas, nome, telefone e observações, 90 dias depois da data (`backend/retencao.py`).
 - Caixa avisa na hora, com som e cartão na tela, quando chega pedido do site ou de plataforma. Se a conexão cair, a lista é buscada de novo ao reconectar.
 
+### Adicionado (caixa)
+- Dinheiro na entrega (pedido do site): "Saiu para entrega" tira o troco da gaveta e "Motoboy voltou" recebe o dinheiro e fecha o pedido como venda em dinheiro. O troco que ainda está na rua aparece no fechamento e sai do esperado na gaveta. Cancelar a comanda com o motoboy na rua devolve o troco; o valor do pedido não muda até ele voltar.
+- Fechamento pede o dinheiro contado na gaveta; diferença pede justificativa. Histórico dos últimos fechamentos com esperado, contado e diferença.
+- O caixa tira os 10% de uma comanda sem chamar gerente, com motivo; a lista do que foi retirado sai no fechamento.
+
 ### Privacidade (LGPD)
 - O site e o sistema não enviam mais dados de navegação para terceiros: saíram o PostHog, os scripts e o plugin "visual-edits" da plataforma de desenvolvimento usada no início e o Google Fonts (fontes agora embutidas com `@fontsource`).
 
