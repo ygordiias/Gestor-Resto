@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { productsAPI, categoriesAPI, cmvAPI } from '../lib/api';
 import SiteVisibilitySwitch from '../components/SiteVisibilitySwitch';
+import { aparece, filtrarNaLoja } from '../lib/siteVisibility';
 import RecipeDialog from '../components/RecipeDialog';
 import ProductOptionsDialog from '../components/ProductOptionsDialog';
 import { summary as optionsSummary } from '../lib/productOptionsEditor';
@@ -33,6 +34,7 @@ import {
   FileText,
   Calculator,
   ListChecks,
+  Store,
 } from 'lucide-react';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -44,8 +46,9 @@ export default function MenuPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [loading, setLoading] = useState(true);
-  // Loja online: o que aparece agora (conta do servidor).
+  // Loja online: o que aparece agora (conta do servidor) e o filtro.
   const [siteVisibility, setSiteVisibility] = useState(null);
+  const [onlyOnSite, setOnlyOnSite] = useState(false);
   const [savingSite, setSavingSite] = useState(null);
   
   // Product Form State
@@ -97,7 +100,7 @@ export default function MenuPage() {
 
   const loadSiteVisibility = () => productsAPI.getSiteVisibility()
     .then(res => setSiteVisibility(res.data))
-    .catch(() => setSiteVisibility(null));
+    .catch(() => { setSiteVisibility(null); setOnlyOnSite(false); });
 
   // Na própria lista, sem abrir o formulário: dá para revisar o cardápio inteiro de uma vez.
   const handleSiteVisible = async (product, visible) => {
@@ -283,7 +286,8 @@ export default function MenuPage() {
   };
 
   // Filter Products
-  const filteredProducts = products.filter(product => {
+  const onSiteCount = products.filter(p => aparece(siteVisibility, p.id)).length;
+  const filteredProducts = filtrarNaLoja(products, siteVisibility, onlyOnSite).filter(product => {
     const matchesSearch = product.name.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = selectedCategory === 'all' || product.category_id === selectedCategory;
     return matchesSearch && matchesCategory;
@@ -397,6 +401,19 @@ export default function MenuPage() {
                 </Button>
               ))}
             </div>
+
+            {siteVisibility && (
+              <Button
+                variant={onlyOnSite ? 'default' : 'outline'}
+                size="sm"
+                aria-pressed={onlyOnSite}
+                onClick={() => setOnlyOnSite(v => !v)}
+                data-testid="filter-on-site"
+              >
+                <Store className="h-4 w-4 mr-2" />
+                Só o que aparece na loja ({onSiteCount})
+              </Button>
+            )}
 
             {/* Products Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

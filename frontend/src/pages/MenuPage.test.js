@@ -54,11 +54,24 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 const q = id => container.querySelector(`[data-testid="${id}"]`);
 const clicar = id => act(async () => { q(id).click(); });
+const cartoes = () => [...container.querySelectorAll('[data-testid^="product-card-"]')].map(e => e.dataset.testid.slice(13));
 
-test('desligar a chave no cartão manda só esse campo', async () => {
+test('filtro mostra só os itens que aparecem na loja', async () => {
+  expect(cartoes()).toEqual(['davi', 'arroz', 'bacon']);
+  expect(q('filter-on-site').textContent).toContain('(2)');
+  await clicar('filter-on-site');
+  expect(cartoes()).toEqual(['davi', 'arroz']);
+  await clicar('filter-on-site');
+  expect(cartoes()).toHaveLength(3);
+});
+
+test('desligar a chave no cartão manda só esse campo e tira o item do filtro', async () => {
+  await clicar('filter-on-site');
   visivel = { ...visivel, arroz: { visible: false, reason: 'desligado', used_in: [] } };
   await clicar('site-visible-arroz');
   expect(productsAPI.update).toHaveBeenCalledWith('arroz', { site_visible: false });
+  expect(cartoes()).toEqual(['davi']);
+  await clicar('filter-on-site');
   expect(q('site-visible-arroz').getAttribute('aria-checked')).toBe('false');
   expect(q('site-status-arroz').textContent).toBe('Fora da loja online');
 });

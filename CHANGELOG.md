@@ -5,7 +5,7 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 ## [Não lançado]
 
 ### Corrigido (loja online)
-- Chave "Mostrar na loja online" por produto no Cardápio. Adicionais e escolhas não aparecem mais sozinhos no `/pedir`, só dentro do lanche, e categoria sem produto na loja não vira aba.
+- Chave "Mostrar na loja online" por produto no Cardápio, com filtro "Só o que aparece na loja". Adicionais e escolhas não aparecem mais sozinhos no `/pedir`, só dentro do lanche, e categoria sem produto na loja não vira aba.
 
 ### Corrigido (Cardápio)
 - Preço de venda e custo aceitam vírgula: "38,90" salva R$ 38,90 (antes virava R$ 38). Valor inválido, preço zero ou custo negativo mostram aviso e não salvam. A janela de editar produto rola no celular, para o botão Salvar ficar ao alcance.

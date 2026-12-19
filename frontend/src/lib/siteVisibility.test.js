@@ -1,6 +1,13 @@
-import { ehAdicional, textoDaLoja } from './siteVisibility';
+import { ehAdicional, filtrarNaLoja, textoDaLoja } from './siteVisibility';
 
+const PRODUTOS = [{ id: 'davi' }, { id: 'bacon' }, { id: 'novo' }];
 const VIS = { davi: { visible: true, reason: null }, bacon: { visible: false, reason: 'adicional', used_in: ['Davi'] } };
+
+test('filtro mostra só o que aparece na loja', () => {
+  expect(filtrarNaLoja(PRODUTOS, VIS, true).map(p => p.id)).toEqual(['davi']);
+  expect(filtrarNaLoja(PRODUTOS, VIS, false)).toBe(PRODUTOS);
+  expect(filtrarNaLoja(PRODUTOS, null, true)).toBe(PRODUTOS); // sem resposta do servidor, não esconde nada
+});
 
 test('texto diz por que não aparece', () => {
   expect(textoDaLoja(VIS.davi)).toBe('Aparece na loja online');

@@ -1,6 +1,11 @@
 // O que aparece na loja online. A conta é do servidor (GET /products/site-visibility);
 // aqui só o texto para a tela e o filtro.
 
+export const aparece = (visibility, id) => visibility?.[id]?.visible === true;
+
+export const filtrarNaLoja = (products, visibility, soNaLoja) => (
+  soNaLoja && visibility ? products.filter(p => aparece(visibility, p.id)) : products);
+
 // Adicional nunca aparece sozinho: a chave não muda nada.
 export const ehAdicional = info => ['adicional', 'categoria_adicionais'].includes(info?.reason);
 
