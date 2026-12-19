@@ -27,6 +27,7 @@ from jose import JWTError, jwt
 from enum import Enum
 from bootstrap import ensure_initial_superadmin, require_cors_origins, require_secret_key
 import nostfood_integration as nostfood
+import kds_batches
 import kds_cancel
 import order_billing as billing
 import order_observations
@@ -1167,6 +1168,12 @@ async def _apply_counter_flags(items: list) -> None:
             item["status"] = "delivered"
 
 
+async def _prepare_for_kds(items: list) -> None:
+    """Todo envio de itens passa por aqui: marca os de balcão e grava a hora do envio (kds_batches.py)."""
+    await _apply_counter_flags(items)
+    kds_batches.stamp(items)
+
+
 async def _apply_launch_promotions(items: list, channel) -> None:
     """Promoção gerencial no LANÇAMENTO (promotions.py): o item guarda o preço cheio,
     o preço com desconto e o nome da promoção. channel=None (NostFood/iFood/99): nada."""
@@ -1256,7 +1263,7 @@ async def cashier_add_items(order_id: str, data: CashierItems,
         raise HTTPException(status_code=409, detail="Pedido online: os itens vêm da plataforma")
     items, stock_warnings = await _items_from_catalog(data, current_user)
     await _apply_launch_promotions(items, promotions.order_channel(order))
-    await _apply_counter_flags(items)
+    await _prepare_for_kds(items)
     updated = await _append_items(order, items)
     await emit_order_updates(items)
     await emit_staff('order_updated', {"order_id": order_id})
@@ -1281,7 +1288,7 @@ async def create_counter_sale(data: CashierItems,
         "created_by": {"id": current_user.get("id"), "name": current_user.get("name")},
     })
     await _apply_launch_promotions(order["items"], promotions.order_channel(order))
-    await _apply_counter_flags(order["items"])
+    await _prepare_for_kds(order["items"])
     order.update(billing.totals(order))
     order.update(await order_numbers.assign(db))
     await db.orders.insert_one(order)
@@ -1327,7 +1334,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
         for item in items:
             item["created_at"] = item["created_at"].isoformat()
         await _apply_launch_promotions(items, promotions.order_channel(existing_order))
-        await _apply_counter_flags(items)
+        await _prepare_for_kds(items)
 
         extra = {}
         # Preserva waiter se pedido ainda nao tem
@@ -1363,7 +1370,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
     for item in order_dict["items"]:
         item["created_at"] = item["created_at"].isoformat()
     await _apply_launch_promotions(order_dict["items"], promotions.order_channel(order_dict))
-    await _apply_counter_flags(order_dict["items"])
+    await _prepare_for_kds(order_dict["items"])
     order_dict.update(billing.totals(order_dict))
     order_dict["billing_version"] = 0
 
@@ -1414,7 +1421,7 @@ async def create_online_order(
         items_out.append(oi)
     # Promoção só no "Outro" (balcão); iFood/99 têm o preço da plataforma.
     await _apply_launch_promotions(items_out, promotions.order_channel({"source": "online", "platform": platform}))
-    await _apply_counter_flags(items_out)
+    await _prepare_for_kds(items_out)
 
     subtotal = sum(i["unit_price"] * i["quantity"] for i in items_out)
 
@@ -1489,6 +1496,8 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
         if item["id"] == item_id:
             previous_status = item["status"]
             item["status"] = status_data["status"]
+            if item["status"] != previous_status:
+                kds_batches.mark_status(item, item["status"])
             target_item = item
             break
     
@@ -5792,7 +5801,7 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         })
     # Cardápio próprio: promoção do canal "cardapio" sobre o preço do cadastro.
     await _apply_launch_promotions(order_items, "cardapio")
-    await _apply_counter_flags(order_items)
+    await _prepare_for_kds(order_items)
     # Acréscimos das escolhas somam depois da promoção (a promoção vale para o lanche).
     # Com promoção, soma também no preço cheio e no promocional: o desconto fica o mesmo.
     for oi in order_items:
