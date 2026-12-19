@@ -33,6 +33,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from pymongo.errors import DuplicateKeyError
 
+import kds_batches
 import kds_cancel
 import order_numbers
 
@@ -576,6 +577,12 @@ def parse_remote_datetime(value) -> Optional[datetime]:
     return None
 
 
+def iso_remote_datetime(value) -> Optional[str]:
+    """Horário da plataforma em UTC, para a tela mostrar sem depender do fuso do aparelho."""
+    dt = parse_remote_datetime(value)
+    return dt.astimezone(timezone.utc).isoformat() if dt else None
+
+
 def _date_field_names(raw: dict) -> list:
     keys = []
     for k, v in (raw or {}).items():
@@ -868,6 +875,7 @@ async def _build_items(norm_items, now_iso):
             })
             unlinked.append(item)
         items.append(item)
+    kds_batches.stamp(items, now_iso)  # entrada no Gestor, não a hora do pedido no app
     return items, unlinked
 
 
@@ -987,6 +995,7 @@ async def upsert_from_snapshot(raw: dict, origin: str, is_test: bool = False,
             "external_id": ext_id,
             "external_order_number": norm["order_number"],
             "external_created_at": norm["created_at"],
+            "external_created_at_utc": iso_remote_datetime(norm["created_at"]),
             "external_origin_platform": norm["origin_platform"],
             "external_platform_order_id": norm["platform_order_id"],
             "external_display_code": norm["display_code"],

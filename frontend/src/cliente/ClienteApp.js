@@ -1,82 +1,98 @@
-import React, { useState, useCallback } from 'react';
-import { Routes, Route, useNavigate } from 'react-router-dom';
+import React, { useState, useCallback, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import CardapioPage from './pages/CardapioPage';
-import CarrinhoPage from './pages/CarrinhoPage';
-import CheckoutPage from './pages/CheckoutPage';
+import SacolaPage from './pages/SacolaPage';
+import PontosPage from './pages/PontosPage';
 import ConfirmacaoPage from './pages/ConfirmacaoPage';
 import AcompanharPage from './pages/AcompanharPage';
+import { lineKey, nomeComQuantidade, selectedOptions, unitPrice } from './escolhas';
+import { LojaConfigProvider } from './LojaConfig';
+import { loja } from './rotas';
 import './emaus-theme.css';
+import './loja-cardapio.css';
+import { useDocumentoDaLoja } from './documentoDaLoja';
+
+// Trocar de tela começa do topo (a sacola não abre no meio da página).
+function AoTopo() {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  return null;
+}
 
 export default function ClienteApp() {
+  useDocumentoDaLoja();
   const [cart, setCart] = useState([]);
 
-  const addToCart = useCallback((product) => {
+  // Uma linha por combinação de produto + escolhas + observação (escolhas.lineKey).
+  const addToCart = useCallback((product, { selected = {}, notes = '', quantity = 1 } = {}) => {
+    const key = lineKey(product.id, selected, notes);
     setCart(prev => {
-      const existing = prev.find(i => i.product_id === product.id);
-      if (existing) {
-        return prev.map(i =>
-          i.product_id === product.id ? { ...i, quantity: i.quantity + 1 } : i
-        );
+      if (prev.some(i => i.key === key)) {
+        return prev.map(i => (i.key === key ? { ...i, quantity: i.quantity + quantity } : i));
       }
       return [...prev, {
+        key,
         product_id: product.id,
         name: product.name,
-        price: product.price,
-        quantity: 1,
+        price: unitPrice(product, selected),
+        quantity,
         image_url: product.image_url,
+        choices: selected,
+        notes,
+        option_names: selectedOptions(product.option_groups, selected).map(nomeComQuantidade),
+        accompaniment: product.accompaniment || null,
+        product, // para "Editar" na sacola reabrir as escolhas
       }];
     });
   }, []);
 
-  const updateQuantity = useCallback((product_id, delta) => {
-    setCart(prev =>
-      prev
-        .map(i => i.product_id === product_id ? { ...i, quantity: i.quantity + delta } : i)
-        .filter(i => i.quantity > 0)
-    );
-  }, []);
+  const removeLine = useCallback((key) => setCart(prev => prev.filter(i => i.key !== key)), []);
+
+  // "Editar" na sacola: tira a linha antiga e põe a nova (que pode juntar com outra igual).
+  const replaceLine = useCallback((key, product, opts) => {
+    setCart(prev => prev.filter(i => i.key !== key));
+    addToCart(product, opts);
+  }, [addToCart]);
+
 
   const clearCart = useCallback(() => setCart([]), []);
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
   const cartTotal = cart.reduce((sum, i) => sum + i.price * i.quantity, 0);
 
   return (
-    <div className="emaus-app">
+    <LojaConfigProvider>
+    <div className="loja-app emaus-app">
+      <AoTopo />
       <Routes>
         <Route
           path="/"
           element={
             <CardapioPage
-              cart={cart}
               cartCount={cartCount}
+              cartTotal={cartTotal}
               addToCart={addToCart}
             />
           }
         />
         <Route
           path="/carrinho"
-          element={
-            <CarrinhoPage
+          element={<div className="loja-coluna">
+            <SacolaPage
               cart={cart}
               cartTotal={cartTotal}
-              updateQuantity={updateQuantity}
+              removeLine={removeLine}
+              replaceLine={replaceLine}
               clearCart={clearCart}
             />
-          }
+          </div>}
         />
-        <Route
-          path="/checkout"
-          element={
-            <CheckoutPage
-              cart={cart}
-              cartTotal={cartTotal}
-              clearCart={clearCart}
-            />
-          }
-        />
-        <Route path="/confirmacao/:codigo" element={<ConfirmacaoPage />} />
-        <Route path="/acompanhar/:codigo" element={<AcompanharPage />} />
+        {/* A finalização agora fica na própria sacola (design). Links antigos continuam valendo. */}
+        <Route path="/checkout" element={<Navigate to={loja('/carrinho')} replace />} />
+        <Route path="/pontos" element={<div className="loja-coluna"><PontosPage /></div>} />
+        <Route path="/confirmacao/:codigo" element={<div className="loja-coluna"><ConfirmacaoPage /></div>} />
+        <Route path="/acompanhar/:codigo" element={<div className="loja-coluna"><AcompanharPage /></div>} />
       </Routes>
     </div>
+    </LojaConfigProvider>
   );
 }

@@ -176,6 +176,8 @@ export const categoriesAPI = {
   create: (data) => api.post('/categories', data),
   update: (id, data) => api.put(`/categories/${id}`, data),
   delete: (id) => api.delete(`/categories/${id}`),
+  // Ordem das seções da loja online: ids do primeiro ao último.
+  reorder: (ids) => api.put('/categories/order', { ids }),
 };
 
 // Products - with offline cache
@@ -199,6 +201,8 @@ export const productsAPI = {
   // Exclusão lógica: exige motivo; o produto continua no banco e pode ser restaurado.
   delete: (id, reason) => api.delete(`/products/${id}`, { data: { reason } }),
   getDeleted: () => api.get('/products/deleted'),
+  // { id: { visible, reason, used_in } }: o que aparece na loja online agora.
+  getSiteVisibility: () => api.get('/products/site-visibility'),
   restore: (id, reason) => api.post(`/products/${id}/restore`, { reason: reason || null }),
 };
 
@@ -314,6 +318,23 @@ export const reservationsAPI = {
   setStatus: (id, status, note, extra = {}) => api.patch(`/reservations/${id}/status`, { status, note, ...extra }),
   getSettings: () => api.get('/reservations/settings'),
   saveSettings: (data) => api.put('/reservations/settings', data),
+};
+
+// Horário único da loja (backend/store_hours.py): delivery, retirada e reservas
+export const storeHoursAPI = {
+  get: () => api.get('/settings/store-hours'),
+  save: (data) => api.put('/settings/store-hours', data),
+};
+
+// Bairros e taxas de entrega do pedido direto (backend/delivery_zones.py)
+export const deliveryZonesAPI = {
+  list: () => api.get('/delivery-zones'),
+  create: (data) => api.post('/delivery-zones', data),
+  update: (id, data) => api.put(`/delivery-zones/${id}`, data),
+  remove: (id) => api.delete(`/delivery-zones/${id}`),
+  // Entrega ligada, pedido mínimo e maior troco.
+  getSettings: () => api.get('/delivery-settings'),
+  saveSettings: (data) => api.put('/delivery-settings', data),
 };
 
 export const promotionsAPI = {

@@ -155,7 +155,7 @@
 - [x] Socket.IO com `reconnectionAttempts: Infinity`, `reconnectionDelayMax: 5000`, logs de reconexão
 - [x] Service Worker bump `v2 → v3` para invalidar caches antigos
 - [x] Testes pytest em `/app/backend/tests/test_health.py` (3/3 passing)
-- Nota SPA: refresh direto em qualquer rota (`/kitchen`, `/tables/xyz`, `/cliente/*`) já retorna 200 no ambiente atual — fallback é feito pela camada de ingress da plataforma Emergent, não precisa de config no repositório.
+- Nota SPA: refresh direto em qualquer rota (`/kitchen`, `/tables/xyz`, `/cliente/*`) já retorna 200 no ambiente atual — fallback era feito pela camada de ingress da plataforma de desenvolvimento usada no início. No Render, a regra de reescrita `/*` → `/index.html` fica no painel (veja docs/operacao.md).
 
 ---
 *Última atualização: Fevereiro 2026*

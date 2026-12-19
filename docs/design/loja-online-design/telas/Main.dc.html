@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>EMAÚS · Cardápio</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#C2410C}a:hover{color:#9A3412}
+.card{display:flex;gap:14px;padding:14px;border-radius:16px;background:#FFFFFF;box-shadow:0 4px 18px rgba(60,30,10,.08);text-decoration:none;color:#1D1B19}
+.card:hover{background:#FFF4EC}
+.chips::-webkit-scrollbar{display:none}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 1980px; box-sizing: border-box; background: #FFFAF5; color: #1D1B19; font-family: Inter, system-ui, sans-serif; position: relative; padding-bottom: 120px">
+
+<header style="padding: 20px 20px 8px; display: flex; align-items: center; justify-content: space-between">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-weight: 800; font-size: 28px; letter-spacing: 0.04em">EMAÚS</div>
+<div style="font-size: 12px; color: #6B645C">Hamburgueria artesanal · São Carlos</div>
+</div>
+<div style="display: flex; gap: 8px; align-items: center">
+<a href="Pontos.dc.html" style="height: 44px; padding: 0 12px; border-radius: 22px; border: 1px solid {{accent}}; color: {{accent}}; display: flex; align-items: center; gap: 6px; text-decoration: none; font-weight: 700; font-size: 14px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"></path></svg>[SALDO] pts</a>
+<button aria-label="Minha conta" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #EADFD3; background: #FFFFFF; color: #1D1B19; display: flex; align-items: center; justify-content: center">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg>
+</button>
+</div>
+</header>
+
+<div style="padding: 4px 20px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #15803D"><span style="width: 8px; height: 8px; border-radius: 4px; background: #4ADE80"></span>Aberto agora</span>
+<span style="font-size: 13px; color: #6B645C">· até [HORÁRIO] · entrega [TEMPO] min</span>
+</div>
+
+
+<section aria-label="Destaques" style="padding: 16px 20px 0">
+<div style="position: relative; height: 210px; border-radius: 18px; overflow: hidden; background: #FFE3D6">
+<sc-for list="{{slides}}" as="sl" hint-placeholder-count="1">
+<sc-if value="{{sl.on}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between">
+<div style="flex: 1; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #6B645C">{{sl.foto}}</div>
+<div style="padding: 14px 16px; background: rgba(255,255,255,.95); display: flex; align-items: center; gap: 12px">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0">
+<span style="align-self: flex-start; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; padding: 3px 8px; border-radius: 8px; background: {{accent}}; color: #FFFFFF">{{sl.tag}}</span>
+<span style="font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-weight: 700; font-size: 19px; line-height: 1.1">{{sl.titulo}}</span>
+<span style="font-size: 12.5px; color: #4A443D">{{sl.sub}}</span>
+</div>
+<a href="{{sl.link}}" style="flex: none; height: 40px; padding: 0 14px; border-radius: 10px; background: {{accent}}; color: #FFFFFF; display: flex; align-items: center; text-decoration: none; font-weight: 700; font-size: 14px">{{sl.cta}}</a>
+</div>
+</div>
+</sc-if>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: center; gap: 6px; padding-top: 10px">
+<sc-for list="{{dots}}" as="d" hint-placeholder-count="5">
+<button aria-label="{{d.label}}" onClick="{{d.go}}" style="width: 24px; height: 24px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center"><span style="display: block; height: 6px; border-radius: 3px; width: {{d.w}}; background: {{d.c}}"></span></button>
+</sc-for>
+</div>
+</section>
+
+<section style="padding: 20px 20px 0; display: flex; flex-direction: column; gap: 16px">
+<h1 style="margin: 0; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-weight: 700; font-size: 30px; line-height: 1.1">Paz do Senhor! O que vai ser hoje?</h1>
+
+<div role="group" aria-label="Como quer receber" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; background: #FFFFFF; border-radius: 14px">
+<button style="height: 44px; border: 0; border-radius: 10px; background: {{accent}}; color: #FFFFFF; font: 600 15px Inter, sans-serif">Entrega</button>
+<button style="height: 44px; border: 0; border-radius: 10px; background: transparent; color: #1D1B19; font: 600 15px Inter, sans-serif">Retirar no balcão</button>
+</div>
+
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #6B645C">Buscar no cardápio
+<span style="display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid #EADFD3; background: #FFFFFF">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B645C" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+<input placeholder="Ex.: Sansão, batata, vegano" style="flex: 1; border: 0; background: transparent; color: #1D1B19; font: 400 15px Inter, sans-serif; outline: none">
+</span>
+</label>
+
+</section>
+
+<nav class="chips" aria-label="Categorias" style="display: flex; gap: 8px; overflow-x: auto; padding: 20px 20px 4px">
+<a href="#hamburgueres" style="flex: none; display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 20px; background: #1D1B19; color: #FFFAF5; font-size: 14px; font-weight: 600; text-decoration: none">Hambúrgueres</a>
+<a href="#especiais" style="flex: none; display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid #EADFD3; color: #1D1B19; font-size: 14px; font-weight: 500; text-decoration: none">Especiais</a>
+<a href="#especiais" style="flex: none; display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid #EADFD3; color: #1D1B19; font-size: 14px; font-weight: 500; text-decoration: none">Combos</a>
+<a href="#especiais" style="flex: none; display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid #EADFD3; color: #1D1B19; font-size: 14px; font-weight: 500; text-decoration: none">Porções</a>
+<a href="#especiais" style="flex: none; display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid #EADFD3; color: #1D1B19; font-size: 14px; font-weight: 500; text-decoration: none">Drinks 0% álcool</a>
+<a href="#especiais" style="flex: none; display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid #EADFD3; color: #1D1B19; font-size: 14px; font-weight: 500; text-decoration: none">Sobremesas</a>
+</nav>
+
+<section id="hamburgueres" style="padding: 20px 20px 0; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0 0 4px; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 22px; font-weight: 700">Hambúrgueres</h2>
+
+<a class="card" href="Produto.dc.html">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div style="font-weight: 700; font-size: 17px">Sansão</div>
+<div style="font-size: 12.5px; color: {{accent}}; font-weight: 600">Forte que nem o nome · Juízes 13–16</div>
+<div style="font-size: 13px; color: #6B645C; line-height: 1.4">[Ingredientes vindos do cadastro do Gestor]</div>
+<div style="font-weight: 700; font-size: 15px; margin-top: 2px">R$ [PREÇO]</div>
+</div>
+<div style="width: 96px; height: 96px; flex: none; border-radius: 12px; background: #FFE3D6; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #6B645C; text-align: center">Foto do lanche</div>
+</a>
+
+<a class="card" href="Produto.dc.html">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div style="font-weight: 700; font-size: 17px">Davi</div>
+<div style="font-size: 12.5px; color: {{accent}}; font-weight: 600">Pequeno no nome, gigante no sabor · 1 Samuel 17</div>
+<div style="font-size: 13px; color: #6B645C; line-height: 1.4">[Ingredientes vindos do cadastro do Gestor]</div>
+<div style="font-weight: 700; font-size: 15px; margin-top: 2px">R$ [PREÇO]</div>
+</div>
+<div style="width: 96px; height: 96px; flex: none; border-radius: 12px; background: #FFE3D6; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #6B645C; text-align: center">Foto do lanche</div>
+</a>
+
+<a class="card" href="Produto.dc.html">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div style="font-weight: 700; font-size: 17px">Elias</div>
+<div style="font-size: 12.5px; color: {{accent}}; font-weight: 600">Tem fogo de profeta · 1 Reis 18</div>
+<div style="font-size: 13px; color: #6B645C; line-height: 1.4">[Ingredientes vindos do cadastro do Gestor]</div>
+<div style="font-weight: 700; font-size: 15px; margin-top: 2px">R$ [PREÇO]</div>
+</div>
+<div style="width: 96px; height: 96px; flex: none; border-radius: 12px; background: #FFE3D6; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #6B645C; text-align: center">Foto do lanche</div>
+</a>
+
+<a class="card" href="Produto.dc.html">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div style="font-weight: 700; font-size: 17px">Salomão Rei</div>
+<div style="font-size: 12.5px; color: {{accent}}; font-weight: 600">Escolha sábia · 1 Reis 3</div>
+<div style="font-size: 13px; color: #6B645C; line-height: 1.4">[Ingredientes vindos do cadastro do Gestor]</div>
+<div style="font-weight: 700; font-size: 15px; margin-top: 2px">R$ [PREÇO]</div>
+</div>
+<div style="width: 96px; height: 96px; flex: none; border-radius: 12px; background: #FFE3D6; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #6B645C; text-align: center">Foto do lanche</div>
+</a>
+
+<a class="card" href="Produto.dc.html">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div style="font-weight: 700; font-size: 17px">Jonas</div>
+<div style="font-size: 12.5px; color: {{accent}}; font-weight: 600">Uma segunda chance que vale a pena · Jonas 1–3</div>
+<div style="font-size: 13px; color: #6B645C; line-height: 1.4">[Ingredientes vindos do cadastro do Gestor]</div>
+<div style="font-weight: 700; font-size: 15px; margin-top: 2px">R$ [PREÇO]</div>
+</div>
+<div style="width: 96px; height: 96px; flex: none; border-radius: 12px; background: #FFE3D6; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #6B645C; text-align: center">Foto do lanche</div>
+</a>
+</section>
+
+<section id="especiais" style="padding: 28px 20px 0; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0 0 4px; font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-size: 22px; font-weight: 700">Especiais</h2>
+
+<a class="card" href="Produto.dc.html">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><span style="font-weight: 700; font-size: 17px">Noé</span><span style="font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 10px; background: #DCFCE7; color: #166534">VEGANO</span></div>
+<div style="font-size: 12.5px; color: {{accent}}; font-weight: 600">Nenhum animal precisou embarcar · Gênesis 6–9</div>
+<div style="font-size: 13px; color: #6B645C; line-height: 1.4">[Ingredientes vindos do cadastro do Gestor]</div>
+<div style="font-weight: 700; font-size: 15px; margin-top: 2px">R$ [PREÇO]</div>
+</div>
+<div style="width: 96px; height: 96px; flex: none; border-radius: 12px; background: #FFE3D6; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #6B645C; text-align: center">Foto do lanche</div>
+</a>
+
+<a class="card" href="Produto.dc.html">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><span style="font-weight: 700; font-size: 17px">Mateus</span><span style="font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 10px; background: #DBEAFE; color: #1E40AF">TILÁPIA</span></div>
+<div style="font-size: 12.5px; color: {{accent}}; font-weight: 600">O chamado do peixe · Mateus 9:9</div>
+<div style="font-size: 13px; color: #6B645C; line-height: 1.4">[Ingredientes vindos do cadastro do Gestor]</div>
+<div style="font-weight: 700; font-size: 15px; margin-top: 2px">R$ [PREÇO]</div>
+</div>
+<div style="width: 96px; height: 96px; flex: none; border-radius: 12px; background: #FFE3D6; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #6B645C; text-align: center">Foto do lanche</div>
+</a>
+</section>
+
+<a href="Sacola.dc.html" style="position: absolute; left: 16px; right: 16px; bottom: 24px; height: 60px; padding: 0 18px; border-radius: 18px; background: {{accent}}; color: #FFFFFF; display: flex; align-items: center; justify-content: space-between; text-decoration: none; font-weight: 700; font-size: 16px; box-shadow: 0 10px 30px rgba(194,65,12,.30)">
+<span style="display: flex; align-items: center; gap: 10px"><span style="min-width: 28px; height: 28px; border-radius: 14px; background: #FFFFFF; color: {{accent}}; display: inline-flex; align-items: center; justify-content: center; font-size: 14px">2</span>Ver sacola</span>
+<span>R$ [TOTAL]</span>
+</a>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#C2410C","options":["#C2410C","#D9480F","#B45309","#1F6E52"]},"$preview":{"width":390,"height":1980}}'>
+class Component extends DCLogic {
+slidesData() {
+return [
+{ tag: 'PROMOÇÃO', titulo: '[Lanche] por R$ [POR]', sub: 'De R$ [DE] · válido até [DATA]', cta: 'Pedir', link: 'Produto.dc.html', foto: 'Foto do lanche em promoção' },
+{ tag: 'COMBO', titulo: 'Combo Amós', sub: 'Hambúrguer + batata + refrigerante', cta: 'Montar', link: 'Produto.dc.html', foto: 'Foto do combo' },
+{ tag: 'BEBIDAS', titulo: 'Drinks 0% álcool', sub: 'Feitos na casa, para brindar sem álcool', cta: 'Ver', link: 'Main.dc.html', foto: 'Foto dos drinks' },
+{ tag: 'SÓ NO SITE', titulo: 'Batata 100 g de cortesia', sub: 'Em todo pedido direto pelo site ou WhatsApp', cta: 'Pedir', link: 'Main.dc.html', foto: 'Foto da batata' },
+{ tag: 'PONTOS EMAÚS', titulo: '1 ponto a cada R$ 1', sub: 'Troque por produtos e retire no balcão', cta: 'Ver', link: 'Pontos.dc.html', foto: 'Arte dos pontos' }
+];
+}
+componentDidMount() {
+this.timer = setInterval(() => {
+const i = (this.state && this.state.i) || 0;
+this.setState({ i: (i + 1) % this.slidesData().length });
+}, 4000);
+}
+componentWillUnmount() { clearInterval(this.timer); }
+renderVals() {
+const accent = this.props.accent ?? '#C2410C';
+const i = (this.state && this.state.i) || 0;
+return {
+accent,
+slides: this.slidesData().map((s, k) => ({ ...s, on: k === i })),
+dots: this.slidesData().map((s, k) => ({ label: 'Destaque ' + (k + 1), w: k === i ? '22px' : '6px', c: k === i ? accent : '#E3D3C4', go: () => this.setState({ i: k }) }))
+};
+}
+}
+
+</script>
+</body>
+</html>

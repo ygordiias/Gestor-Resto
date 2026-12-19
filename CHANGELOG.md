@@ -4,6 +4,37 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Corrigido (cozinha)
+- Cronômetro da Cozinha, Bar e Churrasqueira conta por envio: item novo numa mesa já aberta ganha cartão próprio e começa do zero (antes herdava o tempo da abertura da mesa ou comanda, e já chegava atrasado). O horário é gravado pelo servidor (`sent_to_kitchen_at`). Pedido de plataforma conta da entrada no Gestor, e o cartão mostra também a hora em que o cliente pediu no app.
+- O servidor grava a hora em que cada item ficou pronto (`ready_at`), para um futuro relatório de tempo de preparo.
+
+### Corrigido (Cardápio)
+- Preço de venda e custo aceitam vírgula: "38,90" salva R$ 38,90 (antes virava R$ 38). Valor inválido, preço zero ou custo negativo mostram aviso e não salvam. A janela de editar produto rola no celular, para o botão Salvar ficar ao alcance.
+
+### Corrigido (loja online)
+- Entrega e Retirada sempre visíveis na sacola quando a entrega está ligada, com aviso de bairro não atendido, tempo por bairro, pedido mínimo e maior troco (Configurações › Entrega). Endereço, pagamento e troco aparecem no caixa e na pré-conta.
+- `/pedir` em seções por categoria, com barra fixa que acompanha a rolagem, card enxuto e folha do produto nova (adicionais com + e −, mínimo e máximo). Ordem das categorias no Cardápio do Gestor.
+- Cartão "Seu pedido em andamento" no topo do `/pedir` e botão "Copiar link" na confirmação. O link de acompanhar agora segue os itens da cozinha (antes ficava em "Recebido" até o fechamento).
+- Promoção ativa do cardápio próprio aparece no `/pedir` com preço riscado (antes só era descontada no pedido).
+- Telefone obrigatório e válido no pedido online, com máscara. Caixa e admin veem no pedido e abrem o WhatsApp do cliente. `/privacidade` ganhou a seção de pedidos online.
+- `GET /orders/open`, `/orders/{id}`, `/orders/table/{id}` e `/tables/{id}/tabs` não entregam mais telefone, endereço e troco para garçom, cozinha, bar e churrasqueira (antes só a tela escondia).
+- Telefone mascarado nos logs.
+- Chave "Mostrar na loja online" por produto no Cardápio, com filtro "Só o que aparece na loja". Adicionais e escolhas não aparecem mais sozinhos no `/pedir`, só dentro do lanche, e categoria sem produto na loja não vira aba.
+- `backend/scripts/diagnostico_cardapio_site.py`: lista adicionais, itens de teste, duplicados e nomes sem acento, sem alterar o banco.
+- Telefone e endereço dos pedidos online são apagados sozinhos 90 dias depois do pedido; nas reservas, nome, telefone e observações, 90 dias depois da data (`backend/retencao.py`).
+- Caixa avisa na hora, com som e cartão na tela, quando chega pedido do site ou de plataforma. Se a conexão cair, a lista é buscada de novo ao reconectar.
+
+### Privacidade (LGPD)
+- O site e o sistema não enviam mais dados de navegação para terceiros: saíram o PostHog, os scripts e o plugin "visual-edits" da plataforma de desenvolvimento usada no início e o Google Fonts (fontes agora embutidas com `@fontsource`).
+
+### Adicionado (loja online: base do pedido direto)
+- Preço no site (delivery próprio) por produto: o site e o pedido do site usam esse preço; salão, garçom e caixa, o preço de venda. "Acompanha no site": a batata 100 g entra a R$ 0,00 em cada lanche do pedido direto, baixa no estoque e aparece na cozinha; o site escreve "Acompanha batata 100 g". Cardápio e CMV mostram os dois preços, e a margem Web/WhatsApp considera o preço do site e o custo da batata.
+- Adicionais e escolhas por produto (Cardápio › Escolhas): grupos obrigatórios ou opcionais, acréscimo em R$, grupo que só aparece com uma opção, produto que baixa no estoque. Modelos "Lanche com batata" (bebida opcional a R$ 6,00) e "Como você quer?" (só o lanche / + batata / + batata + refri, como na 99 e no iFood) com o refrigerante escolhido do cadastro; refri sem saldo não aparece no site. No site, a folha do produto pede as escolhas e a observação para a cozinha; o servidor confere e calcula o preço. Cozinha, bar, churrasqueira, caixa e a pré-conta mostram as escolhas.
+- Configurações › Entrega: bairros atendidos e a taxa de cada um. No site, a entrega pede o bairro e cobra a taxa dele; sem bairro cadastrado, só retirada. O pedido guarda cópia do bairro e da taxa.
+- Site: depois de confirmar o pedido, o cliente vai para a tela de confirmação (antes podia voltar para o cardápio ao esvaziar a sacola). O status dos itens na confirmação aparece em português.
+- Configuração pública sem dados fixos no código (WhatsApp, taxa de entrega e nome da loja só das Configurações). Sem WhatsApp da loja, a confirmação do pedido não mostra o botão do WhatsApp.
+- Configurações › Funcionamento: um só horário da loja para o pedido pelo site e para as reservas, com datas fechadas e a situação escrita ("Aberto agora · fecha…" / "Fechado agora · abre…"). Fora do horário o site avisa e não recebe pedido. O horário que já estava nas reservas foi aproveitado; a tela Reservas passa a só mostrá-lo.
+
 ### Segurança (pedido do site)
 - Acompanhar pedido só pelo link secreto (aleatório); o código `EM-0001` deixou de mostrar itens e total de qualquer pedido. Link antigo mostra "Peça o link do seu pedido pelo WhatsApp."
 - Cardápio público só com os campos do site (sem campos internos).

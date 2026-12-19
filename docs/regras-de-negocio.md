@@ -186,7 +186,7 @@ Fonte: `reservations.py`, `server.py` (`/api/reservations`, `/api/public/reserva
 
 - **Agenda interna:** a equipe registra nome, telefone (opcional, com DDD: 10 a 13 dígitos), data, hora, pessoas, **ambiente** (Salão, Área externa, Calçada; obrigatório), mesa (opcional) e observação. Não dá para reservar em data passada.
 - **Página pública `/reservar`** (link da bio): sem login. Nome, telefone (WhatsApp, obrigatório, 10 a 13 dígitos), pessoas, ambiente, data e horário (só dias e horários de funcionamento), observações e consentimento. O cliente escolhe o ambiente, nunca a mesa. Entra como **Pendente**. A página mostra a tolerância acima do botão e, depois de salvar, "Reserva enviada! Lembre-se: tolerância de N minutos. Vamos confirmar pelo WhatsApp." e o botão "Avisar no WhatsApp do EMAÚS" (número das Configurações; sem número salvo, o botão não aparece).
-- **Horário de funcionamento:** vem das configurações de reservas (o admin edita na tela Reservas), nunca do código. Fechamento depois da meia-noite pertence à mesma noite (sexta 19h–01h). Horários oferecidos a cada `slot_interval_minutes` (padrão 30), da abertura até `last_slot_before_close_minutes` antes de fechar (padrão 60). Datas fechadas ficam numa lista. Pelo site: até 30 dias à frente, 2 h de antecedência e até 30 pessoas (configurável). Sem horário salvo, a página fica fechada.
+- **Horário de funcionamento:** é o horário único da loja (Configurações › Funcionamento, só admin), o mesmo do pedido pelo site; nunca vem do código. A tela Reservas só o mostra. Fechamento depois da meia-noite pertence à mesma noite (sexta 19h–01h). Horários oferecidos a cada `slot_interval_minutes` (padrão 30), da abertura até `last_slot_before_close_minutes` antes de fechar (padrão 60). Datas fechadas ficam numa lista. Pelo site: até 30 dias à frente, 2 h de antecedência e até 30 pessoas (configurável). Sem horário salvo, a página fica fechada.
 - **Noite de operação:** a lista da equipe agrupa a madrugada com a noite anterior (a reserva de sábado 00h00 aparece na sexta, marcada "madrugada").
 - **Quem faz o quê:** admin, caixa e garçom criam, editam e marcam **Chegou**. **Aprovar**, **Recusar**, **Cancelar** e **Não compareceu** só admin e caixa (garçom 403).
 - **Status:** Pendente → Confirmada (aprovar, escolhendo a mesa) ou Recusada (motivo obrigatório). Confirmada → Chegou, Cancelada ou Não compareceu. Recusada, Chegou, Cancelada e Não compareceu são finais. Na tela o status aparece sempre escrito, com ícone.
@@ -236,6 +236,7 @@ Itens cancelados antes da baixa nunca têm baixa.
 - **Unidade do ingrediente** (opcional: g, kg, ml, L, un): a quantidade é convertida para a unidade do insumo (150 g num insumo em kg baixa 0,15). Sem unidade (receitas antigas), vale a unidade do insumo, como antes. A receita só é salva com unidade compatível com o insumo. A mesma conversão vale no custo e na devolução.
 - Produto **sem receita**, mas com item de estoque ligado por `product_id`: baixa do próprio item.
 - Produto sem receita e sem estoque: nada acontece.
+- **Escolhas do item** (ex.: "+ batata + refri"): cada opção ligada a um produto do cadastro baixa esse produto do mesmo jeito (receita ou estoque próprio), na mesma quantidade do item. Ex.: 2 Amós "+ batata + refri" com Coca baixam 2 lanches, 2 batatas individuais e 2 Cocas. Cancelar o item com devolução devolve tudo.
 - Item de estoque **excluído** não recebe baixa nem devolução e não gera alerta.
 
 ### Saldo insuficiente: nunca bloqueia
@@ -252,6 +253,14 @@ Itens cancelados antes da baixa nunca têm baixa.
 ### Exclusão lógica (cardápio e estoque)
 
 - Só admin e superadmin (pelo token). Motivo obrigatório. Nada é apagado: o documento ganha `deleted`, `deleted_reason`, `deleted_by`, `deleted_at` e uma entrada em `deletion_history`; restaurar acrescenta outra entrada.
+- **Loja online (`backend/site_catalog.py`):** cada produto tem a chave "Mostrar na loja online" (`site_visible`, ligada por padrão). Desligado, sai do `/pedir` e continua no salão e no caixa.
+  - Produto ligado a uma escolha de outro produto, ou em categoria com nome de adicionais ("Adicionais", "Acréscimos", "Extras", "Complementos"), **nunca aparece sozinho**, mesmo com a chave ligada: só dentro do lanche. Vale também para bebida ligada como opção de combo.
+  - O pedido do site recusa esses itens avulsos.
+  - `scripts/diagnostico_cardapio_site.py` (só leitura) lista adicionais, prováveis itens de teste, duplicados e nomes sem acento.
+- **Loja em seções:** a ordem vem de Cardápio › Categorias (setas; `sort_order`), categoria sem produto na loja não aparece. Promoção ativa do canal "cardápio próprio" aparece com selo PROMO e preço riscado, com a mesma conta do pedido.
+- **Escolhas (`backend/product_options.py`):** cada grupo tem mínimo e máximo. Com máximo maior que 1, a mesma opção pode repetir (2x Bacon): soma no preço e baixa no estoque duas vezes.
+- **Acompanhar pedido:** o site guarda no aparelho só o link secreto, o número e a hora dos 3 últimos pedidos. Somem 2 h depois de entregue/cancelado e, em qualquer caso, em 24 h. Enquanto o pedido está aberto, o andamento do link vem dos itens da cozinha.
+- **Telefone no pedido online (`backend/telefone.py`):** obrigatório, celular (9 dígitos) ou fixo (8 dígitos) com DDD que existe; guardado só com dígitos. Caixa e admin veem no pedido, com botão do WhatsApp; garçom, cozinha, bar, churrasqueira e o link de acompanhar não recebem. Pedido antigo sem telefone continua igual.
 - Produto excluído some do cardápio, do PDV, do site/bot (`/public/cardapio`), das vendas pelo caixa, do consumo de funcionários e do CMV. Pedidos antigos guardam nome e preço, então os relatórios não mudam.
 - Insumo usado em receita mostra quais produtos o usam e pede confirmação. Excluído, ele sai das listas e alertas e deixa de receber baixa; as receitas continuam com o último custo dele e aparecem como "receita incompleta: <insumo> (excluído)".
 - Custo unitário do estoque tem até 4 casas (R$ 0,0420 por grama).
@@ -277,7 +286,7 @@ Regras puras em `cmv.py`.
 - **Custo da receita** = soma de (quantidade convertida para a unidade do insumo × `unit_cost`).
 - **Receita incompleta:** ingrediente com insumo excluído (mantém o último custo, nome com "(excluído)"), inexistente, com custo 0 ou unidade incompatível (esses três entram com custo 0) e aparece em `incomplete_ingredients` com o nome. Receita cujo total dá 0 fica "sem custo".
 - **Sem custo:** `cost`, lucro e margens vêm `null` ("—" na tela) e o produto fica fora de CMV médio, margem média e mais lucrativo. Os cards mostram "X de N com custo". Não existe mais "margem 100%" para quem não tem custo.
-- **Margem por canal** (Salão, Web/WhatsApp, 99, iFood) = preço − taxa da plataforma configurada no Financeiro − custo, em R$ e % do preço. Os 10% de serviço ficam de fora.
+- **Margem por canal** (Salão, Web/WhatsApp, 99, iFood) = preço − taxa da plataforma configurada no Financeiro − custo, em R$ e % do preço. Os 10% de serviço ficam de fora. Web/WhatsApp usa o preço do site (se preenchido) e soma o custo da batata inclusa.
 - `GET /api/recipes/unit-check` lista receitas antigas com quantidade suspeita (ex.: 150 sem unidade num insumo em kg). Nada é corrigido automaticamente.
 - A **ficha técnica** (`technical_sheets`, modo de montagem) é separada da **receita de custo** (`recipes`). Só a receita entra no CMV e na baixa.
 
@@ -303,13 +312,57 @@ Fonte: `employee_credit.py`. Tela: Caixa › "Consumo de funcionários".
 Fonte: `server.py` (`create_public_order`, `generate_order_code`).
 
 - Código sequencial `EM-0001`, `EM-0002`... para a equipe e para o cliente falar do pedido. Preço e nome sempre do cadastro (o que vem do navegador é ignorado).
-- Entrega exige endereço. A taxa de entrega vem de `settings.public_config.delivery_fee` (padrão R$ 5,00). Sem 10%.
+- **Entrega ou retirada.** Entrega exige endereço e um **bairro** da lista de Configurações › Entrega (só admin cadastra, edita, desativa e exclui). A taxa de entrega é a do bairro; o valor enviado pelo navegador é ignorado. Cada bairro pode ter um tempo estimado. Na mesma tela ficam a chave da entrega, o pedido mínimo (só produtos, sem a taxa) e o maior troco que o motoboy leva; o servidor confere tudo. Entrega desligada ou sem nenhum bairro ativo, o site oferece **só retirada**, que nunca depende de bairro. Sem 10%.
+- O pedido guarda uma cópia do bairro (`delivery_zone: {id, name, eta_minutes}`) e da taxa (`delivery_fee`): mudar a taxa ou excluir o bairro depois não altera pedidos feitos.
+- Nome da loja, WhatsApp e endereço da `GET /api/public/config` vêm só das Configurações. Sem WhatsApp da loja, a confirmação do pedido não mostra o botão do WhatsApp (e avisa no console do navegador).
 - O pedido vai direto para cozinha e bar e avisa o caixa (`new_online_order`).
 - O cliente acompanha pelo **link secreto** (`tracking_token`, aleatório, 22 caracteres), que mostra itens, status e total, sem nome, telefone ou endereço. O código sequencial não abre nada: link antigo ou inventado mostra "Peça o link do seu pedido pelo WhatsApp."
 - Limite por IP: 10 pedidos por hora e 120 consultas do acompanhar a cada 10 min (só o hash do IP vai para o banco, por até 1 h).
-- O cardápio público só devolve nome, descrição, preço, foto, categoria e disponibilidade.
+- O cardápio público só devolve nome, descrição, preço, foto, categoria, disponibilidade e as escolhas (nome e acréscimo de cada opção).
+
+### Adicionais e escolhas do produto
+
+Fonte: `product_options.py`. Editor: Cardápio › botão **Escolhas** de cada produto (só admin).
+
+- Cada produto pode ter grupos de escolha. O grupo tem nome, se é **obrigatório**, quantas opções o cliente pode marcar ("escolhe até") e, se quiser, a opção de um grupo anterior que o faz **aparecer** (o grupo "Refrigerante" só aparece com "+ batata + refri").
+- Cada opção tem nome, **acréscimo em R$** (0,00 se não muda o preço), e o produto que ela **baixa no estoque** (opcional).
+- Dois modelos prontos:
+  - **"Lanche com batata"** (site): um grupo opcional "Quer bebida?" com as bebidas do cadastro a R$ 6,00 cada (o admin apaga as que não são refrigerante e ajusta os valores). A batata vem inclusa no lanche (ver "Preço do site e batata inclusa").
+  - **"Como você quer?"** (como na 99 e no iFood): "Só o lanche / + batata / + batata + refri" e o grupo "Refrigerante". Os acréscimos ficam em branco para o admin preencher; as batatas são ligadas ao produto da batata individual.
+- "+ Bebida do cadastro" acrescenta uma bebida ligada ao produto, com o acréscimo da última bebida do grupo. "Copiar de outro produto" repete as escolhas em outro hambúrguer.
+- **Refrigerante do estoque:** opção ligada a produto que controla estoque próprio (sem receita) e está com saldo zero ou negativo some do site. Se todas as opções de um grupo obrigatório somem, some também a opção que faz o grupo aparecer (sem refri com saldo, o site oferece só "Só o lanche" e "+ batata"). Grupo obrigatório sem nenhuma opção e sem condição tira o produto do site.
+- **Preço:** produto + acréscimos, sempre do cadastro. Promoção do cardápio vale para o preço do produto; os acréscimos somam por cima.
+- O servidor confere tudo de novo: obrigatório sem escolha, escolha a mais, opção que acabou e escolha em grupo que não aparece são recusados com a mensagem escrita (ex.: "Escolha uma opção em “Refrigerante” (Amós)").
+- **Observação para a cozinha:** até 140 letras por item, no site.
+- O item do pedido guarda a cópia das escolhas (`options`: grupo, opção, acréscimo, produto do estoque) e `options_total`. Mudar o cadastro depois não altera pedidos feitos.
+- Cozinha, bar, churrasqueira, caixa e a pré-conta impressa mostram as escolhas por grupo ("Como você quer?: + batata + refri", "Refrigerante: Coca-Cola lata") e a observação. O acompanhar do cliente mostra os nomes das opções.
+- Ainda não: escolhas no lançamento do garçom e no Caixa (o item sai sem escolhas, como antes), e o custo das opções no CMV.
+
+### Preço do site e batata inclusa
+
+- **Preço no site (delivery próprio)**, em Cardápio › Editar, opcional. Vazio: o site usa o preço de venda. O cardápio público, o pedido do site e o cálculo do servidor usam o preço do site; salão, garçom e caixa continuam com o preço de venda. Promoção do canal "cardápio" é calculada sobre o preço do site.
+- **Acompanha no site (incluso no preço)**, em Cardápio › Editar, por produto (ex.: Batata 100 g). Em cada lanche do pedido direto, o servidor acrescenta esse produto a R$ 0,00 como "Acompanha: Batata 100 g": baixa no estoque e aparece na cozinha, na pré-conta e no acompanhar. O site escreve "Acompanha batata 100 g". Nunca nos pedidos do salão, garçom, caixa ou plataformas.
+- **CMV:** o canal Web/WhatsApp usa o preço do site e soma ao custo o custo do acompanhamento incluso; se o acompanhamento não tem custo cadastrado, a margem do canal fica em branco. Os outros canais seguem com o preço de venda.
+
+
+### Horário de funcionamento da loja
+
+- Um só horário para o pedido pelo site (entrega e retirada) e para as reservas: Configurações › Funcionamento (`GET/PUT /api/settings/store-hours`, só admin). Cada dia da semana abre e fecha num horário ou fica fechado; há uma lista de datas fechadas. Fechamento depois da meia-noite pertence à mesma noite (sexta 19h–01h).
+- Fora do horário o site mostra, escrito, "Fechado agora · abre <dia> às <hora>" e **não recebe pedido** (`POST /api/public/pedido` responde 409 com o mesmo texto). Aberto, `GET /api/public/config` traz `store_status` com "Aberto agora · fecha <dia> às <hora>".
+- Sem nenhum dia marcado, o site recebe pedidos a qualquer hora (como antes) e a página de reservas fica fechada.
+- O horário que já estava nas reservas virou o horário da loja, sem precisar preencher de novo. Ao salvar, ele é gravado também nas configurações de reservas, para um rollback do deploy continuar com o mesmo horário.
 
 ## Notas fiscais
 
 - `POST /api/invoices` só **registra** a nota com status `mock`: não há emissor fiscal integrado (NF-e/NFC-e).
 - O histórico (`/api/invoices/history`) busca o que existe no banco e não devolve o CPF.
+
+## Tempo da cozinha (KDS)
+
+- Cada **envio** de itens é um lote, com a hora gravada pelo servidor em cada item (`sent_to_kitchen_at`, `backend/kds_batches.py`). Cozinha e Churrasqueira mostram um cartão por lote; cor, "ATRASADO" e som usam a hora do lote. No Bar, cada bebida usa a hora do seu lote.
+- Limites: 30 min para mesa e balcão, 45 min para pedido online. Atenção a partir de 70% do limite.
+- Abrir a mesa ou a comanda não conta tempo. Avançar um cartão mexe só nos itens daquele envio.
+- Pedido de plataforma conta de quando **entrou no Gestor**. A hora do app aparece no cartão só como informação.
+- Item antigo, sem o campo: usa a hora de criação do item e, na falta dela, a do pedido, com "(estimado)" no cartão. Nada é reescrito no banco.
+- Hora de **pronto** por item (`ready_at`), gravada pelo servidor na primeira vez que o item fica pronto (ou entregue, se pular essa etapa). Voltar para "em preparo" apaga a hora. O lote fica pronto com o último item (`kds_batches.batch_ready_at`). Pedido que a plataforma deu como pronto não tem a hora: não foi medido na cozinha.
+- Relatório de tempo de preparo ainda não existe. Quando existir, deve usar `kds_batches.sent_at` e `ready_at`, as mesmas regras das telas.

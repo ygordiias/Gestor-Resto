@@ -2,6 +2,7 @@
 Gestor Restô - Sistema de Gestão para Restaurante
 Backend FastAPI com Socket.IO para comunicação em tempo real
 """
+import asyncio
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
@@ -19,7 +20,7 @@ import re
 import math
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict, field_validator
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 import uuid
 from datetime import datetime, timezone, timedelta
 from passlib.context import CryptContext
@@ -27,6 +28,7 @@ from jose import JWTError, jwt
 from enum import Enum
 from bootstrap import ensure_initial_superadmin, require_cors_origins, require_secret_key
 import nostfood_integration as nostfood
+import kds_batches
 import kds_cancel
 import order_billing as billing
 import taxa_servico
@@ -41,6 +43,12 @@ import kiosk_sessions
 import promotions
 import reservations
 import reservations_notify
+import retencao
+import site_catalog
+import store_hours
+import telefone
+import delivery_zones
+import product_options
 import sobre
 import cmv
 
@@ -96,6 +104,9 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(level
 logger = logging.getLogger(__name__)
 
 # ==================== STARTUP: validação real do MongoDB ====================
+_background_tasks = {}  # referência às tarefas em segundo plano (sem ela, o Python pode descartá-las)
+
+
 @app.on_event("startup")
 async def startup_validate_db():
     """Valida conexão com MongoDB no startup. Se falhar, para o servidor."""
@@ -127,6 +138,9 @@ async def startup_validate_db():
         # Índices de vendas, pagamentos, notas e caixa (db_indexes.py).
         # Uma falha só fica no log: não derruba o servidor.
         await db_indexes.ensure_indexes(db, logger)
+
+        # Telefone e endereço vencidos (90 dias, retencao.py). Roda em segundo plano.
+        _background_tasks["retencao"] = asyncio.create_task(retencao.rodar_sempre(lambda: db, logger))
 
     except Exception as e:
         # Só o tipo do erro: a mensagem do driver pode conter o endereço do banco.
@@ -256,6 +270,9 @@ class Category(CategoryBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+class CategoryOrder(BaseModel):
+    ids: List[str] = Field(min_length=1, max_length=200)
+
 class ProductBase(BaseModel):
     name: str
     description: Optional[str] = None
@@ -269,6 +286,17 @@ class ProductBase(BaseModel):
     # Item de balcão (água, trufa...): entregue na hora, não vai para Cozinha,
     # Bar nem Churrasqueira e não paga os 10% (order_billing.fee_base_cents).
     counter_item: bool = False
+    # Adicionais e escolhas (product_options.py). Vazio: produto sem escolhas, como antes.
+    option_groups: List[dict] = []
+    # Pedido direto (site/WhatsApp): preço próprio (vazio = preço do salão) e acompanhamento
+    # incluso nesse preço (ex.: batata 100 g), que entra no pedido a R$ 0,00 e baixa no estoque.
+    site_price: Optional[float] = None
+    site_side_product_id: Optional[str] = None
+    # Mostrar na loja online (site_catalog.py). Adicional nunca aparece sozinho, mesmo ligado.
+    site_visible: bool = True
+    # Destaque no site: entra no carrossel do topo da loja, com o texto curto do selo (ex.: PROMOÇÃO).
+    site_featured: bool = False
+    site_featured_label: Optional[str] = None
 
 class Product(ProductBase):
     model_config = ConfigDict(extra="ignore")
@@ -673,8 +701,7 @@ async def revoke_user_sessions(user_id: str, current_user: dict = Depends(requir
 # ==================== CATEGORY ROUTES ====================
 @api_router.get("/categories", response_model=List[dict], dependencies=[Depends(require_role(STAFF_ROLES))])
 async def get_categories():
-    categories = await db.categories.find({}, {"_id": 0}).to_list(100)
-    return categories
+    return site_catalog.in_order(await db.categories.find({}, {"_id": 0}).to_list(100))
 
 @api_router.post("/categories", response_model=dict)
 async def create_category(category_data: CategoryBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
@@ -683,6 +710,16 @@ async def create_category(category_data: CategoryBase, current_user: dict = Depe
     cat_dict["created_at"] = cat_dict["created_at"].isoformat()
     await db.categories.insert_one(cat_dict)
     return {k: v for k, v in cat_dict.items() if k != "_id"}
+
+@api_router.put("/categories/order")
+async def reorder_categories(data: CategoryOrder, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Ordem das seções na loja online e das categorias no Gestor: lista de ids, do primeiro ao último."""
+    known = {c["id"] for c in await db.categories.find({}, {"_id": 0, "id": 1}).to_list(None)}
+    if len(set(data.ids)) != len(data.ids) or not set(data.ids) <= known:
+        raise HTTPException(status_code=400, detail="A lista de categorias mudou. Atualize a página e tente de novo.")
+    for position, category_id in enumerate(data.ids):
+        await db.categories.update_one({"id": category_id}, {"$set": {"sort_order": position}})
+    return {"message": "Ordem salva"}
 
 @api_router.put("/categories/{category_id}")
 async def update_category(category_id: str, category_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
@@ -760,6 +797,14 @@ async def get_deleted_products():
     products = await db.products.find({"deleted": True}, {"_id": 0}).to_list(1000)
     return sorted(products, key=lambda p: p.get("deleted_at") or "", reverse=True)
 
+@api_router.get("/products/site-visibility", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+async def get_products_site_visibility():
+    """{product_id: {visible, reason, used_in}}: o que aparece sozinho na loja online agora e,
+    se não aparece, por quê. Mesma conta do cardápio público."""
+    products, reasons, used, _ = await _site_catalog()
+    return {p["id"]: {"visible": reasons[p["id"]] is None, "reason": reasons[p["id"]],
+                      "used_in": sorted(used.get(p["id"], []))} for p in products}
+
 @api_router.get("/products/{product_id}", dependencies=[Depends(require_role(STAFF_ROLES))])
 async def get_product(product_id: str):
     product = await db.products.find_one({"id": product_id}, {"_id": 0})
@@ -767,8 +812,122 @@ async def get_product(product_id: str):
         raise HTTPException(status_code=404, detail="Product not found")
     return product
 
+async def _checked_option_groups(groups, product_id: Optional[str] = None) -> list:
+    """Valida as escolhas do produto e confere se os produtos ligados existem."""
+    try:
+        groups = product_options.normalize_groups(groups)
+    except product_options.OptionsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    for pid in product_options.linked_product_ids(groups):
+        if pid == product_id:
+            raise HTTPException(status_code=422, detail="Uma opção não pode consumir o próprio produto")
+        if not await db.products.find_one({"id": pid, **NOT_DELETED}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=422, detail="Uma opção está ligada a um produto que não existe mais")
+    return groups
+
+
+async def _option_availability(product_ids) -> dict:
+    """{product_id: pode sair}: produto à venda e, se controla estoque próprio (sem
+    receita, ex.: refrigerante), com saldo maior que zero. Usado nas escolhas do site."""
+    out = {}
+    for pid in set(product_ids):
+        product = await db.products.find_one({"id": pid}, {"_id": 0})
+        ok = _sellable(product)
+        recipe = await db.recipes.find_one({"product_id": pid}, {"_id": 0}) if ok else None
+        if ok and not (recipe and recipe.get("ingredients")):
+            own = await db.stock.find_one({"product_id": pid, **NOT_DELETED}, {"_id": 0})
+            if own is not None and float(own.get("quantity") or 0) <= 0:
+                ok = False
+        out[pid] = ok
+    return out
+
+
+SITE_FEATURED_LABEL_MAX = 20
+
+
+async def _site_catalog(with_groups: bool = True):
+    """(produtos, {id: motivo ou None}, {id: [onde é escolha]}, {id: escolhas públicas}).
+    with_groups=False: só a chave e os adicionais, sem conferir o saldo das opções."""
+    products = await db.products.find(
+        NOT_DELETED, _projection(PUBLIC_PRODUCT_FIELDS + SITE_PRODUCT_FIELDS)).to_list(None)
+    categories = await db.categories.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(None)
+    used = site_catalog.used_in(products)
+    addon_categories = site_catalog.addon_category_ids(categories)
+    reasons = {p["id"]: site_catalog.hidden_reason(p, used, addon_categories) for p in products}
+    if not with_groups:
+        return products, reasons, used, {}
+    shown = [p for p in products if reasons[p["id"]] is None]
+    # Escolhas: só nome e acréscimo das opções que podem sair agora (sem custo nem estoque).
+    available = await _option_availability(
+        pid for p in shown for pid in product_options.linked_product_ids(p.get("option_groups")))
+    groups = {}
+    for p in shown:
+        groups[p["id"]] = product_options.public_groups(p.get("option_groups") or [], available)
+        if groups[p["id"]] is None:
+            reasons[p["id"]] = site_catalog.NO_OPTION
+    return products, reasons, used, groups
+
+
+async def _checked_site_fields(data: dict, product_id: Optional[str] = None) -> dict:
+    """Preço no site (vazio = preço do salão) e acompanhamento incluso no site."""
+    out = {}
+    if "site_price" in data:
+        raw = data["site_price"]
+        if raw in (None, ""):
+            out["site_price"] = None
+        else:
+            try:
+                price = round(float(str(raw).replace(",", ".")), 2)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="Preço no site inválido")
+            if price <= 0 or price > 100000:
+                raise HTTPException(status_code=422, detail="Preço no site deve ser maior que zero (ou deixe vazio)")
+            out["site_price"] = price
+    if "site_side_product_id" in data:
+        side = str(data["site_side_product_id"] or "").strip() or None
+        if side:
+            if side == product_id:
+                raise HTTPException(status_code=422, detail="O produto não pode acompanhar ele mesmo")
+            if not await db.products.find_one({"id": side, **NOT_DELETED}, {"_id": 0, "id": 1}):
+                raise HTTPException(status_code=422, detail="O acompanhamento escolhido não existe mais")
+        out["site_side_product_id"] = side
+    if "site_visible" in data:
+        if not isinstance(data["site_visible"], bool):
+            raise HTTPException(status_code=422, detail="Mostrar na loja online: use verdadeiro ou falso")
+        out["site_visible"] = data["site_visible"]
+    if "site_featured" in data:
+        out["site_featured"] = data["site_featured"] is True
+    if "site_featured_label" in data:
+        label = " ".join(str(data["site_featured_label"] or "").split())
+        if len(label) > SITE_FEATURED_LABEL_MAX:
+            raise HTTPException(status_code=422,
+                                detail=f"Texto do selo do destaque: no máximo {SITE_FEATURED_LABEL_MAX} letras")
+        out["site_featured_label"] = label or None
+    return out
+
+
+def _site_price(product: dict) -> float:
+    """Preço do pedido direto (site/WhatsApp): o do site, se preenchido; senão o do salão."""
+    site = product.get("site_price")
+    return float(site) if site not in (None, "") else float(product.get("price", 0) or 0)
+
+
+async def _site_side(product: dict) -> Optional[dict]:
+    """Produto que acompanha o lanche no site (ex.: batata 100 g), se ainda existe."""
+    side_id = product.get("site_side_product_id")
+    if not side_id:
+        return None
+    side = await db.products.find_one({"id": side_id}, {"_id": 0})
+    return side if side and not side.get("deleted") else None
+
+
 @api_router.post("/products", response_model=dict)
 async def create_product(product_data: ProductBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    product_data.option_groups = await _checked_option_groups(product_data.option_groups)
+    site = await _checked_site_fields(product_data.model_dump(
+        include={"site_price", "site_side_product_id", "site_visible", "site_featured", "site_featured_label"}))
+    for k, v in site.items():
+        setattr(product_data, k, v)
     product = Product(**product_data.model_dump())
     prod_dict = product.model_dump()
     prod_dict["created_at"] = prod_dict["created_at"].isoformat()
@@ -786,6 +945,9 @@ async def update_product(product_id: str, product_data: dict, current_user: dict
             raise HTTPException(status_code=422, detail="Custo inválido")
         if product_data["cost"] < 0:
             raise HTTPException(status_code=422, detail="Custo não pode ser negativo")
+    if "option_groups" in product_data:
+        product_data["option_groups"] = await _checked_option_groups(product_data["option_groups"], product_id)
+    product_data.update(await _checked_site_fields(product_data, product_id))
     if product_data:
         await db.products.update_one({"id": product_id}, {"$set": product_data})
     return {"message": "Product updated"}
@@ -971,10 +1133,10 @@ async def register_physical_tabs(data: TabRangeCreate, current_user: dict = Depe
 
 @api_router.get("/tables/{table_id}/tabs")
 async def get_table_tabs(table_id: str, current_user: dict = Depends(get_current_user)):
-    return await db.orders.find(
+    return orders_for(current_user, await db.orders.find(
         {"table_id": table_id, "is_closed": False, "tab_number": {"$ne": None}},
         {"_id": 0},
-    ).sort("tab_number", 1).to_list(1000)
+    ).sort("tab_number", 1).to_list(1000))
 
 @api_router.post("/tables/{table_id}/tabs")
 async def link_physical_tab(table_id: str, data: TabLinkCreate, current_user: dict = Depends(get_current_user)):
@@ -1034,21 +1196,26 @@ async def list_open_orders():
     return await db.orders.find({"is_closed": False}, {"_id": 0}).sort(
         [("created_at", 1), ("_id", 1)]).to_list(None)
 
-@api_router.get("/orders/open", dependencies=[Depends(require_role(STAFF_ROLES))])
-async def get_open_orders():
-    return await list_open_orders()
+def orders_for(user: dict, data):
+    """Pedido(s) para quem pediu: telefone, endereço e troco só para admin e caixa
+    (a mesma regra dos avisos em tempo real, emit_orders)."""
+    return data if user.get("role") in SOCKET_PII_ROLES else strip_customer_data(data)
 
-@api_router.get("/orders/table/{table_id}", dependencies=[Depends(require_role(STAFF_ROLES))])
-async def get_table_order(table_id: str):
+@api_router.get("/orders/open")
+async def get_open_orders(current_user: dict = Depends(require_role(STAFF_ROLES))):
+    return orders_for(current_user, await list_open_orders())
+
+@api_router.get("/orders/table/{table_id}")
+async def get_table_order(table_id: str, current_user: dict = Depends(require_role(STAFF_ROLES))):
     order = await db.orders.find_one({"table_id": table_id, "is_closed": False}, {"_id": 0})
-    return order
+    return orders_for(current_user, order)
 
-@api_router.get("/orders/{order_id}", dependencies=[Depends(require_role(STAFF_ROLES))])
-async def get_order(order_id: str):
+@api_router.get("/orders/{order_id}")
+async def get_order(order_id: str, current_user: dict = Depends(require_role(STAFF_ROLES))):
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    return order
+    return orders_for(current_user, order)
 
 async def _apply_counter_flags(items: list) -> None:
     """Marca os itens de balcão pelo cadastro do produto, nunca pelo que veio na requisição.
@@ -1066,6 +1233,12 @@ async def _apply_counter_flags(items: list) -> None:
         item["counter_item"] = item.get("product_id") in flagged
         if item["counter_item"] and item.get("status") in (None, "pending"):
             item["status"] = "delivered"
+
+
+async def _prepare_for_kds(items: list) -> None:
+    """Todo envio de itens passa por aqui: marca os de balcão e grava a hora do envio (kds_batches.py)."""
+    await _apply_counter_flags(items)
+    kds_batches.stamp(items)
 
 
 async def _apply_launch_promotions(items: list, channel) -> None:
@@ -1157,7 +1330,7 @@ async def cashier_add_items(order_id: str, data: CashierItems,
         raise HTTPException(status_code=409, detail="Pedido online: os itens vêm da plataforma")
     items, stock_warnings = await _items_from_catalog(data, current_user)
     await _apply_launch_promotions(items, promotions.order_channel(order))
-    await _apply_counter_flags(items)
+    await _prepare_for_kds(items)
     updated = await _append_items(order, items)
     await emit_order_updates(items)
     await emit_staff('order_updated', {"order_id": order_id})
@@ -1182,7 +1355,7 @@ async def create_counter_sale(data: CashierItems,
         "created_by": {"id": current_user.get("id"), "name": current_user.get("name")},
     })
     await _apply_launch_promotions(order["items"], promotions.order_channel(order))
-    await _apply_counter_flags(order["items"])
+    await _prepare_for_kds(order["items"])
     order.update(billing.totals(order))
     order.update(await order_numbers.assign(db))
     await db.orders.insert_one(order)
@@ -1228,7 +1401,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
         for item in items:
             item["created_at"] = item["created_at"].isoformat()
         await _apply_launch_promotions(items, promotions.order_channel(existing_order))
-        await _apply_counter_flags(items)
+        await _prepare_for_kds(items)
 
         extra = {}
         # Preserva waiter se pedido ainda nao tem
@@ -1238,7 +1411,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
 
         # Emit events for kitchen and bar
         await emit_order_updates(items)
-        return {**updated_order, "stock_warnings": stock_warnings}
+        return {**orders_for(current_user, updated_order), "stock_warnings": stock_warnings}
     
     # Create new traditional order only if table has no active physical tabs.
     if order_data.tab_number is None:
@@ -1264,7 +1437,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
     for item in order_dict["items"]:
         item["created_at"] = item["created_at"].isoformat()
     await _apply_launch_promotions(order_dict["items"], promotions.order_channel(order_dict))
-    await _apply_counter_flags(order_dict["items"])
+    await _prepare_for_kds(order_dict["items"])
     order_dict.update(billing.totals(order_dict))
     order_dict["billing_version"] = 0
 
@@ -1315,7 +1488,7 @@ async def create_online_order(
         items_out.append(oi)
     # Promoção só no "Outro" (balcão); iFood/99 têm o preço da plataforma.
     await _apply_launch_promotions(items_out, promotions.order_channel({"source": "online", "platform": platform}))
-    await _apply_counter_flags(items_out)
+    await _prepare_for_kds(items_out)
 
     subtotal = sum(i["unit_price"] * i["quantity"] for i in items_out)
 
@@ -1390,6 +1563,8 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
         if item["id"] == item_id:
             previous_status = item["status"]
             item["status"] = status_data["status"]
+            if item["status"] != previous_status:
+                kds_batches.mark_status(item, item["status"])
             target_item = item
             break
     
@@ -1403,7 +1578,7 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
         if nostfood.is_nostfood(order):
             await nostfood.safe_deduct(order, target_item)  # falha vira pendência, não trava o KDS
         else:
-            await deduct_stock(target_item["product_id"], target_item["quantity"])
+            await deduct_item_stock(target_item, target_item["quantity"])
             target_item["stock_deducted"] = True
     
     await db.orders.update_one({"id": order_id}, {"$set": {"items": order["items"]}})
@@ -2268,7 +2443,7 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
     stock_restored = False
     if stock_was_deducted and restore_flag:
         try:
-            await restore_stock(item["product_id"], cancel_qty, order_code=order.get("id", ""))
+            await restore_item_stock(item, cancel_qty, order_code=order.get("id", ""))
             stock_restored = True
         except Exception as e:
             logger.exception(f"[CANCEL-ITEM] falha ao devolver estoque: {e}")
@@ -2343,7 +2518,7 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
         if stock_restored:
             # Nada foi cancelado: desfaz a devolução de estoque feita acima.
             try:
-                await deduct_stock(item["product_id"], cancel_qty, order_code=order.get("id", ""))
+                await deduct_item_stock(item, cancel_qty, order_code=order.get("id", ""))
             except Exception:
                 logger.exception(f"[CANCEL-ITEM] pedido={order_id}: falha ao desfazer a devolução de estoque")
         raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
@@ -2366,7 +2541,7 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
 
     return {
         "message": "Item cancelado",
-        "order": updated,
+        "order": orders_for(current_user, updated),
         "cancelled_qty": cancel_qty,
         "stock_restored": stock_restored,
         "authorized_by": admin.get("name"),
@@ -2401,7 +2576,7 @@ async def complete_online_order(
         if nostfood.is_nostfood(order):
             await nostfood.safe_deduct(order, item)  # falha vira pendência, não trava o caixa
             continue
-        await deduct_stock(item["product_id"], item["quantity"], order_code=order_id)
+        await deduct_item_stock(item, item["quantity"], order_code=order_id)
         item["stock_deducted"] = True
 
     closed_at = datetime.now(timezone.utc).isoformat()
@@ -2634,7 +2809,7 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
                 changed = True
                 continue
             try:
-                await deduct_stock(item["product_id"], item["quantity"], order_code=order.get("id", ""))
+                await deduct_item_stock(item, item["quantity"], order_code=order.get("id", ""))
                 item["stock_deducted"] = True
                 changed = True
             except Exception as e:  # noqa: BLE001 - a comanda já está fechada; a falha fica registrada
@@ -2778,7 +2953,7 @@ ADMIN_PHONE = "5516981214154"
 
 async def send_whatsapp_message(phone: str, message: str):
     """Preparação para envio via WhatsApp. Loga mensagem até API ser configurada."""
-    logger.info(f"[WHATSAPP → {phone}] {message}")
+    logger.info(f"[WHATSAPP → {telefone.mascarar(phone)}] {message}")
 async def check_stock_alert(stock_item_id: str):
     """Verifica se um item de estoque ficou abaixo do mínimo após baixa e emite alerta."""
     stock_item = await db.stock.find_one({"id": stock_item_id}, {"_id": 0})
@@ -3074,6 +3249,19 @@ async def restore_stock(product_id: str, quantity: int, order_code: str = ""):
     )
     await check_stock_alert(stock_item["id"])
     logger.info(f"[STOCK] Devolucao direta - Pedido {order_code or '-'} produto={product_id} x{quantity}")
+
+async def deduct_item_stock(item: dict, quantity, order_code: str = ""):
+    """Baixa do item do pedido: o produto e os produtos ligados às escolhas
+    (batata do combo, refrigerante escolhido). Item sem escolhas: igual a deduct_stock."""
+    for pid in product_options.stock_parts(item):
+        await deduct_stock(pid, quantity, order_code=order_code)
+
+
+async def restore_item_stock(item: dict, quantity, order_code: str = ""):
+    """Devolução inversa de deduct_item_stock."""
+    for pid in product_options.stock_parts(item):
+        await restore_stock(pid, quantity, order_code=order_code)
+
 
 @api_router.get("/stock", response_model=List[dict], dependencies=[Depends(require_role([UserRole.ADMIN]))])
 async def get_stock(stock_type: Optional[str] = None):
@@ -4369,11 +4557,15 @@ async def _platform_fee_pcts() -> dict:
 
 
 def _cmv_row(product: dict, recipe: Optional[dict], detail: Optional[dict], own_stock: Optional[dict],
-             fee_pcts: dict, category: Optional[dict]) -> dict:
+             fee_pcts: dict, category: Optional[dict], side: Optional[dict] = None) -> dict:
+    """side = {"name", "cost"} do acompanhamento incluso no site (custo None se sem custo)."""
     price = float(product.get("price", 0) or 0)
     origin = cmv.product_cost(product, recipe, detail, own_stock)
     cost = origin["cost"]
-    channels = cmv.channel_margins(price, cost, fee_pcts)
+    # Pedido direto: preço do site e o custo do acompanhamento incluso (batata 100 g).
+    channels = cmv.channel_margins(price, cost, fee_pcts,
+                                   site_price=_site_price(product),
+                                   site_extra_cost=(side or {}).get("cost") if side else 0.0)
     has_recipe = bool(recipe and recipe.get("ingredients"))
     return {
         "product_id": product["id"],
@@ -4382,6 +4574,9 @@ def _cmv_row(product: dict, recipe: Optional[dict], detail: Optional[dict], own_
         "category_name": (category or {}).get("name") or "Sem categoria",
         "category_icon": (category or {}).get("icon"),
         "sale_price": price,
+        "site_price": _site_price(product),
+        "site_price_set": product.get("site_price") not in (None, ""),
+        "site_side": side,
         "cost": cost,
         "has_cost": cost is not None,
         "cost_source": origin["cost_source"],
@@ -4407,7 +4602,15 @@ async def get_product_cmv(product_id: str, current_user: dict = Depends(get_curr
     detail = await _compute_recipe_cost(recipe) if recipe else None
     own_stock = await db.stock.find_one({"product_id": product_id, **NOT_DELETED}, {"_id": 0})
     category = await db.categories.find_one({"id": product.get("category_id")}, {"_id": 0})
-    return _cmv_row(product, recipe, detail, own_stock, await _platform_fee_pcts(), category)
+    side = None
+    side_product = await _site_side(product)
+    if side_product:
+        s_recipe = await db.recipes.find_one({"product_id": side_product["id"]}, {"_id": 0})
+        s_detail = await _compute_recipe_cost(s_recipe) if s_recipe else None
+        s_stock = await db.stock.find_one({"product_id": side_product["id"], **NOT_DELETED}, {"_id": 0})
+        side = {"name": side_product.get("name", ""),
+                "cost": cmv.product_cost(side_product, s_recipe, s_detail, s_stock)["cost"]}
+    return _cmv_row(product, recipe, detail, own_stock, await _platform_fee_pcts(), category, side)
 
 
 @api_router.get("/cmv/report")
@@ -4427,11 +4630,23 @@ async def cmv_report(current_user: dict = Depends(require_role([UserRole.ADMIN])
     own_stock = {s["product_id"]: s for s in stock_items if s.get("product_id") and not s.get("deleted")}
     categories = {c["id"]: c for c in await db.categories.find({}, {"_id": 0}).to_list(None)}
     fee_pcts = await _platform_fee_pcts()
-    rows = []
+    details = {}
     for p in products:
         recipe = recipe_map.get(p["id"])
-        detail = await _compute_recipe_cost(recipe, stock_by_id, names) if recipe else None
-        rows.append(_cmv_row(p, recipe, detail, own_stock.get(p["id"]), fee_pcts, categories.get(p.get("category_id"))))
+        details[p["id"]] = await _compute_recipe_cost(recipe, stock_by_id, names) if recipe else None
+    by_id = {p["id"]: p for p in products}
+
+    def side_of(p):
+        sp = by_id.get(p.get("site_side_product_id") or "")
+        if not sp:
+            return None
+        origin = cmv.product_cost(sp, recipe_map.get(sp["id"]), details.get(sp["id"]), own_stock.get(sp["id"]))
+        return {"name": sp.get("name", ""), "cost": origin["cost"]}
+
+    rows = []
+    for p in products:
+        rows.append(_cmv_row(p, recipe_map.get(p["id"]), details[p["id"]], own_stock.get(p["id"]), fee_pcts,
+                             categories.get(p.get("category_id")), side_of(p)))
     return rows
 
 # ==================== PRODUCTION ROUTES ====================
@@ -4714,7 +4929,7 @@ PUBLIC_RESERVATION_LIMIT_SECONDS = 3600  # por hora
 PUBLIC_MAX_PENDING_PER_PHONE = 2
 FORM_MIN_SECONDS = 4
 FORM_MAX_SECONDS = 2 * 3600
-PRIVACY_POLICY_VERSION = "2026-12-rascunho"
+PRIVACY_POLICY_VERSION = "2026-12-rascunho-2"
 
 
 def _reservation_or_400(data: dict) -> dict:
@@ -4730,9 +4945,25 @@ def _reservation_event(action: str, user: Optional[dict], **extra) -> dict:
             "by_id": user.get("id"), "by_name": user.get("name") or "Página de reservas", **extra}
 
 
+async def _store_hours() -> dict:
+    """Horário único da loja (store_hours.py). Sem o documento novo, vem das reservas."""
+    store_doc = await db.settings.find_one({"_id": "store_hours"}, {"_id": 0})
+    res_doc = None if store_doc else await db.settings.find_one({"_id": "reservations"}, {"_id": 0})
+    return store_hours.from_docs(store_doc, res_doc)
+
+
+async def _save_store_hours(hours: dict, user_name: Optional[str]) -> None:
+    """Grava o horário e o espelha nas reservas (a versão anterior lê de lá: rollback seguro)."""
+    stamp = {"updated_at": datetime.now(timezone.utc).isoformat(), "updated_by_name": user_name}
+    await db.settings.update_one({"_id": "store_hours"}, {"$set": {**hours, **stamp}}, upsert=True)
+    await db.settings.update_one({"_id": "reservations"}, {"$set": dict(hours)}, upsert=True)
+
+
 async def _reservation_settings() -> dict:
     doc = await db.settings.find_one({"_id": "reservations"}, {"_id": 0})
-    return reservations.settings_from_doc(doc)
+    settings = reservations.settings_from_doc(doc)
+    settings.update(await _store_hours())
+    return settings
 
 
 async def _reservation_table_or_400(table_id: Optional[str]) -> Optional[dict]:
@@ -4849,6 +5080,10 @@ async def save_reservation_settings(data: dict, current_user: dict = Depends(req
     await db.settings.update_one({"_id": "reservations"}, {"$set": {
         **settings, "updated_at": datetime.now(timezone.utc).isoformat(),
         "updated_by_name": current_user.get("name")}}, upsert=True)
+    if "schedule" in data or "closed_dates" in data:
+        # Telas antigas ainda mandam o horário por aqui: vale para a loja toda.
+        await _save_store_hours({"schedule": settings["schedule"], "closed_dates": settings["closed_dates"]},
+                                current_user.get("name"))
     return settings
 
 
@@ -5295,6 +5530,97 @@ async def get_settings(current_user: dict = Depends(require_role([UserRole.ADMIN
         "fiscal": fiscal_settings_view(fiscal),
     }
 
+@api_router.get("/settings/store-hours")
+async def get_store_hours(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Horário de funcionamento (delivery, retirada e reservas) e a situação agora."""
+    hours = await _store_hours()
+    return {**hours, "status": store_hours.status(hours)}
+
+
+@api_router.put("/settings/store-hours")
+async def save_store_hours(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    try:
+        hours = store_hours.normalize(data)
+    except store_hours.HoursError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await _save_store_hours(hours, current_user.get("name"))
+    return {**hours, "status": store_hours.status(hours)}
+
+
+# ---- Bairros e taxas de entrega (delivery_zones.py) ----
+async def _zone_name_taken(name: str, ignore_id: Optional[str] = None) -> bool:
+    key = delivery_zones.name_key(name)
+    for z in await db.delivery_zones.find({}, {"_id": 0, "id": 1, "name": 1}).to_list(1000):
+        if z.get("id") != ignore_id and delivery_zones.name_key(z.get("name", "")) == key:
+            return True
+    return False
+
+
+@api_router.get("/delivery-settings")
+async def get_delivery_settings(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    return await _delivery_settings()
+
+
+@api_router.put("/delivery-settings")
+async def update_delivery_settings(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Entrega ligada, pedido mínimo e maior troco do site."""
+    try:
+        rules = delivery_zones.normalize_settings(data, await _delivery_settings())
+    except delivery_zones.ZoneError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await db.settings.update_one({"_id": delivery_zones.SETTINGS_ID}, {"$set": {
+        **rules, "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_by_name": current_user.get("name")}}, upsert=True)
+    return rules
+
+
+@api_router.get("/delivery-zones")
+async def list_delivery_zones(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    zones = await db.delivery_zones.find({}, {"_id": 0}).to_list(1000)
+    zones.sort(key=lambda z: delivery_zones.name_key(z.get("name", "")))
+    return zones
+
+
+@api_router.post("/delivery-zones", status_code=201)
+async def create_delivery_zone(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    try:
+        zone = delivery_zones.normalize(data)
+    except delivery_zones.ZoneError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if await _zone_name_taken(zone["name"]):
+        raise HTTPException(status_code=409, detail="Esse bairro já está cadastrado")
+    now = datetime.now(timezone.utc).isoformat()
+    zone.update({"id": str(uuid.uuid4()), "created_at": now, "updated_at": now,
+                 "updated_by_name": current_user.get("name")})
+    await db.delivery_zones.insert_one(dict(zone))
+    return zone
+
+
+@api_router.put("/delivery-zones/{zone_id}")
+async def update_delivery_zone(zone_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    current = await db.delivery_zones.find_one({"id": zone_id}, {"_id": 0})
+    if not current:
+        raise HTTPException(status_code=404, detail="Bairro não encontrado")
+    try:
+        zone = delivery_zones.normalize(data, current)
+    except delivery_zones.ZoneError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if await _zone_name_taken(zone["name"], ignore_id=zone_id):
+        raise HTTPException(status_code=409, detail="Esse bairro já está cadastrado")
+    zone.update({"updated_at": datetime.now(timezone.utc).isoformat(), "updated_by_name": current_user.get("name")})
+    await db.delivery_zones.update_one({"id": zone_id}, {"$set": zone})
+    return {**current, **zone}
+
+
+@api_router.delete("/delivery-zones/{zone_id}")
+async def delete_delivery_zone(zone_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Pedidos antigos guardam cópia do bairro e da taxa: excluir não mexe neles."""
+    result = await db.delivery_zones.delete_one({"id": zone_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Bairro não encontrado")
+    return {"message": "Bairro excluído"}
+
+
 FISCAL_SECRET_FIELDS = ("taxApiKey",)
 
 def fiscal_settings_view(fiscal: Optional[dict]) -> dict:
@@ -5548,12 +5874,16 @@ class PublicOrderItem(BaseModel):
     name: str
     price: float
     quantity: int
+    # Escolhas do cliente {group_id: [option_id, ...]} e observação para a cozinha.
+    choices: Optional[Dict[str, List[str]]] = None
+    notes: Optional[str] = None
 
 class PublicOrderCreate(BaseModel):
     customer_name: str
-    customer_phone: str
+    customer_phone: Optional[str] = None  # obrigatório: conferido na rota, com mensagem clara
     delivery_type: str  # "retirada" | "delivery"
     address: Optional[str] = None
+    delivery_zone_id: Optional[str] = None  # bairro (delivery_zones); obrigatório na entrega
     payment_method: str  # "pix" | "card" | "cash"
     change_for: Optional[float] = None
     items: List[PublicOrderItem]
@@ -5573,6 +5903,9 @@ async def generate_order_code():
 # Campos do cardápio que o site pode ver (nada de custo, receita, estoque ou flags internas).
 PUBLIC_PRODUCT_FIELDS = ("id", "name", "description", "price", "image_url", "category_id", "is_available")
 PUBLIC_CATEGORY_FIELDS = ("id", "name", "icon")
+# Lidos do produto para montar o cardápio do site; não vão na resposta pública.
+SITE_PRODUCT_FIELDS = ("option_groups", "site_price", "site_side_product_id", "site_visible",
+                       "site_featured", "site_featured_label")
 # Limites por IP (só o hash do IP vai para o banco, por no máximo 1 h).
 PUBLIC_ORDER_LIMIT = (10, 3600)        # criar pedido: 10 por hora
 PUBLIC_TRACKING_LIMIT = (120, 600)     # acompanhar: 120 a cada 10 min (a tela atualiza a cada 15 s)
@@ -5594,22 +5927,34 @@ async def _public_limit(request: Request, bucket: str, limit: tuple) -> None:
         raise HTTPException(status_code=429, detail="Muitas tentativas. Espere alguns minutos e tente de novo.")
 
 
+async def _delivery_settings() -> dict:
+    return delivery_zones.settings_view(await db.settings.find_one({"_id": delivery_zones.SETTINGS_ID}, {"_id": 0}))
+
+
+async def _public_delivery_zones() -> list:
+    return delivery_zones.public_view(await db.delivery_zones.find({}, {"_id": 0}).to_list(1000))
+
+
 @api_router.get("/public/config")
 async def get_public_config():
-    """Configurações públicas do restaurante."""
-    config = await db.settings.find_one({"_id": "public_config"}, {"_id": 0})
-    if not config:
-        config = {
-            "restaurant_name": "Gestor Restô",
-            "whatsapp": "5516981214154",
-            "delivery_fee": 5.00,
-            "delivery_enabled": True,
-            "pickup_enabled": True,
-            "min_order": 15.00,
-            "open": True,
-            "hours": "18:00 - 23:00",
-        }
-    return config
+    """Configurações públicas da loja. Nada da loja fica no código: nome, WhatsApp,
+    endereço, bairros e taxas vêm das Configurações (vazio se não preenchido)."""
+    doc = await db.settings.find_one({"_id": "public_config"}, {"_id": 0}) or {}
+    zones = await _public_delivery_zones()
+    delivery = await _delivery_settings()
+    return {
+        "restaurant_name": doc.get("restaurant_name") or "",
+        "whatsapp": doc.get("whatsapp") or "",
+        "address": doc.get("address") or "",
+        "delivery_zones": zones,
+        # Entrega desligada ou sem bairro ativo: só retirada (Configurações › Entrega).
+        "delivery_enabled": delivery["enabled"] and bool(zones),
+        "delivery_min_order": delivery["min_order"],
+        "delivery_max_change": delivery["max_change"],
+        "pickup_enabled": True,
+        # Situação pelo horário único da loja (Configurações › Funcionamento).
+        "store_status": store_hours.status(await _store_hours()),
+    }
 
 @api_router.get("/public/cardapio/categorias")
 async def get_public_categories():
@@ -5620,77 +5965,147 @@ async def get_public_categories():
 @api_router.get("/public/cardapio")
 async def get_public_menu():
     """Retorna cardápio público (sem custo/margem)."""
-    products = await db.products.find(
-        {"is_available": True, **NOT_DELETED}, _projection(PUBLIC_PRODUCT_FIELDS)
-    ).to_list(500)
-    categories = await db.categories.find({}, _projection(PUBLIC_CATEGORY_FIELDS)).to_list(100)
-    return {"products": _only(products, PUBLIC_PRODUCT_FIELDS),
-            "categories": _only(categories, PUBLIC_CATEGORY_FIELDS)}
+    products, reasons, _, groups = await _site_catalog()
+    products = [p for p in products if reasons[p["id"]] is None]
+    # Promoção vigente do canal "cardapio": a mesma conta do pedido (_apply_launch_promotions).
+    promos = await db.promotions.find({"is_active": True}, {"_id": 0}).to_list(None)
+    moment = promotions.now_local()
+    public = []
+    for product, view in zip(products, _only(products, PUBLIC_PRODUCT_FIELDS)):
+        view["option_groups"] = groups[product["id"]]
+        # Preço do pedido direto e o que acompanha ("Acompanha batata 100 g").
+        view["price"] = _site_price(product)
+        best = promotions.best_for(promos, product, billing.cents(view["price"]), "cardapio", moment)
+        view["original_price"] = view["price"] if best else None
+        if best:
+            view["price"] = round(best[1] / 100, 2)
+        side = await _site_side(product)
+        view["accompaniment"] = product_options.side_label(side["name"]) if side else None
+        # Destaque no carrossel do topo (sem produto marcado, o carrossel não aparece).
+        view["featured"] = product.get("site_featured") is True
+        view["featured_label"] = (product.get("site_featured_label") or "DESTAQUE") if view["featured"] else None
+        public.append(view)
+    # Só as categorias com algum produto na loja (sem aba "Adicionais" vazia).
+    with_products = {p.get("category_id") for p in public}
+    categories = await db.categories.find(
+        {}, _projection(PUBLIC_CATEGORY_FIELDS + ("sort_order",))).to_list(100)
+    return {"products": public, "categories": _only(
+        [c for c in site_catalog.in_order(categories) if c.get("id") in with_products], PUBLIC_CATEGORY_FIELDS)}
 
 @api_router.post("/public/pedido")
 async def create_public_order(order_data: PublicOrderCreate, request: Request):
     """Cria pedido online — integra com sistema existente."""
     await _public_limit(request, "pedido", PUBLIC_ORDER_LIMIT)
+    store_status = store_hours.status(await _store_hours())
+    if not store_status["is_open"]:
+        raise HTTPException(status_code=409, detail=f"{store_status['label']}. Não estamos recebendo pedidos agora.")
     if not order_data.items:
         raise HTTPException(status_code=400, detail="Pedido deve ter pelo menos 1 item")
+    try:
+        customer_phone = telefone.normalizar(order_data.customer_phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
-    if order_data.delivery_type == "delivery" and not order_data.address:
-        raise HTTPException(status_code=400, detail="Endereço obrigatório para delivery")
+    if order_data.delivery_type not in ("delivery", "retirada"):
+        raise HTTPException(status_code=400, detail="Escolha entrega ou retirada")
+    zone = None
+    delivery_rules = await _delivery_settings()
+    if order_data.delivery_type == "delivery":
+        if not delivery_rules["enabled"]:
+            raise HTTPException(status_code=400, detail="No momento, só retirada no balcão")
+        if not (order_data.address or "").strip():
+            raise HTTPException(status_code=400, detail="Endereço obrigatório para entrega")
+        zone = next((z for z in await _public_delivery_zones() if z["id"] == order_data.delivery_zone_id), None)
+        if not zone:
+            raise HTTPException(status_code=400, detail="Escolha um bairro atendido pela entrega")
 
     # Preço e nome vêm SEMPRE do cadastro: o "price" e o "name" enviados pelo
     # navegador são ignorados. Produto inexistente ou indisponível é recusado.
-    products = []
+    # Escolhas e acréscimos também vêm do cadastro (product_options.resolve).
+    _, site_reasons, _, _ = await _site_catalog(with_groups=False)
+    products, selections, notes = [], [], []
     for item in order_data.items:
         if item.quantity < 1:
             raise HTTPException(status_code=400, detail="Quantidade inválida")
         product = await db.products.find_one({"id": item.product_id}, {"_id": 0})
-        if not _sellable(product):
+        # Adicional sozinho ou produto fora da loja também é recusado (sacola antiga, chamada direta).
+        if not _sellable(product) or site_reasons.get(item.product_id):
             raise HTTPException(status_code=400, detail="Produto indisponível no cardápio")
+        groups = product.get("option_groups") or []
+        try:
+            available = await _option_availability(product_options.linked_product_ids(groups))
+            selections.append(product_options.resolve(product.get("name") or "", groups, item.choices, available))
+            notes.append(product_options.clean_notes(item.notes))
+        except product_options.OptionsError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
         products.append(product)
 
     # Validar estoque usando items como dicts compatíveis com validate_stock
     stock_items = []
-    for item, product in zip(order_data.items, products):
-        stock_items.append(type('obj', (object,), {
-            'product_id': item.product_id,
-            'quantity': item.quantity,
-            'product_name': product.get("name") or item.product_id,
-        })())
+    for item, product, selected in zip(order_data.items, products, selections):
+        parts = product_options.stock_parts({"product_id": item.product_id, "options": selected})
+        if product.get("site_side_product_id"):
+            parts.append(product["site_side_product_id"])
+        for pid in parts:
+            stock_items.append(type('obj', (object,), {
+                'product_id': pid,
+                'quantity': item.quantity,
+                'product_name': product.get("name") or item.product_id,
+            })())
     # Falta de saldo não recusa o pedido do site (só registra no log).
     for warning in (await validate_stock(stock_items)) or []:
         logger.warning("[STOCK] pedido do site: %s", warning)
 
-    # Gerar código do pedido
-    order_code = await generate_order_code()
-
     # Montar items no formato do sistema existente
     order_items = []
-    for item, product in zip(order_data.items, products):
+    for item, product, selected, note in zip(order_data.items, products, selections, notes):
+        side = await _site_side(product)
+        if side:
+            # Acompanhamento incluso no preço do site (batata 100 g): R$ 0,00, baixa no estoque.
+            selected = selected + [product_options.included_side(side)]
         order_items.append({
             "id": str(uuid.uuid4()),
             "product_id": item.product_id,
             "product_name": product.get("name") or item.product_id,
             "quantity": item.quantity,
-            "unit_price": float(product.get("price", 0) or 0),
+            # Preço do pedido direto (site/WhatsApp); vazio = preço do salão.
+            "unit_price": _site_price(product),
             "type": product.get("type", "food"),
             "status": "pending",
-            "notes": None,
+            "notes": note,
+            # Cópia das escolhas (nome, acréscimo, produto que baixa no estoque).
+            "options": selected,
+            "options_total": product_options.options_total(selected),
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
     # Cardápio próprio: promoção do canal "cardapio" sobre o preço do cadastro.
     await _apply_launch_promotions(order_items, "cardapio")
-    await _apply_counter_flags(order_items)
+    await _prepare_for_kds(order_items)
+    # Acréscimos das escolhas somam depois da promoção (a promoção vale para o lanche).
+    # Com promoção, soma também no preço cheio e no promocional: o desconto fica o mesmo.
+    for oi in order_items:
+        extra = oi["options_total"]
+        if extra:
+            oi["unit_price"] = round(float(oi["unit_price"]) + extra, 2)
+            if oi.get("promo_id"):
+                oi["promo_original_price"] = round(float(oi["promo_original_price"]) + extra, 2)
+                oi["promo_price"] = oi["unit_price"]
 
     subtotal = sum(i["unit_price"] * i["quantity"] for i in order_items)
 
-    # Buscar taxa de entrega
-    config = await db.settings.find_one({"_id": "public_config"})
-    delivery_fee = 0.0
-    if order_data.delivery_type == "delivery":
-        delivery_fee = config.get("delivery_fee", 5.0) if config else 5.0
+    # Taxa de entrega do bairro escolhido (retirada: sem taxa).
+    delivery_fee = zone["fee"] if zone else 0.0
 
     total = subtotal + delivery_fee
+    try:
+        if zone:
+            delivery_zones.check_minimum(delivery_rules, subtotal)
+        change_for = delivery_zones.check_change(delivery_rules, order_data.change_for, total, bool(zone)) \
+            if order_data.payment_method == "cash" else None
+    except delivery_zones.ZoneError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
+    order_code = await generate_order_code()
     order_dict = {
         "id": str(uuid.uuid4()),
         "order_code": order_code,
@@ -5714,12 +6129,14 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         "created_at": datetime.now(timezone.utc).isoformat(),
         "closed_at": None,
         "customer_name": order_data.customer_name,
-        "customer_phone": order_data.customer_phone,
+        "customer_phone": customer_phone,  # só dígitos, com DDD
         "delivery_type": order_data.delivery_type,
         "address": order_data.address,
+        # Cópia do bairro: mudar ou excluir o bairro depois não mexe no pedido.
+        "delivery_zone": {"id": zone["id"], "name": zone["name"], "eta_minutes": zone["eta_minutes"]} if zone else None,
         "payment_method": order_data.payment_method,
         "payment_status": "pending",
-        "change_for": order_data.change_for,
+        "change_for": change_for,
     }
     order_dict.update(_item_adjustment_totals(order_dict))
 
@@ -5748,6 +6165,22 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         "payment_status": "pending",
     }
 
+def _public_order_status(order: dict) -> str:
+    """Andamento para o cliente. A cozinha muda o status dos ITENS; o do pedido só muda no
+    fechamento, então enquanto está aberto o andamento vem dos itens (sem os de balcão)."""
+    if order.get("is_closed") or order.get("status") == "cancelled":
+        return order.get("status") or "pending"
+    items = [i for i in order.get("items", []) if i.get("status") != "cancelled"]
+    statuses = {i.get("status") for i in items if not i.get("counter_item")} or {i.get("status") for i in items}
+    if not statuses:
+        return order.get("status") or "pending"
+    if statuses == {"delivered"}:
+        return "delivered"
+    if statuses <= {"ready", "delivered"}:
+        return "ready"
+    return "preparing" if statuses & {"preparing", "ready", "delivered"} else "pending"
+
+
 @api_router.get("/public/pedido/{codigo}")
 async def get_public_order_status(codigo: str, request: Request):
     """Status do pedido pelo código secreto do link. O código sequencial (EM-0001)
@@ -5761,15 +6194,20 @@ async def get_public_order_status(codigo: str, request: Request):
 
     items_status = []
     for item in order.get("items", []):
-        items_status.append({
+        line = {
             "name": item["product_name"],
             "quantity": item["quantity"],
             "status": item["status"],
-        })
+        }
+        if item.get("options"):
+            line["options"] = product_options.option_labels(item["options"])
+        items_status.append(line)
 
     return {
         "order_code": order["order_code"],
-        "status": order["status"],
+        "status": _public_order_status(order),
+        # Quando terminou: o site tira o cartão "em andamento" 2 h depois.
+        "finished_at": order.get("cancelled_at") or order.get("closed_at"),
         "payment_status": order.get("payment_status", "pending"),
         "items": items_status,
         "total": order["total"],
@@ -5815,6 +6253,8 @@ app.add_middleware(
 # Shutdown handler (must be registered on FastAPI before wrapping)
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    for task in _background_tasks.values():
+        task.cancel()
     client.close()
 
 # Wrap FastAPI with Socket.IO for combined HTTP + WebSocket ASGI app

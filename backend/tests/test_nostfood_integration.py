@@ -454,6 +454,15 @@ def test_cancel_with_stock_shortage_never_blocks(env):
     assert env.db.stock_losses.docs[0]["items"][0]["stock_pending"] is False
 
 
+def test_tempo_da_cozinha_conta_da_entrada_no_gestor(env):
+    link_all(env)
+    send_event("order.created", remote_order(), event_id="e1")
+    o = orders(env)[0]
+    assert {i["sent_to_kitchen_at"] for i in o["items"]} == {o["created_at"]}  # entrada no Gestor
+    assert o["external_created_at_utc"] == nf.iso_remote_datetime(remote_order()["created_at"])
+    assert o["external_created_at_utc"] != o["created_at"]
+
+
 def test_cancel_arrives_before_create(env):
     link_all(env)
     send_event("order.cancelled", {"order_number": "PED-498"}, event_id="e1")

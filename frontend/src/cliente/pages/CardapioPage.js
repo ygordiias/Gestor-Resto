@@ -1,18 +1,28 @@
-import React, { useState, useEffect } from 'react';
-import { Search } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import ProdutoCard from '../components/ProdutoCard';
 import CategoriaNav from '../components/CategoriaNav';
 import CarrinhoFlutuante from '../components/CarrinhoFlutuante';
 import FooterTecnoDias from '../components/FooterTecnoDias';
+import StoreStatusBanner from '../components/StoreStatusBanner';
+import ProdutoSheet from '../components/ProdutoSheet';
+import PedidoEmAndamento from '../components/PedidoEmAndamento';
+import { idDaSecao, montarSecoes, useSecaoVisivel } from '../secoes';
+import LojaCabecalho from '../components/LojaCabecalho';
+import { useLojaConfig } from '../LojaConfig';
+import { filtrarProdutos } from '../busca';
+import Destaques from '../components/Destaques';
+import SaudacaoCliente from '../components/SaudacaoCliente';
+import AtalhoPontos from '../components/AtalhoPontos';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
-export default function CardapioPage({ cart, cartCount, addToCart }) {
+export default function CardapioPage({ cartCount, cartTotal, addToCart }) {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [selectedCat, setSelectedCat] = useState(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const config = useLojaConfig();
+  const [open, setOpen] = useState(null);
 
   useEffect(() => {
     fetch(`${API}/api/public/cardapio`)
@@ -25,56 +35,59 @@ export default function CardapioPage({ cart, cartCount, addToCart }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const filtered = products.filter(p => {
-    const matchCat = !selectedCat || p.category_id === selectedCat;
-    const matchSearch = !search || p.name.toLowerCase().includes(search.toLowerCase());
-    return matchCat && matchSearch;
-  });
+  const secoes = useMemo(
+    () => montarSecoes(filtrarProdutos(products, { categoria: null, busca: search }), categories),
+    [products, categories, search]);
+  const { ativa, irPara } = useSecaoVisivel(secoes.map(s => s.id));
+  const abrir = useCallback((produto) => setOpen(produto), []);
 
   return (
-    <>
-      <header className="emaus-header">
-        <h1 className="emaus-title text-xl font-bold text-center">Gestor Resto</h1>
-        <p className="text-center text-xs mt-0.5" style={{ color: 'var(--emaus-text-muted)' }}>
-          Cardapio Digital
-        </p>
-      </header>
+    <div className="loja-pagina">
+      <LojaCabecalho />
+      <div className="loja-atalhos"><AtalhoPontos /></div>
+      <SaudacaoCliente />
+      <PedidoEmAndamento />
+
+      <StoreStatusBanner config={config} />
+
+      <Destaques produtos={products} onPedir={setOpen} />
 
       <div className="px-4 py-3">
-        <div className="relative mb-3">
-          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--emaus-text-muted)' }} />
+        <label className="loja-busca">
+          <span className="loja-so-leitor">Buscar no cardápio</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+            strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
           <input
-            className="emaus-input pl-10"
-            placeholder="Buscar no cardapio..."
+            type="search"
+            placeholder="Buscar no cardápio…"
             value={search}
             onChange={e => setSearch(e.target.value)}
             data-testid="search-input"
           />
-        </div>
-
-        <CategoriaNav categories={categories} selected={selectedCat} onSelect={setSelectedCat} />
+        </label>
       </div>
 
-      <main className="px-4 pb-24">
+      <CategoriaNav categories={secoes} selected={ativa} onSelect={irPara} />
+
+      <main className="loja-cardapio-lista">
         {loading ? (
-          <div className="text-center py-12" style={{ color: 'var(--emaus-text-muted)' }}>
-            Carregando cardapio...
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="text-center py-12" style={{ color: 'var(--emaus-text-muted)' }}>
-            Nenhum produto encontrado
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3">
-            {filtered.map(p => (
-              <ProdutoCard key={p.id} product={p} onAdd={addToCart} />
-            ))}
-          </div>
-        )}
+          <div className="loja-vazio">Carregando cardápio…</div>
+        ) : secoes.length === 0 ? (
+          <div className="loja-vazio">Nenhum produto encontrado</div>
+        ) : secoes.map(s => (
+          <section key={s.id} id={idDaSecao(s.id)} className="loja-secao" aria-label={s.name} data-testid={`secao-${s.id}`}>
+            <h2>{s.name}</h2>
+            <div className="loja-secao-cards">
+              {s.produtos.map(p => <ProdutoCard key={p.id} product={p} onOpen={abrir} />)}
+            </div>
+          </section>
+        ))}
       </main>
 
-      <CarrinhoFlutuante count={cartCount} />
+      {open && <ProdutoSheet product={open} onClose={() => setOpen(null)} onAdd={addToCart} />}
+
+      <CarrinhoFlutuante count={cartCount} total={cartTotal} />
       <FooterTecnoDias />
-    </>
+    </div>
   );
 }

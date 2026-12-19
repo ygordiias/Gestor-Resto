@@ -5,6 +5,8 @@ import socketService from '../lib/socket';
 import { isOnlineOrder } from '../components/OnlineOrderBadge';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
 import { useKdsLive } from '../lib/kdsLive';
+import { batchItemFilter, batchTiming, byOldest, splitBatches } from '../lib/kitchenBatches';
+import BatchLines from '../components/BatchLines';
 import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import {
@@ -20,6 +22,7 @@ import {
 
 const STATION = 'grill';
 import { AlertTriangle, ChefHat, Clock, Flame } from 'lucide-react';
+import ItemOptions from '../components/ItemOptions';
 
 // Produtos que não devem aparecer na tela da chapa
 const EXCLUDED = [
@@ -56,22 +59,6 @@ function formatTime(seconds) {
   const remaining = seconds % 60;
 
   return `${String(minutes).padStart(2, '0')}:${String(remaining).padStart(2, '0')}`;
-}
-
-function getTiming(order, now) {
-  const limit = isOnlineOrder(order) ? 45 * 60 : 30 * 60;
-  const created = new Date(order.created_at).getTime();
-
-  const elapsed = Number.isFinite(created)
-    ? Math.max(0, Math.floor((now - created) / 1000))
-    : 0;
-
-  return {
-    elapsed,
-    limit,
-    late: elapsed > limit,
-    warning: elapsed >= limit * 0.7 && elapsed <= limit
-  };
 }
 
 function getColors(timing) {
@@ -151,22 +138,16 @@ export default function GrillPage() {
     };
   }, [fetchOrders, applyOrders]);
 
-  // Agrupa os produtos por pedido/comanda
-  const activeOrders = orders
-    .map(order => ({
-      order,
-      items: (order.items || []).filter(item =>
-        belongsToGrill(item) &&
-        (item.status === 'pending' || item.status === 'preparing')
-      )
+  // Um cartão por envio (lote) para a cozinha
+  const activeBatches = orders
+    .flatMap(order => splitBatches(order, belongsToGrill))
+    .map(batch => ({
+      ...batch,
+      batch,
+      items: batch.items.filter(item => item.status === 'pending' || item.status === 'preparing')
     }))
     .filter(group => group.items.length > 0)
-    .sort((a, b) => {
-      const aTime = new Date(a.order.created_at).getTime();
-      const bTime = new Date(b.order.created_at).getTime();
-
-      return aTime - bTime;
-    });
+    .sort(byOldest);
 
   // Sons e avisos (pedido novo, observação, cancelado, atrasado)
   const sound = useKdsSound();
@@ -175,14 +156,14 @@ export default function GrillPage() {
   useKdsAlerts({
     ready: !loading,
     sound,
-    newOrderIds: activeOrders.flatMap(({ order, items }) =>
+    newOrderIds: activeBatches.flatMap(({ order, items }) =>
       items.filter(item => item.status === 'pending').map(item => `${order.id}:${item.id}`)),
-    pendingObsIds: activeOrders.flatMap(({ order }) =>
-      pendingObservations(order, STATION, belongsToGrill).map(obs => obs.id)),
+    pendingObsIds: activeBatches.flatMap(({ order, batch }) =>
+      pendingObservations(order, STATION, batchItemFilter(batch, belongsToGrill)).map(obs => obs.id)),
     pendingCancelIds: pendingCancelKeys(cancelled, STATION, belongsToGrill),
-    lateOrderIds: activeOrders
-      .filter(({ order }) => getTiming(order, now).late)
-      .map(({ order }) => String(order.id)),
+    lateOrderIds: activeBatches
+      .filter(batch => batchTiming(batch, now).late)
+      .map(batch => batch.key),
   });
 
   // Tela de carregamento, sem menu lateral
@@ -223,7 +204,7 @@ export default function GrillPage() {
 
           <div className="text-right">
             <p className="text-4xl font-black">
-              {activeOrders.length}
+              {activeBatches.length}
             </p>
 
             <p className="text-sm">
@@ -243,7 +224,7 @@ export default function GrillPage() {
         />
 
         {/* SEM PEDIDOS */}
-        {activeOrders.length === 0 ? (
+        {activeBatches.length === 0 ? (
           <div className="rounded-xl border border-slate-700 p-12 text-center bg-slate-900">
 
             <ChefHat className="h-14 w-14 mx-auto mb-4 text-slate-400" />
@@ -262,8 +243,9 @@ export default function GrillPage() {
           /* LISTA DE PEDIDOS */
           <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-4">
 
-            {activeOrders.map(({ order, items }) => {
-              const timing = getTiming(order, now);
+            {activeBatches.map((group) => {
+              const { order, items, batch } = group;
+              const timing = batchTiming(group, now);
               const colors = getColors(timing);
 
               const pending = items.filter(
@@ -276,7 +258,8 @@ export default function GrillPage() {
 
               return (
                 <div
-                  key={order.id}
+                  key={group.key}
+                  data-testid={`grill-order-${order.id}-${group.number}`}
                   className="rounded-xl border-4 p-5 text-white shadow-lg space-y-4"
                   style={{
                     backgroundColor: colors.background,
@@ -296,6 +279,7 @@ export default function GrillPage() {
                           {(order.delivery_type || '').toLowerCase() === 'delivery' ? 'DELIVERY' : 'RETIRADA'}
                         </p>
                       )}
+                      <BatchLines batch={batch} now={now} />
 
                     </div>
 
@@ -341,7 +325,7 @@ export default function GrillPage() {
                   <ObservationBanners
                     order={order}
                     station={STATION}
-                    itemFilter={belongsToGrill}
+                    itemFilter={batchItemFilter(batch, belongsToGrill)}
                     onAcked={fetchOrders}
                   />
 
@@ -369,6 +353,8 @@ export default function GrillPage() {
                         </div>
 
                         <UnlinkedItemBadge item={item} />
+
+                        <ItemOptions item={item} className="text-base font-bold" />
 
                         {/* OBSERVAÇÕES EM DESTAQUE */}
                         {item.notes && (

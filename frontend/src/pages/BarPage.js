@@ -12,14 +12,17 @@ import { Card, CardContent } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { ordersAPI } from '../lib/api';
-import { cn, getStatusLabel, formatDate } from '../lib/utils';
+import { cn, getStatusLabel } from '../lib/utils';
 import socketService from '../lib/socket';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
 import { useKdsLive } from '../lib/kdsLive';
+import { batchTiming, byOldest, splitBatches } from '../lib/kitchenBatches';
+import BatchLines from '../components/BatchLines';
 import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import { toast } from 'sonner';
 
+import ItemOptions from '../components/ItemOptions';
 import {
   Clock,
   Check,
@@ -46,15 +49,6 @@ import {
 const STATION = 'bar';
 // Itens de balcão (counter_item) nunca aparecem nas telas de preparo.
 const isBarItem = (item) => item.type === 'drink' && !item.counter_item;
-const LATE_SECONDS = { salon: 30 * 60, delivery: 45 * 60 };
-
-function isLate(order, now) {
-  const created = new Date(order?.created_at).getTime();
-  if (!Number.isFinite(created)) return false;
-  const limit = isOnlineOrder(order) ? LATE_SECONDS.delivery : LATE_SECONDS.salon;
-  return (now - created) / 1000 > limit;
-}
-
 const STATUSES = ['pending', 'preparing', 'ready'];
 const NEXT_STATUSES = ['preparing', 'ready', 'delivered'];
 
@@ -168,34 +162,20 @@ export default function BarPage() {
 
   // Lista de bebidas do bar
   const barItems = orders.flatMap(order =>
-    (order.items || [])
-      .filter(
-        item =>
-          isBarItem(item) &&
-          item.status !== 'delivered'
-      )
+    splitBatches(order, isBarItem).flatMap(batch => batch.items
+      .filter(item => item.status !== 'delivered')
       .map(item => ({
         ...item,
+        _batch: batch,
         orderId: order.id,
         tableNumber: order.table_number,
-        orderCreatedAt: order.created_at,
         waiterName: order.waiter_name,
         _order: order,
-      }))
+      })))
   );
 
-  // Ordena os pedidos mais antigos primeiro
-  const sortByAge = (a, b) => {
-    const dateA = new Date(a.orderCreatedAt).getTime();
-    const dateB = new Date(b.orderCreatedAt).getTime();
-
-    return (
-      (Number.isFinite(dateA) && Number.isFinite(dateB)
-        ? dateA - dateB
-        : 0) ||
-      itemKey(a).localeCompare(itemKey(b))
-    );
-  };
+  // Envio mais antigo primeiro
+  const sortByAge = (a, b) => byOldest(a._batch, b._batch) || itemKey(a).localeCompare(itemKey(b));
 
   const columns = STATUSES.map(status =>
     barItems
@@ -224,9 +204,9 @@ export default function BarPage() {
     pendingObsIds: visibleOrders.flatMap(order =>
       pendingObservations(order, STATION, isBarItem).map(obs => obs.id)),
     pendingCancelIds: pendingCancelKeys(cancelled, STATION, isBarItem),
-    lateOrderIds: visibleOrders
-      .filter(order => isLate(order, now))
-      .map(order => String(order.id)),
+    lateOrderIds: [...new Set(barItems
+      .filter(item => STATUSES.includes(item.status) && batchTiming(item._batch, now).late)
+      .map(item => item._batch.key))],
   });
 
   const chooseItem = useCallback((col, key) => {
@@ -607,12 +587,9 @@ export default function BarPage() {
                           showCode={false}
                         />
                       )}
+                      <BatchLines batch={item._batch} now={now} />
                     </div>
 
-                    <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
-                      <Clock className="h-3 w-3" />
-                      {formatDate(item.orderCreatedAt)}
-                    </span>
                   </div>
 
                   {item.waiterName && (
@@ -633,6 +610,8 @@ export default function BarPage() {
                     <p className="text-lg sm:text-xl font-medium">
                       {item.product_name}
                     </p>
+
+                    <ItemOptions item={item} className="text-sm font-medium" />
 
                     {item.notes && (
                       <p className="text-sm text-muted-foreground mt-1 p-2 bg-muted rounded">

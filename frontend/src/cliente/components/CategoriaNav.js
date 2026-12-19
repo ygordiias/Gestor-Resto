@@ -1,27 +1,26 @@
-import React from 'react';
+// Barra de categorias: fica presa no topo, rola para o lado e acompanha a seção visível.
+import React, { useEffect, useRef } from 'react';
+
+export const menosMovimento = () =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export default function CategoriaNav({ categories, selected, onSelect }) {
+  const barra = useRef(null);
+  useEffect(() => {
+    const nav = barra.current;
+    const chip = nav?.querySelector('[aria-current="true"]');
+    if (!chip || !nav.scrollTo) return;
+    nav.scrollTo({ left: chip.offsetLeft - (nav.clientWidth - chip.offsetWidth) / 2, behavior: menosMovimento() ? 'auto' : 'smooth' });
+  }, [selected]);
+  if (!categories.length) return null;
   return (
-    <div
-      className="flex gap-2 overflow-x-auto pb-2 px-1 no-scrollbar"
-      style={{ WebkitOverflowScrolling: 'touch' }}
-      data-testid="category-nav"
-    >
-      <button
-        className={`emaus-cat-pill ${!selected ? 'active' : ''}`}
-        onClick={() => onSelect(null)}
-      >
-        Todos
-      </button>
+    <nav ref={barra} className="loja-categorias" aria-label="Categorias" data-testid="category-nav">
       {categories.map(cat => (
-        <button
-          key={cat.id}
-          className={`emaus-cat-pill ${selected === cat.id ? 'active' : ''}`}
-          onClick={() => onSelect(cat.id)}
-        >
-          {cat.icon} {cat.name}
+        <button key={cat.id} type="button" className="loja-categoria" aria-current={selected === cat.id ? 'true' : undefined}
+          onClick={() => onSelect(cat.id)} data-testid={`cat-${cat.id}`}>
+          {cat.name}
         </button>
       ))}
-    </div>
+    </nav>
   );
 }

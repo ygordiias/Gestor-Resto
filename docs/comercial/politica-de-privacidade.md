@@ -1,12 +1,26 @@
-# Política de privacidade: reservas do EMAÚS (RASCUNHO)
+# Política de privacidade: pedidos online e reservas do EMAÚS (RASCUNHO)
 
 > **Rascunho para revisão do jurídico.** Publicado em `/privacidade` (frontend `src/reservar/PrivacidadePage.js`, mesmo texto) até a versão revisada. Ao mudar o texto, mude os dois e a constante `PRIVACY_POLICY_VERSION` no `backend/server.py` (a versão aceita fica gravada em cada reserva). Pontos marcados **[confirmar]** dependem do jurídico.
 
-Versão: `2026-12-rascunho`
+Versão: `2026-12-rascunho-2`
 
 ## Quem somos
 
-EMAÚS, hamburgueria em São Carlos/SP **[confirmar razão social, CNPJ e endereço]**. Somos os responsáveis (controlador) pelos dados das reservas.
+EMAÚS, hamburgueria em São Carlos/SP **[confirmar razão social, CNPJ e endereço]**. Somos os responsáveis (controlador) pelos dados dos pedidos online e das reservas.
+
+## Pedidos online
+
+**O que pedimos:** seu nome e um telefone (de preferência WhatsApp), além do endereço quando o pedido é para entrega.
+
+**Para que usamos o telefone:** só para falar com você sobre o pedido, como confirmar um item, avisar de um atraso ou achar o endereço. Não usamos para propaganda.
+
+**Quem vê:** só a gerência e o caixa do EMAÚS veem seu telefone. Ele não aparece para a cozinha nem no link de acompanhar o pedido.
+
+**Por quanto tempo:** o telefone e o endereço são apagados 90 dias depois do pedido. Seu nome, os itens e os valores ficam no histórico de vendas do restaurante. Você pode pedir para apagar antes, pelo WhatsApp do EMAÚS.
+
+**No seu aparelho:** se você deixar marcado "Lembrar meus dados neste aparelho", nome, telefone e endereço ficam salvos no seu navegador para o próximo pedido. O número e o link dos seus 3 últimos pedidos ficam por até 24 horas, para você acompanhar. "Esquecer meus dados e pedidos neste aparelho" apaga tudo isso.
+
+Base legal: execução do contrato (o pedido), LGPD, art. 7º, V **[confirmar]**.
 
 ## Quais dados pedimos
 
