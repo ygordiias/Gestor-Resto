@@ -356,4 +356,5 @@ Fonte: `product_options.py`. Editor: Cardápio › botão **Escolhas** de cada p
 - Abrir a mesa ou a comanda não conta tempo. Avançar um cartão mexe só nos itens daquele envio.
 - Pedido de plataforma conta de quando **entrou no Gestor**. A hora do app aparece no cartão só como informação.
 - Item antigo, sem o campo: usa a hora de criação do item e, na falta dela, a do pedido, com "(estimado)" no cartão. Nada é reescrito no banco.
-- Relatório de tempo de preparo ainda não existe. Quando existir, deve usar `kds_batches.sent_at`, a mesma regra das telas.
+- Hora de **pronto** por item (`ready_at`), gravada pelo servidor na primeira vez que o item fica pronto (ou entregue, se pular essa etapa). Voltar para "em preparo" apaga a hora. O lote fica pronto com o último item (`kds_batches.batch_ready_at`). Pedido que a plataforma deu como pronto não tem a hora: não foi medido na cozinha.
+- Relatório de tempo de preparo ainda não existe. Quando existir, deve usar `kds_batches.sent_at` e `ready_at`, as mesmas regras das telas.

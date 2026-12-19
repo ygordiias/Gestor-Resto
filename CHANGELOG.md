@@ -6,6 +6,7 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ### Corrigido (cozinha)
 - Cronômetro da Cozinha, Bar e Churrasqueira conta por envio: item novo numa mesa já aberta ganha cartão próprio e começa do zero (antes herdava o tempo da abertura da mesa ou comanda, e já chegava atrasado). O horário é gravado pelo servidor (`sent_to_kitchen_at`). Pedido de plataforma conta da entrada no Gestor, e o cartão mostra também a hora em que o cliente pediu no app.
+- O servidor grava a hora em que cada item ficou pronto (`ready_at`), para um futuro relatório de tempo de preparo.
 
 ### Corrigido (Cardápio)
 - Preço de venda e custo aceitam vírgula: "38,90" salva R$ 38,90 (antes virava R$ 38). Valor inválido, preço zero ou custo negativo mostram aviso e não salvam. A janela de editar produto rola no celular, para o botão Salvar ficar ao alcance.

@@ -1496,6 +1496,8 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
         if item["id"] == item_id:
             previous_status = item["status"]
             item["status"] = status_data["status"]
+            if item["status"] != previous_status:
+                kds_batches.mark_status(item, item["status"])
             target_item = item
             break
     

@@ -128,3 +128,45 @@ def test_horario_do_app_sem_fuso_e_de_sao_paulo():
     assert nostfood.iso_remote_datetime("2026-12-18 19:02:00") == "2026-12-18T22:02:00+00:00"
     assert nostfood.iso_remote_datetime("2026-12-18T19:02:00-03:00") == "2026-12-18T22:02:00+00:00"
     assert nostfood.iso_remote_datetime(None) is None
+
+
+def mudar(pedido, item, status):
+    codigo, body = call("PUT", f"/api/orders/{pedido['id']}/item/{item['id']}/status", token_for(ADMIN["id"]), {"status": status})
+    assert codigo == 200, body
+
+
+def gravado(db, item):
+    return next(i for i in db.orders.docs[0]["items"] if i["id"] == item["id"])
+
+
+def test_hora_de_pronto_vem_do_servidor_e_vale_a_primeira(db):
+    pedido = mandar("p1", "p1", ready_at="2020-01-01T00:00:00+00:00")
+    a, b = pedido["items"]
+    assert "ready_at" not in a
+    mudar(pedido, a, "preparing")
+    assert "ready_at" not in gravado(db, a)
+    mudar(pedido, a, "ready")
+    pronto = gravado(db, a)["ready_at"]
+    assert idade(pronto) < timedelta(seconds=30)
+    assert "ready_at" not in gravado(db, b)
+    gravado(db, a)["ready_at"] = "2026-12-01T22:00:00+00:00"
+    mudar(pedido, a, "delivered")
+    assert gravado(db, a)["ready_at"] == "2026-12-01T22:00:00+00:00"
+    mudar(pedido, b, "delivered")  # entregue direto
+    assert idade(gravado(db, b)["ready_at"]) < timedelta(seconds=30)
+
+
+def test_voltar_de_pronto_apaga_a_hora(db):
+    pedido = mandar("p1")
+    item = pedido["items"][0]
+    mudar(pedido, item, "ready")
+    mudar(pedido, item, "preparing")
+    assert "ready_at" not in gravado(db, item)
+
+
+def test_lote_fica_pronto_com_o_ultimo_item():
+    a, b = {"status": "ready", "ready_at": "2026-12-01T22:10:00+00:00"}, {"status": "preparing"}
+    assert kds_batches.batch_ready_at([a, b]) is None
+    b.update(status="ready", ready_at="2026-12-01T22:15:00+00:00")
+    assert kds_batches.batch_ready_at([a, b, {"status": "cancelled"}]) == "2026-12-01T22:15:00+00:00"
+    assert kds_batches.batch_ready_at([]) is None
