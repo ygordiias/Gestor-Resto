@@ -134,3 +134,23 @@ def test_ajuste_puro():
     ajuste, pend = troco_delivery.ajuste_e_pendentes("r1", pedidos)
     assert ajuste == -1000 + 700
     assert (pend["count"], pend["total"]) == (2, 15.0)
+
+
+def test_volta_baixa_o_lanche_e_as_escolhas_do_combo(db, monkeypatch):
+    baixas = []
+
+    async def baixa(pid, quantidade, order_code=""):
+        baixas.append((pid, quantidade))
+    monkeypatch.setattr(server, "deduct_stock", baixa)
+    db.orders.docs[0]["items"][0].update(quantity=2, options=[
+        {"name": "Batata", "product_id": "batata"}, {"name": "Coca", "product_id": "coca"}, {"name": "Sem cebola"}])
+    caixa("POST", "/api/orders/w1/delivery/dispatch")
+    assert caixa("POST", "/api/orders/w1/delivery/return")[0] == 200
+    assert sorted(baixas) == [("batata", 2), ("coca", 2), ("p1", 2)]
+
+
+def test_garcom_nao_recebe_os_valores_do_troco(db):
+    caixa("POST", "/api/orders/w1/delivery/dispatch")
+    st, o = call("GET", "/api/orders/w1", token=token_for(GARCOM["id"]))
+    assert st == 200 and "delivery_cash" not in o and "change_for" not in o
+    assert caixa("GET", "/api/orders/w1")[1]["delivery_cash"]["change_amount"] == 27.0

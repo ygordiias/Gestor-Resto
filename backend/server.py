@@ -1978,7 +1978,7 @@ async def confirm_delivery_cash_return(order_id: str, current_user: dict = Depen
     for item in order.get("items", []):
         if item.get("status") == "cancelled" or item.get("stock_deducted"):
             continue
-        await deduct_stock(item["product_id"], item["quantity"], order_code=order_id)
+        await deduct_item_stock(item, item["quantity"], order_code=order_id)  # com as escolhas (batata, refri)
         item["stock_deducted"] = True
     dc = {**order["delivery_cash"], "status": "returned", "returned_at": now_iso,
           "returned_by_id": current_user.get("id"), "returned_by_name": current_user.get("name"),
@@ -2000,8 +2000,10 @@ async def confirm_delivery_cash_return(order_id: str, current_user: dict = Depen
 
 async def _delivery_change_for_register(register_id: str) -> tuple:
     """(ajuste do esperado em centavos, trocos pendentes) para o caixa (troco_delivery.py)."""
-    pedidos = await db.orders.find({"origin": "web", "payment_method": "cash"}, {"_id": 0}).to_list(5000)
-    return troco_delivery.ajuste_e_pendentes(register_id, [p for p in pedidos if p.get("delivery_cash")])
+    pedidos = await db.orders.find(
+        {"$or": [{"delivery_cash.status": "out"}, {"delivery_cash.return_register_id": register_id}]},
+        {"_id": 0}).to_list(None)
+    return troco_delivery.ajuste_e_pendentes(register_id, pedidos)
 
 
 async def _open_register_or_409(session=None) -> dict:
@@ -4194,7 +4196,7 @@ SOCKET_ADMIN_ROLES = ("superadmin", "admin")
 SOCKET_ALL_ROLES = ("superadmin", "admin", "waiter", "cashier", "kitchen", "bar", "grill")
 # Campos do pedido que só os perfis de SOCKET_PII_ROLES recebem.
 # customer_address, latitude e longitude: endereço dos pedidos da NostFood.
-ORDER_PRIVATE_FIELDS = ("customer_phone", "address", "change_for", "customer_address", "latitude", "longitude")
+ORDER_PRIVATE_FIELDS = ("customer_phone", "address", "change_for", "delivery_cash", "customer_address", "latitude", "longitude")
 SOCKET_ITEM_READY_ROLES = ("superadmin", "admin", "kitchen", "bar", "grill", "waiter")
 SOCKET_CLEANING_ROLES = ("superadmin", "admin", "waiter", "cashier")
 

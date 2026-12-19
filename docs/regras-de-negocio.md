@@ -42,7 +42,7 @@ Fonte: `server.py` (`Order`, `create_order`, `create_online_order`, `create_publ
 - O relatório semanal (`GET /api/reports/service-fees/weekly`) mostra a taxa por dia, de segunda a domingo no horário de São Paulo, só com pedidos do salão fechados, não cancelados, não cortesia e com pagamento conciliado. Ele **não** calcula lucro nem divide a gorjeta entre a equipe.
 - O relatório avançado separa `service_fee` das vendas de produto e considera taxa zero no online.
 
-**Ponto de atenção:** não há rota para tirar os 10% de uma comanda do salão (cliente que recusa a taxa).
+**Cliente que recusa a taxa:** admin ou caixa tira os 10% da comanda aberta, com motivo, e pode devolver enquanto ela não fecha (`backend/taxa_servico.py`). A lista sai no fechamento do caixa.
 
 ## Fechamento da comanda
 
@@ -68,7 +68,8 @@ Fonte: `server.py` (`open_register`, `preview_cash_register`, `close_register`, 
 
 - **Um caixa aberto por vez.** O operador gravado é o usuário logado, não um nome digitado.
 - Sangria (`withdrawal`) e reforço (`deposit`) exigem caixa aberto e motivo.
-- **Dinheiro esperado na gaveta** = valor inicial + dinheiro recebido (já descontado o troco) + reforços − sangrias.
+- **Dinheiro esperado na gaveta** = valor inicial + dinheiro recebido (já descontado o troco) + reforços − sangrias − troco que saiu com o motoboy e ainda não voltou.
+- **Contagem da gaveta** obrigatória no fechamento; diferença pede justificativa (`backend/gaveta.py`).
 - **Prévia** (`GET /api/cash-register/preview`): só leitura. Considera os pedidos fechados desde a abertura. Cancelados e cortesias ficam fora; pedidos online vão para um bloco separado por plataforma. Pagamento inconsistente vira aviso. Devolve um `preview_token` válido por 10 minutos, preso ao caixa, ao operador e ao conteúdo da prévia.
 - **Fechamento** (`POST /api/cash-register/close`) só acontece se:
   - não houver nenhuma comanda do salão aberta;
@@ -86,7 +87,7 @@ Fonte: `server.py` (`open_register`, `preview_cash_register`, `close_register`, 
 
 Fonte: `server.py` (`create_online_order`, `create_public_order`, `complete_online_order`, `preview_cash_register`, `close_register`).
 
-O dinheiro do pedido online **não entra na gaveta**: vem depois, por repasse da plataforma.
+O dinheiro do pedido online **não entra na gaveta**: vem depois, por repasse da plataforma. Exceção: entrega do site paga em dinheiro (`backend/troco_delivery.py`). "Saiu para entrega" tira o troco da gaveta; "Motoboy voltou" recebe o dinheiro e fecha o pedido como venda em dinheiro.
 
 - Pedidos online ficam na mesma coleção `orders`, com `source = "online"` e `platform`/`origin` (`ifood`, `99food`, `other` ou `web` para o cardápio público).
 - O caixa finaliza com `POST /api/orders/{id}/complete-online`, que:
