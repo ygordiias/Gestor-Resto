@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
 import AdvancedReportsPanel from '../components/AdvancedReportsPanel';
 import PromotionsReport from '../components/PromotionsReport';
+import EmployeeConsumptionReport from '../components/EmployeeConsumptionReport';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
@@ -89,22 +90,19 @@ export default function ReportsPage() {
     },
   ];
 
-  if (loading) {
-    return (
-      <Layout title="Relatórios">
-        <div className="flex items-center justify-center h-64">
-          <div className="animate-pulse text-primary font-heading text-xl">
-            Carregando...
-          </div>
-        </div>
-      </Layout>
-    );
-  }
-
   return (
     <Layout title="Relatórios">
       <div className="space-y-6" data-testid="reports-page">
-    <AdvancedReportsPanel />
+        {/* Consultas próprias: continuam na tela enquanto os gráficos abaixo recarregam. */}
+        <AdvancedReportsPanel />
+        <EmployeeConsumptionReport />
+        {loading ? (
+          <div className="flex items-center justify-center h-64">
+            <div className="animate-pulse text-primary font-heading text-xl">
+              Carregando...
+            </div>
+          </div>
+        ) : (<>
         {/* Period Selector */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <Tabs value={period} onValueChange={setPeriod}>
@@ -343,6 +341,7 @@ export default function ReportsPage() {
             </p>
           </CardContent>
         </Card>
+        </>)}
       </div>
     </Layout>
   );
