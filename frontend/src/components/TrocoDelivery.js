@@ -66,6 +66,9 @@ export function TrocoDelivery({ order, register, onDone }) {
               `${formatCurrency(recebido)} recebidos · pedido fechado`)}>
             Motoboy voltou · receber {formatCurrency(recebido)}
           </Button>
+          <p className="text-muted-foreground">
+            A entrega não deu certo? Cancele a comanda: o troco volta para a gaveta.
+          </p>
         </>
       )}
     </div>

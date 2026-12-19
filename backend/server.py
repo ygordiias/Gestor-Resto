@@ -1665,6 +1665,30 @@ def _refuse_if_partially_paid(order: dict, action: str) -> None:
                    f"Estorne os pagamentos parciais antes de {action}.")
 
 
+def _refuse_if_change_is_out(order: dict) -> None:
+    try:
+        troco_delivery.checar_mudanca(order)
+    except troco_delivery.TrocoError as exc:
+        raise _troco_http(exc)
+
+
+async def _change_back_on_cancel(order: dict, user: dict, now_iso: str) -> tuple:
+    """Cancelamento com o motoboy na rua: o troco volta para a gaveta do caixa aberto, sem pagamento.
+    Devolve (campos do pedido, movimento do caixa ou None)."""
+    if not troco_delivery.na_rua(order):
+        return {}, None
+    register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0, "id": 1})
+    if not register:
+        raise HTTPException(status_code=409, detail="Abra o caixa para receber de volta o troco do motoboy")
+    dc = order["delivery_cash"]
+    back = {**dc, "status": "returned", "returned_at": now_iso, "returned_by_id": user.get("id"),
+            "returned_by_name": user.get("name"), "return_register_id": register["id"], "received_amount": 0}
+    movement = {"id": str(uuid.uuid4()), "register_id": register["id"], "type": "delivery_change_back",
+                "amount": dc.get("change_amount"), "reason": f"Troco devolvido · {troco_delivery.rotulo(order)} cancelado",
+                "order_id": order["id"], "created_by": user.get("id"), "created_at": now_iso} if dc.get("change_amount") else None
+    return {"delivery_cash": back}, movement
+
+
 @api_router.patch("/orders/{order_id}/cancel")
 async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Cancela uma comanda aberta. Exige credenciais de admin/superadmin no payload."""
@@ -1692,10 +1716,12 @@ async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(g
     _refuse_if_partially_paid(order, "cancelar a comanda")
 
     now_iso = datetime.now(timezone.utc).isoformat()
+    change_back, change_movement = await _change_back_on_cancel(order, current_user, now_iso)
     # Condicionado à versão da cobrança: um pagamento parcial no meio impede o cancelamento.
     saved = await db.orders.update_one(
         {"id": order_id, "is_closed": False, "billing_version": order.get("billing_version")},
         {"$set": {
+            **change_back,
             "status": OrderStatus.CANCELLED.value,
             "is_closed": True,
             "closed_at": now_iso,
@@ -1711,6 +1737,8 @@ async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(g
     )
     if saved.matched_count != 1:
         raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
+    if change_movement:
+        await db.cash_movements.insert_one(change_movement)
     # Libera a mesa
     await release_physical_tab(order)
     await refresh_table_after_order(order.get("table_id"))
@@ -1770,8 +1798,11 @@ async def _load_open_order(order_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Comanda não encontrada")
     try:
         billing.ensure_editable(order)
+        troco_delivery.checar_mudanca(order)
     except billing.BillingError as exc:
         raise _billing_http(exc)
+    except troco_delivery.TrocoError as exc:
+        raise _troco_http(exc)
     return order
 
 
@@ -2419,6 +2450,7 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
         raise HTTPException(status_code=404, detail="Comanda não encontrada")
     if order.get("is_closed"):
         raise HTTPException(status_code=400, detail="Comanda fechada é somente leitura")
+    _refuse_if_change_is_out(order)
 
     # --- Localiza o item ---
     idx = next((i for i, it in enumerate(order.get("items", [])) if it.get("id") == item_id), -1)
@@ -2843,6 +2875,7 @@ async def mark_order_comp(order_id: str, data: dict, current_user: dict = Depend
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    _refuse_if_change_is_out(order)
     if is_comp:
         _refuse_if_partially_paid(order, "marcar a comanda inteira como cortesia/permuta")
     result = await db.orders.update_one(
@@ -2902,6 +2935,7 @@ async def quick_cancel_order(order_id: str, current_user: dict = Depends(require
     if order.get("is_closed"):
         raise HTTPException(status_code=400, detail="Pedido já está fechado")
     _refuse_if_partially_paid(order, "cancelar o pedido")
+    _refuse_if_change_is_out(order)
 
     # Verificar se algum item já passou de "pending"
     for item in order.get("items", []):

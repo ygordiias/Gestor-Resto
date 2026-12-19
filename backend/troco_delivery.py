@@ -3,6 +3,8 @@
 Saída: ao sair para entrega, o troco (troco para − total) sai da gaveta do caixa aberto.
 Volta: quando o motoboy volta e o caixa confirma, entra o valor recebido do cliente e o
 pedido fecha pago em dinheiro (entra no caixa, não no repasse de plataforma).
+Cancelar a comanda com o motoboy na rua devolve o troco para a gaveta do caixa aberto (não houve
+recebimento). Enquanto ele não volta, o valor do pedido não muda.
 Sem confirmação, o troco fica pendente no fechamento e o "esperado na gaveta" desconta o
 troco que saiu. Guardado no pedido em `delivery_cash`:
   {status: "out" | "returned", change_amount, change_for, total, out_at, out_by_name,
@@ -46,8 +48,20 @@ def checar_saida(order: dict) -> None:
         raise TrocoError("Só para pedido do site, para entrega, pago em dinheiro")
     if order.get("is_closed") or order.get("status") == "cancelled":
         raise TrocoError("Pedido já finalizado ou cancelado", 409)
+    if order.get("is_comp"):
+        raise TrocoError("Pedido marcado como cortesia não tem cobrança na entrega", 409)
     if order.get("delivery_cash"):
         raise TrocoError("A saída para entrega já foi registrada", 409)
+
+
+def na_rua(order: Optional[dict]) -> bool:
+    return ((order or {}).get("delivery_cash") or {}).get("status") == "out"
+
+
+def checar_mudanca(order: dict) -> None:
+    """O troco foi contado pelo total da saída: mudar o valor agora desencontraria a gaveta."""
+    if na_rua(order):
+        raise TrocoError("O motoboy saiu com o troco deste pedido. Confirme a volta ou cancele a comanda", 409)
 
 
 def checar_volta(order: dict) -> None:

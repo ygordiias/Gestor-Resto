@@ -154,3 +154,50 @@ def test_garcom_nao_recebe_os_valores_do_troco(db):
     st, o = call("GET", "/api/orders/w1", token=token_for(GARCOM["id"]))
     assert st == 200 and "delivery_cash" not in o and "change_for" not in o
     assert caixa("GET", "/api/orders/w1")[1]["delivery_cash"]["change_amount"] == 27.0
+
+
+def cancelar(db):
+    db.users.docs.append({"id": "u-ad", "name": "Chefe", "email": "ad@x", "role": "admin", "is_active": True,
+                          "password": server.get_password_hash("senha-teste-123")})
+    return caixa("PATCH", "/api/orders/w1/cancel",
+                 {"reason": "cliente desistiu", "admin_email": "ad@x", "admin_password": "senha-teste-123"})
+
+
+def test_cancelar_com_o_motoboy_na_rua_devolve_o_troco(db):
+    caixa("POST", "/api/orders/w1/delivery/dispatch")
+    assert esperado()["expected_cash"] == 173.0
+    st, body = cancelar(db)
+    assert st == 200, body
+    prev = esperado()
+    assert (prev["expected_cash"], prev["delivery_change_pending"]["count"], prev["total_sales"]) == (200.0, 0, 0)
+    assert db.payments.docs == []
+    assert [m["type"] for m in db.cash_movements.docs] == ["delivery_change_out", "delivery_change_back"]
+
+
+def test_cancelar_depois_da_troca_de_caixa_soma_no_caixa_novo(db):
+    caixa("POST", "/api/orders/w1/delivery/dispatch")
+    db.cash_registers.docs[0]["is_open"] = False
+    st, body = cancelar(db)
+    assert st == 409 and "Abra o caixa" in body["detail"]
+    assert not db.orders.docs[0]["is_closed"]
+    db.users.docs.pop()
+    db.cash_registers.docs.append({"id": "r2", "is_open": True, "opened_at": datetime.now(timezone.utc).isoformat(),
+                                   "initial_amount": 50.0, "deposits": 0, "withdrawals": 0, "opened_by": "Caixa Ana"})
+    assert cancelar(db)[0] == 200
+    assert esperado()["expected_cash"] == 77.0
+
+
+def test_valor_do_pedido_nao_muda_com_o_motoboy_na_rua(db):
+    caixa("POST", "/api/orders/w1/delivery/dispatch")
+    for metodo, rota, corpo in (
+            ("PATCH", "/api/orders/w1/item/i1/courtesy", {"is_courtesy": True, "reason": "x"}),
+            ("PATCH", "/api/orders/w1/comp", {"is_comp": True, "comp_reason": "x"})):
+        st, body = caixa(metodo, rota, corpo)
+        assert st == 409 and "motoboy" in body["detail"], (rota, st, body)
+    assert db.orders.docs[0]["total"] == 73.0
+
+
+def test_cortesia_nao_sai_com_cobranca(db):
+    db.orders.docs[0]["is_comp"] = True
+    st, body = caixa("POST", "/api/orders/w1/delivery/dispatch")
+    assert st == 409 and "cortesia" in body["detail"]

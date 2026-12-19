@@ -25,7 +25,7 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 - Caixa avisa na hora, com som e cartão na tela, quando chega pedido do site ou de plataforma. Se a conexão cair, a lista é buscada de novo ao reconectar.
 
 ### Adicionado (caixa)
-- Dinheiro na entrega (pedido do site): "Saiu para entrega" tira o troco da gaveta e "Motoboy voltou" recebe o dinheiro e fecha o pedido como venda em dinheiro. O troco que ainda está na rua aparece no fechamento e sai do esperado na gaveta.
+- Dinheiro na entrega (pedido do site): "Saiu para entrega" tira o troco da gaveta e "Motoboy voltou" recebe o dinheiro e fecha o pedido como venda em dinheiro. O troco que ainda está na rua aparece no fechamento e sai do esperado na gaveta. Cancelar a comanda com o motoboy na rua devolve o troco; o valor do pedido não muda até ele voltar.
 - Fechamento pede o dinheiro contado na gaveta; diferença pede justificativa. Histórico dos últimos fechamentos com esperado, contado e diferença.
 - O caixa tira os 10% de uma comanda sem chamar gerente, com motivo; a lista do que foi retirado sai no fechamento.
 
