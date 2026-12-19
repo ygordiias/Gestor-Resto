@@ -12,10 +12,11 @@ import { Card, CardContent } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { ordersAPI } from '../lib/api';
-import { formatDate } from '../lib/utils';
 import socketService from '../lib/socket';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
 import { useKdsLive } from '../lib/kdsLive';
+import { batchItemFilter, batchTiming, byOldest, splitBatches } from '../lib/kitchenBatches';
+import BatchLines from '../components/BatchLines';
 import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
 import { toast } from 'sonner';
@@ -73,7 +74,8 @@ const STAGES = [
   },
 ];
 
-const groupKey = (group) => String(group.order.id);
+// Um cartão por envio (lote), não por comanda: cada um com o seu cronômetro.
+const groupKey = (group) => group.key;
 
 function formatElapsed(seconds) {
   const minutes = Math.floor(seconds / 60);
@@ -83,28 +85,6 @@ function formatElapsed(seconds) {
     `${String(minutes).padStart(2, '0')}:` +
     `${String(remaining).padStart(2, '0')}`
   );
-}
-
-function getTiming(order, now) {
-  const delivery = isOnlineOrder(order);
-  const limit = delivery ? 45 * 60 : 30 * 60;
-
-  const timestamp = new Date(order.created_at).getTime();
-
-  const elapsed = Number.isFinite(timestamp)
-    ? Math.max(0, Math.floor((now - timestamp) / 1000))
-    : 0;
-
-  const late = elapsed > limit;
-  const warning = !late && elapsed >= limit * 0.7;
-
-  return {
-    delivery,
-    elapsed,
-    limit,
-    late,
-    warning,
-  };
 }
 
 function getCardStyle(timing) {
@@ -263,34 +243,13 @@ export default function KitchenPage() {
     };
   }, [fetchOrders, applyOrders]);
 
-  // Agrupa os itens por comanda e etapa
+  // Agrupa os itens por envio (lote) e etapa
+  const batches = orders.flatMap(order => splitBatches(order, isKitchenItem));
   const groupsByStage = STAGES.map(stage =>
-    orders
-      .map(order => ({
-        order,
-        items: (order.items || []).filter(
-          item =>
-            isKitchenItem(item) &&
-            item.status === stage.status
-        ),
-      }))
+    batches
+      .map(batch => ({ ...batch, batch, items: batch.items.filter(item => item.status === stage.status) }))
       .filter(group => group.items.length > 0)
-      .sort((a, b) => {
-        const dateA = new Date(
-          a.order.created_at
-        ).getTime();
-
-        const dateB = new Date(
-          b.order.created_at
-        ).getTime();
-
-        return (
-          (Number.isFinite(dateA) && Number.isFinite(dateB)
-            ? dateA - dateB
-            : 0) ||
-          groupKey(a).localeCompare(groupKey(b))
-        );
-      })
+      .sort(byOldest)
   );
 
   columnsRef.current = groupsByStage;
@@ -306,11 +265,11 @@ export default function KitchenPage() {
     newOrderIds: groupsByStage[0].flatMap(group =>
       group.items.map(item => `${group.order.id}:${item.id}`)),
     pendingObsIds: visibleGroups.flatMap(group =>
-      pendingObservations(group.order, STATION, isKitchenItem).map(obs => obs.id)),
+      pendingObservations(group.order, STATION, batchItemFilter(group.batch, isKitchenItem)).map(obs => obs.id)),
     pendingCancelIds: pendingCancelKeys(cancelled, STATION, isKitchenItem),
     lateOrderIds: visibleGroups
-      .filter(group => getTiming(group.order, now).late)
-      .map(group => String(group.order.id)),
+      .filter(group => batchTiming(group, now).late)
+      .map(groupKey),
   });
 
   // Seleciona uma comanda de forma estável
@@ -455,9 +414,10 @@ export default function KitchenPage() {
     [chooseGroup]
   );
 
-  // Atualiza todos os itens de uma comanda
+  // Atualiza todos os itens do cartão (só os deste envio)
   const updateGroup = useCallback(
-    async (order, items, newStatus) => {
+    async (updated, newStatus) => {
+      const { order, items } = updated || {};
       if (
         busyRef.current ||
         !order ||
@@ -469,7 +429,7 @@ export default function KitchenPage() {
 
       busyRef.current = true;
 
-      const key = `${order.id}:${newStatus}`;
+      const key = `${groupKey(updated)}:${newStatus}`;
       setBusyKey(key);
 
       const sourceCol = STAGES.findIndex(
@@ -481,12 +441,12 @@ export default function KitchenPage() {
 
       const currentIndex = currentGroups.findIndex(
         group =>
-          String(group.order.id) === String(order.id)
+          groupKey(group) === groupKey(updated)
       );
 
       const remaining = currentGroups.filter(
         group =>
-          String(group.order.id) !== String(order.id)
+          groupKey(group) !== groupKey(updated)
       );
 
       const nextGroup = remaining[
@@ -539,7 +499,7 @@ export default function KitchenPage() {
         // Após atualizar, seleciona a próxima comanda
         if (
           success === items.length &&
-          selectionRef.current.key === String(order.id)
+          selectionRef.current.key === groupKey(updated)
         ) {
           if (nextGroup) {
             chooseGroup(
@@ -682,8 +642,7 @@ export default function KitchenPage() {
         if (!nextStatus) return;
 
         updateActionRef.current?.(
-          group.order,
-          group.items,
+          group,
           nextStatus
         );
       }
@@ -776,7 +735,7 @@ export default function KitchenPage() {
         {/* LEGENDA E SOM */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm text-muted-foreground">
-            Cada cartão representa uma comanda ou pedido.
+            Cada cartão é um envio para a cozinha: o tempo conta de quando ele foi enviado.
             Verde: no prazo · Laranja: atenção · Vermelho: atrasado.
           </div>
           <div className="flex flex-wrap gap-2">
@@ -852,11 +811,11 @@ export default function KitchenPage() {
               <div className="bg-card border rounded-b-lg p-2 space-y-3 min-h-[55vh]">
 
                 {groupsByStage[index].map(
-                  ({ order, items }) => {
-                    const timing = getTiming(order, now);
-                    const key = `${order.id}:${stage.next}`;
-
-                    const selectionKey = String(order.id);
+                  (group) => {
+                    const { order, items, batch } = group;
+                    const timing = batchTiming(group, now);
+                    const selectionKey = groupKey(group);
+                    const key = `${selectionKey}:${stage.next}`;
 
                     const isSelected =
                       selectedCol === index &&
@@ -867,7 +826,7 @@ export default function KitchenPage() {
 
                     return (
                       <div
-                        key={order.id}
+                        key={selectionKey}
                         ref={element => {
                           if (element) {
                             cardRefs.current[refKey] = element;
@@ -895,7 +854,7 @@ export default function KitchenPage() {
                               selectionKey
                             )
                           }
-                          data-testid={`kitchen-order-${order.id}`}
+                          data-testid={`kitchen-order-${order.id}-${group.number}`}
                         >
 
                           <CardContent className="p-3 space-y-3">
@@ -922,9 +881,7 @@ export default function KitchenPage() {
                                   />
                                 )}
 
-                                <p className="text-xs opacity-90">
-                                  Entrada: {formatDate(order.created_at)}
-                                </p>
+                                <BatchLines batch={batch} now={now} />
 
                               </div>
 
@@ -961,7 +918,7 @@ export default function KitchenPage() {
                             <ObservationBanners
                               order={order}
                               station={STATION}
-                              itemFilter={isKitchenItem}
+                              itemFilter={batchItemFilter(batch, isKitchenItem)}
                               onAcked={fetchOrders}
                             />
 
@@ -1014,12 +971,11 @@ export default function KitchenPage() {
                                 );
 
                                 updateGroup(
-                                  order,
-                                  items,
+                                  group,
                                   stage.next
                                 );
                               }}
-                              data-testid={`kitchen-status-${order.id}`}
+                              data-testid={`kitchen-status-${order.id}-${group.number}`}
                             >
                               {busyKey === key
                                 ? 'Atualizando...'

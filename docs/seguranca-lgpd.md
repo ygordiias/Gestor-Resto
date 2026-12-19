@@ -30,7 +30,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 
 | Dado | Perfis com acesso pela API |
 |---|---|
-| Pedidos com dados do cliente | equipe inteira (`GET /api/orders/open`, `/api/orders/{id}`), admin (`GET /api/orders`) |
+| Pedidos com dados do cliente | admin e caixa. Garçom, cozinha, bar e churrasqueira recebem o pedido sem telefone, endereço e troco, e só com o primeiro nome |
 | CPF das notas | ninguém pela API: `GET /api/invoices` e `POST /api/invoices` devolvem o CPF mascarado (`***.456.***-**`) e o histórico paginado não devolve o CPF. O banco guarda o CPF completo |
 | Conversas do WhatsApp **[branch]** | admin e caixa. O aviso em tempo real (`whatsapp_update`) vai só para admin e caixa e não leva texto. O bot responde o status do pedido só para o mesmo telefone e sem endereço nem itens |
 | Contas de usuário | admin e superadmin (sem senha) |
@@ -60,18 +60,18 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 
 ## Retenção
 
-**Hoje não há exclusão automática** de dados pessoais na `main`. Tudo fica guardado até alguém apagar.
+Pedidos online e reservas têm limpeza automática (`backend/retencao.py`): roda logo depois de o servidor subir e a cada 6 horas, não tem volta, e o log (`[RETENCAO]`) só traz a contagem. O resto fica guardado até alguém apagar.
 
 | Dado | Retenção atual | Sugestão **[confirmar com jurídico e contador]** |
 |---|---|---|
-| Pedidos e pagamentos | Indefinida | Manter os valores pelo prazo fiscal; **anonimizar** nome, telefone e endereço do cliente depois de alguns meses (ex.: 6 meses) |
+| Pedidos e pagamentos | Telefone e endereço: **90 dias** depois do pedido (automático, site e plataformas). Nome e valores: indefinida | Manter os valores pelo prazo fiscal; avaliar anonimizar também o nome. O telefone é obrigatório no pedido online, só caixa e admin recebem pela API, e nos logs sai mascarado: `(16) 9****-8683` |
 | CPF em notas | Indefinida | Manter pelo prazo fiscal exigido |
 | Eventos da NostFood **[branch]** | 30 dias (índice TTL) | Manter |
 | Hash do IP da página de reservas | 1 h (índice TTL em `public_rate_limits`) | Manter |
 | Conversas do WhatsApp **[branch]** | 30 dias (`WHATSAPP_RETENCAO_DIAS`, limpeza de hora em hora) | Manter |
 | Usuários desativados | Indefinida (nunca são apagados, para preservar a autoria) | Manter nome e e-mail enquanto houver registros ligados; avaliar anonimizar o e-mail |
 | Crédito de funcionários | Indefinida | Manter até o acerto e pelo prazo trabalhista aplicável |
-| Reservas | Indefinida | Anonimizar nome, telefone e observação 90 dias depois da data da reserva |
+| Reservas | Nome, telefone, observação e textos do histórico: **90 dias** depois da data da reserva (automático) | Manter |
 | Fotos das tarefas | Indefinida | Apagar após 90 dias da aprovação |
 | Backups manuais | Conforme quem guardou | Prazo definido e apagar os antigos |
 

@@ -22,7 +22,7 @@ CATEGORIA = {"id": "c-hamb", "name": "Hambúrgueres", "type": "food", "icon": "�
 # option_groups: só id, nome, acréscimo e regras das escolhas (product_options.public_groups).
 # accompaniment: o que vem incluso no site ("batata 100 g") ou None.
 CAMPOS_PRODUTO = {"id", "name", "description", "price", "image_url", "category_id", "is_available", "option_groups",
-                  "accompaniment", "featured", "featured_label"}
+                  "accompaniment", "featured", "featured_label", "original_price"}
 NAO_ENCONTRADO = "Peça o link do seu pedido pelo WhatsApp."
 
 

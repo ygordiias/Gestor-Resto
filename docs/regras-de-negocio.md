@@ -253,6 +253,14 @@ Itens cancelados antes da baixa nunca têm baixa.
 ### Exclusão lógica (cardápio e estoque)
 
 - Só admin e superadmin (pelo token). Motivo obrigatório. Nada é apagado: o documento ganha `deleted`, `deleted_reason`, `deleted_by`, `deleted_at` e uma entrada em `deletion_history`; restaurar acrescenta outra entrada.
+- **Loja online (`backend/site_catalog.py`):** cada produto tem a chave "Mostrar na loja online" (`site_visible`, ligada por padrão). Desligado, sai do `/pedir` e continua no salão e no caixa.
+  - Produto ligado a uma escolha de outro produto, ou em categoria com nome de adicionais ("Adicionais", "Acréscimos", "Extras", "Complementos"), **nunca aparece sozinho**, mesmo com a chave ligada: só dentro do lanche. Vale também para bebida ligada como opção de combo.
+  - O pedido do site recusa esses itens avulsos.
+  - `scripts/diagnostico_cardapio_site.py` (só leitura) lista adicionais, prováveis itens de teste, duplicados e nomes sem acento.
+- **Loja em seções:** a ordem vem de Cardápio › Categorias (setas; `sort_order`), categoria sem produto na loja não aparece. Promoção ativa do canal "cardápio próprio" aparece com selo PROMO e preço riscado, com a mesma conta do pedido.
+- **Escolhas (`backend/product_options.py`):** cada grupo tem mínimo e máximo. Com máximo maior que 1, a mesma opção pode repetir (2x Bacon): soma no preço e baixa no estoque duas vezes.
+- **Acompanhar pedido:** o site guarda no aparelho só o link secreto, o número e a hora dos 3 últimos pedidos. Somem 2 h depois de entregue/cancelado e, em qualquer caso, em 24 h. Enquanto o pedido está aberto, o andamento do link vem dos itens da cozinha.
+- **Telefone no pedido online (`backend/telefone.py`):** obrigatório, celular (9 dígitos) ou fixo (8 dígitos) com DDD que existe; guardado só com dígitos. Caixa e admin veem no pedido, com botão do WhatsApp; garçom, cozinha, bar, churrasqueira e o link de acompanhar não recebem. Pedido antigo sem telefone continua igual.
 - Produto excluído some do cardápio, do PDV, do site/bot (`/public/cardapio`), das vendas pelo caixa, do consumo de funcionários e do CMV. Pedidos antigos guardam nome e preço, então os relatórios não mudam.
 - Insumo usado em receita mostra quais produtos o usam e pede confirmação. Excluído, ele sai das listas e alertas e deixa de receber baixa; as receitas continuam com o último custo dele e aparecem como "receita incompleta: <insumo> (excluído)".
 - Custo unitário do estoque tem até 4 casas (R$ 0,0420 por grama).
@@ -304,8 +312,8 @@ Fonte: `employee_credit.py`. Tela: Caixa › "Consumo de funcionários".
 Fonte: `server.py` (`create_public_order`, `generate_order_code`).
 
 - Código sequencial `EM-0001`, `EM-0002`... para a equipe e para o cliente falar do pedido. Preço e nome sempre do cadastro (o que vem do navegador é ignorado).
-- **Entrega ou retirada.** Entrega exige endereço e um **bairro** da lista de Configurações › Entrega (só admin cadastra, edita, desativa e exclui). A taxa de entrega é a do bairro; o valor enviado pelo navegador é ignorado. Sem nenhum bairro ativo, o site oferece **só retirada**, que nunca depende de bairro. Sem 10%.
-- O pedido guarda uma cópia do bairro (`delivery_zone: {id, name}`) e da taxa (`delivery_fee`): mudar a taxa ou excluir o bairro depois não altera pedidos feitos.
+- **Entrega ou retirada.** Entrega exige endereço e um **bairro** da lista de Configurações › Entrega (só admin cadastra, edita, desativa e exclui). A taxa de entrega é a do bairro; o valor enviado pelo navegador é ignorado. Cada bairro pode ter um tempo estimado. Na mesma tela ficam a chave da entrega, o pedido mínimo (só produtos, sem a taxa) e o maior troco que o motoboy leva; o servidor confere tudo. Entrega desligada ou sem nenhum bairro ativo, o site oferece **só retirada**, que nunca depende de bairro. Sem 10%.
+- O pedido guarda uma cópia do bairro (`delivery_zone: {id, name, eta_minutes}`) e da taxa (`delivery_fee`): mudar a taxa ou excluir o bairro depois não altera pedidos feitos.
 - Nome da loja, WhatsApp e endereço da `GET /api/public/config` vêm só das Configurações. Sem WhatsApp da loja, a confirmação do pedido não mostra o botão do WhatsApp (e avisa no console do navegador).
 - O pedido vai direto para cozinha e bar e avisa o caixa (`new_online_order`).
 - O cliente acompanha pelo **link secreto** (`tracking_token`, aleatório, 22 caracteres), que mostra itens, status e total, sem nome, telefone ou endereço. O código sequencial não abre nada: link antigo ou inventado mostra "Peça o link do seu pedido pelo WhatsApp."
@@ -348,3 +356,13 @@ Fonte: `product_options.py`. Editor: Cardápio › botão **Escolhas** de cada p
 
 - `POST /api/invoices` só **registra** a nota com status `mock`: não há emissor fiscal integrado (NF-e/NFC-e).
 - O histórico (`/api/invoices/history`) busca o que existe no banco e não devolve o CPF.
+
+## Tempo da cozinha (KDS)
+
+- Cada **envio** de itens é um lote, com a hora gravada pelo servidor em cada item (`sent_to_kitchen_at`, `backend/kds_batches.py`). Cozinha e Churrasqueira mostram um cartão por lote; cor, "ATRASADO" e som usam a hora do lote. No Bar, cada bebida usa a hora do seu lote.
+- Limites: 30 min para mesa e balcão, 45 min para pedido online. Atenção a partir de 70% do limite.
+- Abrir a mesa ou a comanda não conta tempo. Avançar um cartão mexe só nos itens daquele envio.
+- Pedido de plataforma conta de quando **entrou no Gestor**. A hora do app aparece no cartão só como informação.
+- Item antigo, sem o campo: usa a hora de criação do item e, na falta dela, a do pedido, com "(estimado)" no cartão. Nada é reescrito no banco.
+- Hora de **pronto** por item (`ready_at`), gravada pelo servidor na primeira vez que o item fica pronto (ou entregue, se pular essa etapa). Voltar para "em preparo" apaga a hora. O lote fica pronto com o último item (`kds_batches.batch_ready_at`). Pedido que a plataforma deu como pronto não tem a hora: não foi medido na cozinha.
+- Relatório de tempo de preparo ainda não existe. Quando existir, deve usar `kds_batches.sent_at` e `ready_at`, as mesmas regras das telas.
