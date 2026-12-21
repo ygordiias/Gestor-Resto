@@ -4,6 +4,14 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Mudado (autorização com PIN)
+- Cancelar item ou comanda, estorno, cortesia, desconto acima de 10%, sangria, exceção de limite, estorno de consumo e "Não recebido" pedem só motivo e o PIN de um administrador. Admin logado informa só o motivo. Cortesia e sangria antes não pediam autorização.
+- Cada admin cria o próprio PIN ao entrar (4 a 6 números, único). 5 erros bloqueiam o aparelho por 5 minutos e avisam o superadmin, que pode zerar o PIN em Usuários.
+- E-mail e senha do administrador valem só até o primeiro PIN ser criado.
+- Caixa passa a estornar consumo de funcionário e a marcar "Não recebido", com o PIN.
+- Sangria recusa valor zero ou negativo. Comanda fechada não vira mais cortesia.
+- `backend/scripts/listar_admins_sem_pin.py`: lista quem ainda não tem PIN, sem alterar o banco.
+
 ### Adicionado (relatórios)
 - Relatórios › Consumo de funcionários (só admin): filtros por período e funcionário, cada item consumido com data, hora, desconto, total, quem lançou e código do lançamento, resumo por funcionário (consumido, pago e saldo devedor de hoje), itens mais consumidos e "Exportar planilha" em `.xlsx` com 3 abas.
 

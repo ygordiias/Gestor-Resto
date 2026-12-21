@@ -64,7 +64,9 @@ Todos os documentos usam um campo `id` (UUID em texto) como chave de negócio. O
 
 | Coleção | Conteúdo | Campos principais |
 |---|---|---|
-| `users` | Contas internas | `id`, `name`, `email`, `password` (hash bcrypt), `role`, `is_active`, `deactivated_at`, `deactivated_by_id` |
+| `users` | Contas internas | `id`, `name`, `email`, `password` (hash bcrypt), `role`, `is_active`, `pin_hash` (só admin), `pin_set_at`, `deactivated_at`, `deactivated_by_id` |
+| `pin_attempts` | Erros de PIN por aparelho e por conta (some sozinho) | `_id`, `count`, `expires_at` |
+| `security_alerts` | Bloqueios por erro de PIN (90 dias) | `id`, `type`, `action`, `user_id`, `user_name`, `seen_by[]`, `created_at` |
 | `categories` | Categorias do cardápio | `id`, `name`, `type` (`food`/`drink`), `icon` |
 | `products` | Produtos do cardápio | `id`, `name`, `category_id`, `price`, `cost`, `type`, `is_available`, `preparation_time`, `image_url` |
 | `tables` | Mesas | `id`, `number`, `capacity`, `status` (`available`, `occupied`, `reserved`, `cleaning`), `table_type`, `note`, `current_order_id` |
@@ -72,7 +74,7 @@ Todos os documentos usam um campo `id` (UUID em texto) como chave de negócio. O
 | `orders` | Pedidos do salão e online (mesma coleção) | `id`, `table_id`, `table_number`, `tab_number`, `items[]`, `status`, `subtotal`, `service_fee`, `service_fee_percentage`, `total`, `is_closed`, `closed_at`, `is_comp`, `comp_reason`, `source`, `origin`, `platform`, `settlement_*`, dados do cliente em pedidos online |
 | `payments` | Pagamentos das comandas do salão | `id`, `order_id`, `amount`, `method`, `register_id`, `created_by_id` |
 | `cash_registers` | Caixas (abertura e fechamento) | `id`, `opened_by`, `opened_by_id`, `initial_amount`, `deposits`, `withdrawals`, `total_sales`, `is_open`, `closed_at`, `final_amount`, `closing_report` |
-| `cash_movements` | Sangrias e reforços | `id`, `register_id`, `type`, `amount`, `reason`, `created_by` |
+| `cash_movements` | Sangrias e reforços | `id`, `register_id`, `type`, `amount`, `reason`, `created_by`, `authorized_by_id`, `authorized_by_name` |
 | `stock` | Itens de estoque | `id`, `product_id` (opcional, legado), `name`, `category`, `stock_type`, `quantity`, `unit`, `min_quantity`, `max_quantity`, `unit_cost` |
 | `recipes` | Receita (ficha de custo) por produto vendido | `id`, `product_id`, `ingredients[{stock_item_id, quantity}]` |
 | `technical_sheets` | Ficha técnica de montagem (texto e foto) | `id`, `product_id`, `ingredients`, `assembly_steps`, `notes`, `image_url` |

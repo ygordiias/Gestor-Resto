@@ -146,6 +146,7 @@ Se as portas 3000 ou 8001 estiverem ocupadas (outra cópia do projeto rodando), 
 | `ajustar_excesso_pagamento.py` | só com `--apply` | Corrige cartão ou Pix maior que o total sem dinheiro para troco |
 | `criar_comandas_faltantes.py` | só sem `--dry-run` | Cria as comandas físicas que faltam (idempotente) |
 | `listar_usuarios.py` | não | Nome, e-mail, perfil e situação das contas (nunca senha) |
+| `listar_admins_sem_pin.py` | não | Admins e superadmins ativos que ainda não criaram o PIN de autorização |
 | `checar_senhas_padrao.py` | não | Verifica se contas antigas ainda usam senha padrão |
 | `exportar_openapi.py` | só o arquivo | Gera `docs/openapi.json` |
 
