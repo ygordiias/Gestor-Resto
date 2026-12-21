@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { abrirCriarPin } from './autorizacao';
 import { clearSession, hasRefreshToken, refreshSession } from './session';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -46,6 +47,9 @@ api.interceptors.response.use(
       console.warn('[api] network error:', error.message);
       return Promise.reject(error);
     }
+
+    // 428: ação protegida de um admin que ainda não criou o PIN. Abre a criação.
+    if (error.response?.status === 428) abrirCriarPin();
 
     // 401 apenas em rotas autenticadas: limpa sessão e volta ao login.
     // Evita redirecionar durante a própria tela de login (loop).
@@ -146,6 +150,15 @@ export const authAPI = {
   login: (data) => api.post('/auth/login', data),
   getMe: () => api.get('/auth/me'),
   logout: (refresh_token) => api.post('/auth/logout', { refresh_token }),
+};
+
+// PIN de autorização (backend/autorizacao.py)
+export const authorizationAPI = {
+  mode: () => api.get('/authorization/mode'),
+  savePin: (pin, password) => api.put('/auth/pin', { pin, password }),
+  resetPin: (userId) => api.delete(`/users/${userId}/pin`),
+  alerts: () => api.get('/security-alerts'),
+  alertsSeen: () => api.post('/security-alerts/seen'),
 };
 
 // Users
@@ -282,6 +295,10 @@ export const ordersAPI = {
   },
   updateItemStatus: (orderId, itemId, status) => 
     api.put(`/orders/${orderId}/item/${itemId}/status`, { status }),
+  // Ações protegidas: o payload leva também { pin, device_id } (components/Autorizacao.js).
+  cancel: (orderId, payload) => api.patch(`/orders/${orderId}/cancel`, payload),
+  // payload: { is_comp, comp_reason }
+  comp: (orderId, payload) => api.patch(`/orders/${orderId}/comp`, payload),
   cancelItem: (orderId, itemId, payload) =>
     api.patch(`/orders/${orderId}/item/${itemId}/cancel`, payload),
   close: (orderId, payments) => api.post(`/orders/${orderId}/close`, { payments }),
@@ -289,7 +306,7 @@ export const ordersAPI = {
   // payload da cortesia: { is_courtesy, quantity?, reason }
   courtesy: (orderId, itemId, payload) =>
     api.patch(`/orders/${orderId}/item/${itemId}/courtesy`, payload),
-  // payload: { quantity?, type: 'value'|'percent', value, reason, admin_email?, admin_password? }
+  // payload: { quantity?, type: 'value'|'percent', value, reason, pin?, device_id? }
   discount: (orderId, itemId, payload) =>
     api.patch(`/orders/${orderId}/item/${itemId}/discount`, payload),
   removeDiscount: (orderId, itemId) => api.delete(`/orders/${orderId}/item/${itemId}/discount`),
@@ -301,7 +318,7 @@ export const ordersAPI = {
   deliveryReturn: (orderId) => api.post(`/orders/${orderId}/delivery/return`),
   // payload: { payments: [{method, amount}], amount } ou { payments, items: [{item_id, quantity}] }
   partialPayment: (orderId, payload) => api.post(`/orders/${orderId}/partial-payments`, payload),
-  // payload: { reason, admin_email?, admin_password? }
+  // payload: { reason, pin?, device_id? }
   reversePartial: (orderId, partialId, payload) =>
     api.post(`/orders/${orderId}/partial-payments/${partialId}/reverse`, payload),
 };
@@ -476,7 +493,7 @@ export const nostfoodAPI = {
   link: (data) => api.post(`${NOSTFOOD}/ligar-produto`, data),
   losses: (params) => api.get(`${NOSTFOOD}/perdas`, { params }),
   deleteTests: () => api.delete(`${NOSTFOOD}/testes`),
-  notReceived: (orderId, reason) => api.post(`${NOSTFOOD}/pedidos/${orderId}/nao-recebido`, { reason }),
+  notReceived: (orderId, payload) => api.post(`${NOSTFOOD}/pedidos/${orderId}/nao-recebido`, payload),
 };
 
 export const kdsAPI = {

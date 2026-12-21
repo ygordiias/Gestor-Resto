@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authAPI } from '../lib/api';
+import { marcarPinObrigatorio, semPin } from '../lib/autorizacao';
 import { REFRESH_KEY, clearSession, saveSession, startAutoRefresh } from '../lib/session';
 
 const AuthContext = createContext(null);
@@ -55,6 +56,8 @@ export function AuthProvider({ children }) {
     const { user: userData } = response.data;
     // refresh_token só vem para Cozinha, Bar e Churrasqueira.
     saveSession(response.data);
+    // Admin sem PIN é obrigado a criar um ao entrar (components/PinAdmin.js).
+    marcarPinObrigatorio(semPin(userData));
     setUser(userData);
 
     return userData;
@@ -68,6 +71,13 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const updateUser = (patch) => setUser((atual) => {
+    if (!atual) return atual;
+    const novo = { ...atual, ...patch };
+    try { localStorage.setItem('user', JSON.stringify(novo)); } catch (_) { /* sem storage */ }
+    return novo;
+  });
+
   const hasRole = (roles) => {
     if (!user) return false;
     if (user.role === 'superadmin') return true;
@@ -76,7 +86,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, hasRole }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, hasRole, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

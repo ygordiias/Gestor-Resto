@@ -8,6 +8,7 @@ import { Badge } from './ui/badge';
 import socketService, { playNotificationSound } from '../lib/socket';
 import { toast } from 'sonner';
 import Assinatura from './Assinatura';
+import PinAvisos from './PinAdmin';
 import useWhatsappFila from './useWhatsappFila';
 
 import {
@@ -554,6 +555,7 @@ export default function Layout({ children, title }) {
 
         {/* Conteúdo das páginas */}
         <main className="p-3 sm:p-4 lg:p-6 xl:p-8">
+          <PinAvisos />
           {children}
         </main>
 

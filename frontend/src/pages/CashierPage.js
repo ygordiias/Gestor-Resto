@@ -25,6 +25,7 @@ import {
   isSalonBilling,
   preBillLineExtras,
 } from '../components/CashierBilling';
+import { AutorizacaoDialog, useAutorizacao } from '../components/Autorizacao';
 import { orderSummary } from '../lib/billing';
 import { stockWarningsText } from '../lib/cmv';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -699,8 +700,9 @@ export default function CashierPage() {
   const [cancelItemState, setCancelItemState] = useState(null); // { item }
   const [cancelQty, setCancelQty] = useState(1);
   const [cancelReason, setCancelReason] = useState('');
-  const [cancelAdminEmail, setCancelAdminEmail] = useState('');
-  const [cancelAdminPassword, setCancelAdminPassword] = useState('');
+  const cancelAutorizacao = useAutorizacao(Boolean(cancelItemState));
+  // Ação protegida em confirmação: motivo + PIN (AutorizacaoDialog)
+  const [acaoProtegida, setAcaoProtegida] = useState(null);
   const [cancelRestore, setCancelRestore] = useState('no'); // 'yes' | 'no'
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
   // Pedido online (iFood / 99Food / Outro)
@@ -966,24 +968,25 @@ export default function CashierPage() {
     }
   };
 
-  const handleWithdrawal = async () => {
-    if (!movementAmount || !movementReason) {
+  const handleWithdrawal = () => {
+    const amount = parseFloat(movementAmount);
+    if (!(amount > 0) || !movementReason.trim()) {
       toast.error('Preencha valor e motivo');
       return;
     }
-
-    try {
-      await cashRegisterAPI.withdrawal({
-        amount: parseFloat(movementAmount),
-        reason: movementReason,
-      });
-      toast.success('Sangria registrada');
-      setMovementAmount('');
-      setMovementReason('');
-      fetchData();
-    } catch (error) {
-      toast.error('Erro ao registrar sangria');
-    }
+    setAcaoProtegida({
+      titulo: 'Sangria',
+      descricao: `Retirar ${formatCurrency(amount)} do caixa.`,
+      botao: 'Registrar sangria',
+      motivo: movementReason,
+      confirmar: async (reason, autorizacao) => {
+        await cashRegisterAPI.withdrawal({ amount, reason, ...autorizacao });
+        toast.success('Sangria registrada');
+        setMovementAmount('');
+        setMovementReason('');
+        recarregar();
+      },
+    });
   };
 
   const handleDeposit = async () => {
@@ -1184,12 +1187,47 @@ export default function CashierPage() {
     }
   };
 
+  const recarregar = () => { fetchData().catch(() => {}); };
+
+  const pedirNaoRecebido = (order) => setAcaoProtegida({
+    titulo: 'Não recebido',
+    descricao: `Pedido ${orderDisplayLabel(order)}: o cliente não pagou. O pedido sai do caixa e não conta como venda.`,
+    botao: 'Marcar como não recebido',
+    confirmar: async (reason, autorizacao) => {
+      await nostfoodAPI.notReceived(order.id, { reason, ...autorizacao });
+      toast.success('Pedido marcado como não recebido');
+      clearSelection();
+      recarregar();
+    },
+  });
+
+  const pedirCortesiaDaComanda = (order) => setAcaoProtegida({
+    titulo: 'Cortesia/Permuta da comanda',
+    descricao: `${orderTitle(order)}: a comanda inteira (${formatCurrency(order.total)}) sai do faturamento.`,
+    botao: 'Marcar como cortesia',
+    confirmar: async (reason, autorizacao) => {
+      await ordersAPI.comp(order.id, { is_comp: true, comp_reason: reason, ...autorizacao });
+      toast.success('Pedido marcado como cortesia');
+      recarregar();
+    },
+  });
+
+  const pedirCancelamento = (order) => setAcaoProtegida({
+    titulo: 'Cancelar comanda',
+    descricao: `${orderTitle(order)}: a comanda inteira (${formatCurrency(order.total)}) é cancelada.`,
+    botao: 'Cancelar comanda',
+    confirmar: async (reason, autorizacao) => {
+      const { data } = await ordersAPI.cancel(order.id, { reason, ...autorizacao });
+      toast.success(`Comanda cancelada (autorizado por ${data.cancelled_by})`);
+      clearSelection();
+      recarregar();
+    },
+  });
+
   const openCancelItem = (item) => {
     setCancelItemState({ item });
     setCancelQty(item.quantity || 1);
     setCancelReason('');
-    setCancelAdminEmail('');
-    setCancelAdminPassword('');
     setCancelRestore(item.stock_deducted ? 'no' : 'no');
   };
 
@@ -1210,8 +1248,9 @@ export default function CashierPage() {
       toast.error('Informe o motivo');
       return;
     }
-    if (!cancelAdminEmail.trim() || !cancelAdminPassword) {
-      toast.error('Credenciais do administrador são obrigatórias');
+    const falta = cancelAutorizacao.falta();
+    if (falta) {
+      toast.error(falta);
       return;
     }
     setCancelSubmitting(true);
@@ -1219,8 +1258,7 @@ export default function CashierPage() {
       const res = await ordersAPI.cancelItem(selectedOrder.id, item.id, {
         quantity: qtyNum,
         reason: cancelReason.trim(),
-        admin_email: cancelAdminEmail.trim(),
-        admin_password: cancelAdminPassword,
+        ...cancelAutorizacao.corpo(),
         restore_stock: item.stock_deducted ? (cancelRestore === 'yes') : false,
       });
       toast.success(
@@ -1230,6 +1268,7 @@ export default function CashierPage() {
       await fetchData();
     } catch (e) {
       toast.error(e.response?.data?.detail || e.message || 'Erro ao cancelar item');
+      cancelAutorizacao.limpar();
       setCancelSubmitting(false);
     }
   };
@@ -1654,7 +1693,7 @@ export default function CashierPage() {
                     <BillingSummary order={selectedOrder} />
                   )}
 
-                  <PartialPaymentsList order={selectedOrder} isAdmin={isAdmin} onChanged={refreshBilling} />
+                  <PartialPaymentsList order={selectedOrder} onChanged={refreshBilling} />
                   {isSalonBilling(selectedOrder) && !selectedOrder.is_closed && (
                     <TaxaServicoControle order={selectedOrder} onDone={refreshBilling} disabled={closingOrder} />
                   )}
@@ -1779,29 +1818,13 @@ export default function CashierPage() {
                   <CopySiteOrderLink order={selectedOrder} />
                   <TrocoDelivery order={selectedOrder} register={register} onDone={refreshBilling} />
 
-                  {isAdmin && owesCash(selectedOrder) && !selectedOrder.is_closed && (
+                  {owesCash(selectedOrder) && !selectedOrder.is_closed && (
                     <Button
                       variant="outline"
                       size="sm"
                       className="w-full border-destructive text-destructive hover:bg-destructive/10"
                       disabled={closingOrder}
-                      onClick={async () => {
-                        const reason = window.prompt(
-                          `Pedido ${orderDisplayLabel(selectedOrder)}: o cliente não pagou?\n` +
-                          'Informe o motivo (obrigatório). O pedido sai do caixa e não conta como venda.',
-                          ''
-                        );
-                        if (!reason || !reason.trim()) return;
-                        try {
-                          await nostfoodAPI.notReceived(selectedOrder.id, reason.trim());
-                          toast.success('Pedido marcado como não recebido');
-                          clearSelection();
-                          await fetchData();
-                        } catch (e) {
-                          const detail = e?.response?.data?.detail;
-                          toast.error(typeof detail === 'string' ? detail : 'Erro ao marcar como não recebido');
-                        }
-                      }}
+                      onClick={() => pedirNaoRecebido(selectedOrder)}
                       data-testid="not-received-btn"
                     >
                       Não recebido (cliente não pagou)
@@ -1974,41 +1997,7 @@ export default function CashierPage() {
                     <Button
                       variant="outline"
                       className="w-full text-xs border-purple-500/40 text-purple-600 hover:bg-purple-500/10"
-                      onClick={async () => {
-                        const reason = window.prompt(
-                          'Motivo da cortesia/permuta:',
-                          ''
-                        );
-                        if (!reason || !reason.trim()) return;
-
-                        try {
-                          const r = await fetch(
-                            `${process.env.REACT_APP_BACKEND_URL}/api/orders/${selectedOrder.id}/comp`,
-                            {
-                              method: 'PATCH',
-                              headers: {
-                                'Content-Type': 'application/json',
-                                Authorization: `Bearer ${localStorage.getItem('token')}`,
-                              },
-                              body: JSON.stringify({
-                                is_comp: true,
-                                comp_reason: reason.trim(),
-                              }),
-                            }
-                          );
-
-                          if (!r.ok) {
-                            throw new Error(
-                              (await r.json()).detail || 'Erro'
-                            );
-                          }
-
-                          toast.success('Pedido marcado como cortesia');
-                          await fetchData();
-                        } catch (e) {
-                          toast.error(e.message);
-                        }
-                      }}
+                      onClick={() => pedirCortesiaDaComanda(selectedOrder)}
                       data-testid="mark-comp-btn"
                     >
                       🎁 Marcar como Cortesia/Permuta
@@ -2033,61 +2022,10 @@ export default function CashierPage() {
                   <Button
                     variant="outline"
                     className="w-full text-xs border-destructive/40 text-destructive hover:bg-destructive/10"
-                    onClick={async () => {
-                      const reason = window.prompt(
-                        'Motivo do cancelamento:',
-                        ''
-                      );
-                      if (!reason || !reason.trim()) return;
-
-                      const email = window.prompt(
-                        'E-mail do administrador:',
-                        ''
-                      );
-                      if (!email) return;
-
-                      const password = window.prompt(
-                        'Senha do administrador:',
-                        ''
-                      );
-                      if (!password) return;
-
-                      try {
-                        const r = await fetch(
-                          `${process.env.REACT_APP_BACKEND_URL}/api/orders/${selectedOrder.id}/cancel`,
-                          {
-                            method: 'PATCH',
-                            headers: {
-                              'Content-Type': 'application/json',
-                              Authorization: `Bearer ${localStorage.getItem('token')}`,
-                            },
-                            body: JSON.stringify({
-                              reason: reason.trim(),
-                              admin_email: email.trim(),
-                              admin_password: password,
-                            }),
-                          }
-                        );
-
-                        if (!r.ok) {
-                          throw new Error(
-                            (await r.json()).detail || 'Erro'
-                          );
-                        }
-
-                        const res = await r.json();
-                        toast.success(
-                          `Comanda cancelada (autorizado por ${res.cancelled_by})`
-                        );
-                        clearSelection();
-                        await fetchData();
-                      } catch (e) {
-                        toast.error(e.message);
-                      }
-                    }}
+                    onClick={() => pedirCancelamento(selectedOrder)}
                     data-testid="cancel-order-btn"
                   >
-                    ❌ Cancelar Comanda (exige admin)
+                    ❌ Cancelar Comanda
                   </Button>
                 </CardContent>
               </Card>
@@ -2448,6 +2386,8 @@ export default function CashierPage() {
         </DialogContent>
       </Dialog>
 
+      <AutorizacaoDialog acao={acaoProtegida} onClose={() => setAcaoProtegida(null)} />
+
       {/* Dialog: Cancelamento individual de item */}
       <Dialog
         open={!!cancelItemState}
@@ -2542,33 +2482,7 @@ export default function CashierPage() {
               </div>
             )}
 
-            <div className="pt-2 border-t space-y-2">
-              <Label className="text-xs uppercase tracking-wide text-muted-foreground">
-                Autorização do administrador
-              </Label>
-
-              <Input
-                type="email"
-                placeholder="E-mail do admin"
-                value={cancelAdminEmail}
-                onChange={(e) =>
-                  setCancelAdminEmail(e.target.value)
-                }
-                autoComplete="off"
-                data-testid="cancel-item-admin-email"
-              />
-
-              <Input
-                type="password"
-                placeholder="Senha do admin"
-                value={cancelAdminPassword}
-                onChange={(e) =>
-                  setCancelAdminPassword(e.target.value)
-                }
-                autoComplete="new-password"
-                data-testid="cancel-item-admin-password"
-              />
-            </div>
+            {cancelAutorizacao.campos}
           </div>
 
           <DialogFooter>

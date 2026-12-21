@@ -8,10 +8,12 @@ import { Label } from '../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { Switch } from '../components/ui/switch';
-import { usersAPI } from '../lib/api';
+import { authorizationAPI, usersAPI } from '../lib/api';
+import { useAuth } from '../contexts/AuthContext';
+import { abrirCriarPin, ehAdmin } from '../lib/autorizacao';
 import { getRoleLabel, formatDate } from '../lib/utils';
 import { toast } from 'sonner';
-import { Plus, Pencil, Trash2, Users, Shield, MonitorX } from 'lucide-react';
+import { Plus, Pencil, Trash2, Users, Shield, MonitorX, KeyRound } from 'lucide-react';
 
 // Perfis das telas fixas: a sessão se renova sozinha (até o admin derrubar).
 const KIOSK_ROLES = ['kitchen', 'bar', 'grill'];
@@ -26,6 +28,7 @@ const roles = [
 ];
 
 export default function UsersPage() {
+  const { user: eu, updateUser } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -121,6 +124,18 @@ export default function UsersPage() {
     }
   };
 
+  const handleResetPin = async (user) => {
+    if (!window.confirm(`Zerar o PIN de ${user.name}? O PIN atual para de valer e será preciso criar outro.`)) return;
+    try {
+      await authorizationAPI.resetPin(user.id);
+      toast.success('PIN zerado');
+      if (user.id === eu?.id) updateUser({ has_pin: false });
+      fetchUsers();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Erro ao zerar o PIN');
+    }
+  };
+
   const getRoleBadgeColor = (role) => {
     const colors = {
       admin: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
@@ -187,6 +202,26 @@ export default function UsersPage() {
                     {user.is_active ? 'Ativo' : 'Inativo'}
                   </Badge>
                 </div>
+
+                {ehAdmin(user) && typeof user.has_pin === 'boolean' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm mb-4" data-testid={`user-pin-${user.id}`}>
+                    <span className="text-muted-foreground">PIN:</span>
+                    <span className="flex flex-wrap items-center justify-end gap-2">
+                      <Badge variant={user.has_pin ? 'default' : 'secondary'}>{user.has_pin ? 'Criado' : 'Sem PIN'}</Badge>
+                      {user.id === eu?.id && (
+                        <Button variant="outline" size="sm" onClick={abrirCriarPin} data-testid="change-my-pin">
+                          {user.has_pin ? 'Trocar' : 'Criar'}
+                        </Button>
+                      )}
+                      {eu?.role === 'superadmin' && user.has_pin && (
+                        <Button variant="outline" size="sm" onClick={() => handleResetPin(user)}
+                          data-testid={`reset-pin-${user.id}`}>
+                          <KeyRound className="h-4 w-4 mr-1" />Zerar
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex gap-2">
                   <Button
