@@ -2877,8 +2877,6 @@ async def mark_order_comp(order_id: str, data: dict, current_user: dict = Depend
         audit = {"comp_by_id": current_user.get("id"), "comp_by_name": current_user.get("name"),
                  "comp_approved_by_id": admin.get("id"), "comp_approved_by_name": admin.get("name"),
                  "comp_at": datetime.now(timezone.utc).isoformat()}
-        logger.info(f"[CORTESIA] comanda={order_id} por={current_user.get('name')} "
-                    f"autorizado_por={admin.get('name')} — {reason}")
     result = await db.orders.update_one(
         {"id": order_id, "is_closed": False, "billing_version": order.get("billing_version")},
         {"$set": {"is_comp": is_comp, "comp_reason": reason if is_comp else None, **audit},
@@ -2886,6 +2884,9 @@ async def mark_order_comp(order_id: str, data: dict, current_user: dict = Depend
     )
     if result.matched_count == 0:
         raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
+    if is_comp:
+        logger.info(f"[CORTESIA] comanda={order_id} por={current_user.get('name')} "
+                    f"autorizado_por={admin.get('name')} — {reason}")
     return await db.orders.find_one({"id": order_id}, {"_id": 0})
 
 @api_router.get("/reports/sales-by-table")
