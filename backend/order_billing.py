@@ -32,7 +32,8 @@ DISCOUNT_FIELDS = (
     "discount_reason", "discount_by_id", "discount_by_name", "discount_approved_by_id",
     "discount_approved_by_name", "discount_at",
 )
-COURTESY_AUDIT_FIELDS = ("courtesy_by_id", "courtesy_by_name", "courtesy_at")
+COURTESY_AUDIT_FIELDS = ("courtesy_by_id", "courtesy_by_name", "courtesy_at",
+                         "courtesy_approved_by_id", "courtesy_approved_by_name")
 PROMO_FIELDS = ("promo_id", "promo_name", "promo_original_price", "promo_price", "promo_type", "promo_value")
 
 
@@ -256,7 +257,13 @@ def _clear_discount(item: dict) -> None:
 
 
 # --------------------------------------------------------- cortesia
-def mark_courtesy(order: dict, item_id: str, quantity, reason: str, user: dict, now_iso: str) -> dict:
+def _courtesy_approver(approver: dict) -> dict:
+    return {"courtesy_approved_by_id": approver.get("id"), "courtesy_approved_by_name": approver.get("name")} \
+        if approver else {}
+
+
+def mark_courtesy(order: dict, item_id: str, quantity, reason: str, user: dict, now_iso: str,
+                  approver: dict = None) -> dict:
     """Marca `quantity` unidades como cortesia (preço zero, continua baixando estoque)."""
     reason = (reason or "").strip()
     if not reason:
@@ -265,7 +272,7 @@ def mark_courtesy(order: dict, item_id: str, quantity, reason: str, user: dict, 
     if item.get("is_courtesy"):
         # Já é cortesia: só atualiza o motivo, sem perder o preço guardado.
         item["courtesy_reason"] = reason
-        item.update(_author(user, "courtesy", now_iso))
+        item.update({**_author(user, "courtesy", now_iso), **_courtesy_approver(approver)})
         return item
     target = take_units(order, item_id, quantity)
     # Item com desconto manual: o desconto sai e a cortesia guarda o preço sem
@@ -275,7 +282,7 @@ def mark_courtesy(order: dict, item_id: str, quantity, reason: str, user: dict, 
     target["unit_price"] = 0
     target["is_courtesy"] = True
     target["courtesy_reason"] = reason
-    target.update(_author(user, "courtesy", now_iso))
+    target.update({**_author(user, "courtesy", now_iso), **_courtesy_approver(approver)})
     return target
 
 

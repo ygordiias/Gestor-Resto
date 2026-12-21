@@ -196,7 +196,8 @@ def test_invalid_token_is_401(env, method, path):
 
 @pytest.mark.parametrize("method,path", [(m, p) for m, p in PROTECTED if p not in
                                          ("/kds/cancelados", "/pedidos/x/observacao/y/ciente",
-                                          "/pedidos/x/cancelamento/ciente", "/pedidos/x/observacao")])
+                                          "/pedidos/x/cancelamento/ciente", "/pedidos/x/observacao",
+                                          "/pedidos/x/nao-recebido")])  # caixa pode, com PIN
 def test_admin_only_routes_refuse_cashier_and_kitchen(env, method, path):
     from test_nostfood_integration import T_CASHIER, T_KITCHEN
     for token in (T_CASHIER, T_KITCHEN):

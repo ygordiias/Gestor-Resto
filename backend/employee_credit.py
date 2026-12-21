@@ -174,8 +174,11 @@ class EmployeeItem(BaseModel):
 
 class LimitException(BaseModel):
     reason: str = Field(default="", max_length=250)
+    pin: Optional[str] = Field(default=None, max_length=20, repr=False)
+    device_id: Optional[str] = Field(default=None, max_length=100)
+    # Só na transição, enquanto nenhum administrador tem PIN (autorizacao.py).
     admin_email: Optional[str] = Field(default=None, max_length=200)
-    admin_password: Optional[str] = Field(default=None, max_length=200)
+    admin_password: Optional[str] = Field(default=None, max_length=200, repr=False)
 
 
 class EmployeePurchase(BaseModel):
@@ -196,6 +199,10 @@ class EmployeeVoid(BaseModel):
     request_id: str = Field(min_length=12, max_length=100)
     purchase_id: str
     note: str = Field(min_length=4, max_length=250)
+    pin: Optional[str] = Field(default=None, max_length=20, repr=False)
+    device_id: Optional[str] = Field(default=None, max_length=100)
+    admin_email: Optional[str] = Field(default=None, max_length=200)
+    admin_password: Optional[str] = Field(default=None, max_length=200, repr=False)
 
 
 class CreditSettings(BaseModel):
@@ -658,10 +665,11 @@ def register_employee_credit_routes(api_router, db, require_role, UserRole, auth
         return {"message": f"Quitação de {brl(amount_cents)} registrada. {where}",
                 "settlement": {**record, "status": "applied", "allocations": allocations}}
 
-    # ----- estorno (admin) -----
+    # ----- estorno (admin, ou caixa com o PIN) -----
 
     @api_router.post("/employee-credit/employees/{employee_id}/void-purchase")
-    async def void_employee_purchase(employee_id: str, data: EmployeeVoid, current_user: dict = Depends(admin_only)):
+    async def void_employee_purchase(employee_id: str, data: EmployeeVoid,
+                                     current_user: dict = Depends(cashier_or_admin)):
         await _employee(employee_id)
         account_list = await db.employee_credit_accounts.find(
             {"employee_id": employee_id, "transactions.id": data.purchase_id}, {"_id": 0}).to_list(length=2)
@@ -677,10 +685,12 @@ def register_employee_credit_routes(api_router, db, require_role, UserRole, auth
         amount_cents = cents(original["amount"])
         if outstanding(account) < amount_cents:
             raise HTTPException(status_code=409, detail="Este mês já foi quitado; o estorno passaria do saldo em aberto")
+        approver = await authorize_admin(current_user, data.model_dump(), "Estorno de consumo")
         tx = {"id": data.request_id, "type": "void", "purchase_id": data.purchase_id,
               "amount": money(amount_cents), "note": data.note.strip(), "at": utc_iso(),
               "business_date": await _today(),
-              "created_by": current_user.get("name", "Administrador")}
+              "created_by": current_user.get("name", "Administrador"),
+              "authorized_by": approver.get("name"), "authorized_by_id": approver.get("id")}
         result = await db.employee_credit_accounts.update_one(
             {"employee_id": employee_id, "month": account["month"],
              "charged_cents": account["charged_cents"], "paid_cents": account["paid_cents"],

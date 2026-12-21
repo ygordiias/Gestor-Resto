@@ -51,6 +51,9 @@ INDEXES = [
     ("reservations", [("status", ASCENDING), ("customer_phone", ASCENDING)], "reservations_status_phone"),
     # Limite de pedidos por IP (só o hash do IP); o documento some quando a janela vence.
     ("public_rate_limits", [("expires_at", ASCENDING)], "public_rate_limits_ttl", {"expireAfterSeconds": 0}),
+    # PIN de autorização (autorizacao.py): a contagem de erros some no prazo; os avisos, em 90 dias.
+    ("pin_attempts", [("expires_at", ASCENDING)], "pin_attempts_ttl", {"expireAfterSeconds": 0}),
+    ("security_alerts", [("created_at", ASCENDING)], "security_alerts_ttl", {"expireAfterSeconds": 90 * 24 * 3600}),
     # Sessões das telas fixas (kiosk_sessions.py). Coleção nova: o único não tem legado.
     ("sessions", [("token_hash", ASCENDING)], "sessions_token_hash_unique", {"unique": True}),
     ("sessions", [("user_id", ASCENDING)], "sessions_user_id"),

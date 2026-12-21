@@ -16,6 +16,7 @@ import pytest
 import employee_credit as ec
 from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
+from _pin import COM_PIN, pin_hash
 
 SP = ec.order_numbers.SAO_PAULO
 PASSWORD = "senha-do-admin"
@@ -414,6 +415,19 @@ def test_admin_estorna_uma_vez(db):
     body["request_id"] = rid()
     status, again = call("POST", "/api/employee-credit/employees/emp-1/void-purchase", token_for(ADMIN["id"]), body)
     assert status == 200 and again["already_recorded"] is True
+    assert account(db, "2026-12")["charged_cents"] == 0
+
+
+def test_caixa_estorna_consumo_com_o_pin(db):
+    next(u for u in db.users.docs if u["id"] == ADMIN["id"])["pin_hash"] = pin_hash()
+    _, data = buy(CAIXA, [("p-lanche", 1)])
+    url = "/api/employee-credit/employees/emp-1/void-purchase"
+    body = {"request_id": rid(), "purchase_id": data["transaction"]["id"], "note": "lançado errado"}
+    assert call("POST", url, token_for(CAIXA["id"]), {**body, "pin": "9999"})[0] == 403
+    assert account(db, "2026-12")["charged_cents"] > 0
+    assert call("POST", url, token_for(CAIXA["id"]), {**body, **COM_PIN})[0] == 200
+    estorno = account(db, "2026-12")["transactions"][-1]
+    assert estorno["authorized_by_id"] == ADMIN["id"] and estorno["created_by"] == CAIXA["name"]
     assert account(db, "2026-12")["charged_cents"] == 0
 
 

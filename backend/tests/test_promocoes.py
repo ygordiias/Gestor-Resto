@@ -12,6 +12,7 @@ import order_billing as billing
 import promotions
 from _fake_mongo import FakeDB, match
 from _offline_app import call, server, token_for
+from _pin import COM_PIN, pin_hash
 
 ADMIN = {"id": "u-admin", "name": "Admin Bia", "email": "admin@x", "role": "admin", "is_active": True}
 CAIXA = {"id": "u-caixa", "name": "Caixa Ana", "email": "caixa@x", "role": "cashier", "is_active": True}
@@ -39,7 +40,7 @@ def clock(monkeypatch):
 @pytest.fixture
 def db(monkeypatch, clock):
     fake = FakeDB()
-    fake.users.docs += [dict(ADMIN), dict(CAIXA), dict(GARCOM)]
+    fake.users.docs += [{**ADMIN, "pin_hash": pin_hash()}, dict(CAIXA), dict(GARCOM)]
     fake.products.docs += [
         {"id": "p-caipi", "name": "Caipirinha", "price": 20.0, "category_id": "c-drinks", "type": "drink",
          "is_available": True},
@@ -230,7 +231,7 @@ def test_cortesia_em_item_da_promocao(db):
     order_id = db.orders.docs[0]["id"]
     item_id = _drink_line(db)["id"]
     status, body = as_(CAIXA, "PATCH", f"/api/orders/{order_id}/item/{item_id}/courtesy",
-                       {"is_courtesy": True, "reason": "aniversário"})
+                       {"is_courtesy": True, "reason": "aniversário", **COM_PIN})
     assert status == 200
     assert body["item_courtesy_total"] == 10.0 and body["item_promo_total"] == 10.0 and body["total"] == 0
     status, body = as_(CAIXA, "PATCH", f"/api/orders/{order_id}/item/{item_id}/courtesy", {"is_courtesy": False})
