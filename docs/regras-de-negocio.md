@@ -109,7 +109,7 @@ Fonte: `backend/autorizacao.py`. Tela: `components/Autorizacao.js` e `components
 - **Admin ou superadmin logado não digita PIN:** só o motivo. Mas precisa já ter criado o dele (senão a rota devolve 428 e a tela abre a criação).
 - **PIN:** 4 a 6 números, sem repetição (0000) nem sequência (1234), único entre os admins ativos. Cada um cria o seu com a senha da própria conta. É obrigatório criar ao entrar; quem já estava logado vê o aviso "Crie seu PIN de autorização".
 - **5 erros bloqueiam o aparelho por 5 minutos** e avisam o superadmin na tela. Trocar de aparelho não resolve: 10 erros na mesma conta também bloqueiam por 5 minutos. Acertar zera a contagem.
-- **Só o superadmin zera o PIN** de um admin (Usuários › Zerar PIN). Rebaixar, desativar ou reativar a conta também apaga o PIN.
+- **Só o superadmin zera o PIN** de um admin (Usuários › PIN › Zerar). Rebaixar, desativar ou reativar a conta também apaga o PIN.
 - **Transição:** enquanto nenhum admin ativo tem PIN, a autorização aceita e-mail e senha de um admin. O primeiro PIN criado desliga isso de vez (`settings`, `_id: authorization`), mesmo que ele seja zerado depois.
 - Trocar a `SECRET_KEY` do servidor invalida todos os PINs: cada admin precisa trocar o seu em Usuários.
 
