@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { abrirCriarPin } from './autorizacao';
-import { clearSession, hasRefreshToken, refreshSession } from './session';
+import { clearSession, hasRefreshToken, paginaDeEntrada, refreshSession } from './session';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API_URL = `${BACKEND_URL}/api`;
@@ -58,9 +58,10 @@ api.interceptors.response.use(
       const url = error.config?.url || '';
       const isAuthEndpoint = url.includes('/auth/login') || url.includes('/auth/refresh');
       const goLogin = () => {
-        if (!isAuthEndpoint && path !== '/login') {
+        if (!isAuthEndpoint && path !== '/login' && path !== '/ativar') {
+          const destino = paginaDeEntrada();
           clearSession();
-          window.location.href = '/login';
+          window.location.href = destino;
         }
       };
       // Outra aba já renovou: repete com o token novo, sem renovar de novo.
@@ -116,9 +117,10 @@ export async function fetchComSessao(url, init = {}) {
       if (err?.response?.status !== 401) return res; // sem rede: mantém a tela
     }
   }
-  if (res.status === 401 && (window.location.pathname || '') !== '/login') {
+  if (res.status === 401 && !['/login', '/ativar'].includes(window.location.pathname || '')) {
+    const destino = paginaDeEntrada();
     clearSession();
-    window.location.href = '/login';
+    window.location.href = destino;
   }
   return res;
 }
@@ -208,6 +210,16 @@ export const usersAPI = {
   delete: (id) => api.delete(`/users/${id}`),
   // "Desconectar telas": derruba todas as sessões do usuário.
   revokeSessions: (id) => api.post(`/users/${id}/revoke-sessions`),
+};
+
+// Aparelho fixo da Cozinha, do Bar e da Churrasqueira (backend: aparelhos.py).
+// Cadastro só do superadmin; `activate` é público (o tablet troca o código pela sessão).
+export const devicesAPI = {
+  getAll: () => api.get('/devices'),
+  create: (data) => api.post('/devices', data),
+  newCode: (id) => api.post(`/devices/${id}/code`),
+  revoke: (id) => api.delete(`/devices/${id}`),
+  activate: (code) => api.post('/devices/activate', { code }),
 };
 
 // Categories - with offline cache

@@ -43,6 +43,7 @@ import order_numbers
 import kiosk_sessions
 import contas
 import limite_login
+import aparelhos
 import promotions
 import reservations
 import reservations_notify
@@ -461,13 +462,16 @@ def create_access_token(data: dict, minutes: Optional[int] = None) -> str:
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+async def get_current_user(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)):
     try:
         token = credentials.credentials
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         user_id: str = payload.get("sub")
         if user_id is None:
             raise HTTPException(status_code=401, detail="Invalid token")
+        # Aparelho fixo (aparelhos.py): só as rotas da tela do setor.
+        if aparelhos.e_aparelho(user_id):
+            return await aparelhos.resolver(payload, request)
         user = await db.users.find_one({"id": user_id}, {"_id": 0})
         if user is None:
             raise HTTPException(status_code=401, detail="User not found")
@@ -495,7 +499,10 @@ def access_token_for(user: dict) -> tuple:
     return token, minutes * 60
 
 def public_user(user: dict) -> dict:
-    return autorizacao.user_view({k: user.get(k) for k in ("id", "name", "email", "username", "role", "pin_hash")})
+    view = autorizacao.user_view({k: user.get(k) for k in ("id", "name", "email", "username", "role", "pin_hash")})
+    if user.get("is_device"):
+        view["is_device"] = True
+    return view
 
 def require_role(allowed_roles: List[UserRole]):
     async def role_checker(current_user: dict = Depends(get_current_user)):
@@ -546,6 +553,14 @@ async def refresh_session(body: RefreshRequest):
     session, new_refresh = await kiosk_sessions.rotate(db, body.refresh_token)
     if not session:
         raise HTTPException(status_code=401, detail="Sessão expirada")
+    if aparelhos.e_aparelho(session["user_id"]):
+        device = await aparelhos.sessao_renovada(session)
+        if not device:
+            await kiosk_sessions.revoke(db, new_refresh)
+            raise HTTPException(status_code=401, detail="Aparelho desconectado")
+        access_token, expires_in = aparelhos.token_de(device)
+        return Token(access_token=access_token, token_type="bearer", user=public_user(aparelhos.como_usuario(device)),
+                     refresh_token=new_refresh, expires_in=expires_in)
     user = await db.users.find_one({"id": session["user_id"]}, {"_id": 0})
     if (not user or user.get("is_active", True) is False
             or session.get("token_version", 0) != kiosk_sessions.token_version(user)):
@@ -4344,6 +4359,8 @@ async def _socket_user_from_auth(auth):
     user_id = payload.get("sub")
     if not user_id:
         return None
+    if aparelhos.e_aparelho(user_id):
+        return await aparelhos.para_socket(payload)
     user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "role": 1, "is_active": 1, "token_version": 1})
     if not user or user.get("is_active", True) is False:
         return None
@@ -6335,6 +6352,9 @@ whatsapp_atendimento.register(api_router, app, sys.modules[__name__])
 
 # PIN de autorização e avisos de bloqueio (autorizacao.py)
 autorizacao.register(api_router, sys.modules[__name__])
+
+# Aparelho fixo da Cozinha, do Bar e da Churrasqueira (aparelhos.py)
+aparelhos.register(api_router, sys.modules[__name__])
 
 # Integração NostFood (iFood/99): rotas em /api/integrations/nostfood
 nostfood.register(api_router, app, sys.modules[__name__])

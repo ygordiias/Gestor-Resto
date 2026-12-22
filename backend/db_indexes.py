@@ -62,6 +62,9 @@ INDEXES = [
     # E-mail em minúsculas para o login. Sem único: contas antigas podem repetir o e-mail
     # mudando só a maiúscula (scripts/migrar_usuarios.py aponta antes).
     ("users", [("email_key", ASCENDING)], "users_email_key"),
+    # Aparelhos fixos (aparelhos.py). Coleção nova: o único não tem legado.
+    ("devices", [("id", ASCENDING)], "devices_id_unique", {"unique": True}),
+    ("devices", [("code_hash", ASCENDING)], "devices_code_hash"),
     # Sessões das telas fixas (kiosk_sessions.py). Coleção nova: o único não tem legado.
     ("sessions", [("token_hash", ASCENDING)], "sessions_token_hash_unique", {"unique": True}),
     ("sessions", [("user_id", ASCENDING)], "sessions_user_id"),

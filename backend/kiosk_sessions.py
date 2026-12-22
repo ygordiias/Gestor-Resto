@@ -50,8 +50,9 @@ def token_version(user: dict) -> int:
         return 0
 
 
-async def create(db, user: dict, now: Optional[datetime] = None) -> str:
-    """Abre uma sessão para o usuário e devolve o token de renovação (só agora)."""
+async def create(db, user: dict, now: Optional[datetime] = None, idle_days: int = REFRESH_IDLE_DAYS) -> str:
+    """Abre uma sessão para o usuário e devolve o token de renovação (só agora).
+    `idle_days`: quantos dias parada até vencer (aparelho fixo: aparelhos.SESSAO_DIAS)."""
     now = now or datetime.now(timezone.utc)
     token = secrets.token_urlsafe(48)
     await db.sessions.insert_one({
@@ -61,7 +62,8 @@ async def create(db, user: dict, now: Optional[datetime] = None) -> str:
         "token_version": token_version(user),
         "created_at": now,
         "last_used_at": now,
-        "expires_at": now + timedelta(days=REFRESH_IDLE_DAYS),
+        "expires_at": now + timedelta(days=idle_days),
+        "idle_days": idle_days,
         "revoked_at": None,
     })
     return token
@@ -91,7 +93,7 @@ async def rotate(db, token: str, now: Optional[datetime] = None) -> Tuple[Option
     result = await db.sessions.update_one(
         {"id": session["id"], "token_hash": session["token_hash"], "revoked_at": None},
         {"$set": {"token_hash": _hash(new), "last_used_at": now,
-                  "expires_at": now + timedelta(days=REFRESH_IDLE_DAYS), **change}},
+                  "expires_at": now + timedelta(days=int(session.get("idle_days") or REFRESH_IDLE_DAYS)), **change}},
     )
     if result.modified_count != 1:
         return None, None

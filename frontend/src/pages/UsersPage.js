@@ -16,8 +16,6 @@ import { getRoleLabel, formatDate } from '../lib/utils';
 import { toast } from 'sonner';
 import { Plus, Pencil, Trash2, Users, Shield, MonitorX, KeyRound } from 'lucide-react';
 
-// Perfis das telas fixas: a sessão se renova sozinha (até o admin derrubar).
-
 const roles = [
   { value: 'admin', label: 'Administrador', icon: '👑' },
   { value: 'waiter', label: 'Garçom', icon: '🍽️' },

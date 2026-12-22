@@ -182,3 +182,9 @@ export function startAutoRefresh({ onExpired } = {}) {
     window.removeEventListener('storage', onStorage);
   };
 }
+
+// Para onde vai quem perdeu a sessão: o tablet fixo volta para /ativar (código
+// novo do superadmin); as pessoas, para /login. Ler antes de clearSession.
+export function paginaDeEntrada() {
+  try { return JSON.parse(read('user'))?.is_device ? '/ativar' : '/login'; } catch (_) { return '/login'; }
+}

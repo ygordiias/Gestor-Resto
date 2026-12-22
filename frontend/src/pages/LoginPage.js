@@ -26,6 +26,7 @@ export default function LoginPage() {
         cashier: '/cashier',
         kitchen: '/kitchen',
         bar: '/bar',
+        grill: '/grill',
       };
       navigate(roleRoutes[user.role] || '/dashboard');
     }
@@ -123,6 +124,11 @@ export default function LoginPage() {
                 )}
               </Button>
             </form>
+            <div className="mt-4 text-center">
+              <Button type="button" variant="link" className="text-sm" onClick={() => navigate('/ativar')} data-testid="login-ativar-aparelho">
+                Tablet da cozinha, bar ou churrasqueira? Ativar aparelho
+              </Button>
+            </div>
 
           </CardContent>
         </Card>

@@ -32,6 +32,8 @@ import RedirecionaLoja from './cliente/RedirecionaLoja';
 import ReservarPage from './reservar/ReservarPage';
 import PrivacidadePage from './reservar/PrivacidadePage';
 import GrillPage from './pages/GrillPage';
+import AparelhosPage from './pages/AparelhosPage';
+import AtivarAparelhoPage from './pages/AtivarAparelhoPage';
 import TasksPage from './pages/TasksPage';
 import ReservationsPage from './pages/ReservationsPage';
 import InvoiceHistoryPage from './pages/InvoiceHistoryPage';
@@ -100,6 +102,8 @@ function AppRoutes() {
       <Route path="/privacidade" element={<PrivacidadePage />} />
 
       <Route path="/login" element={<LoginPage />} />
+      {/* Tablet fixo entra com o código de Aparelhos (sem senha). */}
+      <Route path="/ativar" element={<AtivarAparelhoPage />} />
 
       <Route
         path="/dashboard"
@@ -178,6 +182,15 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedRoles={['admin']}>
             <ReportsPage />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/aparelhos"
+        element={
+          <ProtectedRoute allowedRoles={['superadmin']}>
+            <AparelhosPage />
           </ProtectedRoute>
         }
       />

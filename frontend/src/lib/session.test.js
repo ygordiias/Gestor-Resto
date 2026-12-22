@@ -192,3 +192,11 @@ describe('fetchComSessao (envio de arquivo e telas com fetch)', () => {
     expect(localStorage.getItem('token')).toBeNull();
   });
 });
+
+test('tablet fixo que perdeu a sessão volta para /ativar; pessoas para /login', () => {
+  saveSession({ access_token: 't', refresh_token: 'r', user: { id: 'device:1', role: 'kitchen', is_device: true } });
+  const { paginaDeEntrada } = require('./session');
+  expect(paginaDeEntrada()).toBe('/ativar');
+  saveSession({ access_token: 't', refresh_token: 'r', user: { id: 'u', role: 'kitchen' } });
+  expect(paginaDeEntrada()).toBe('/login');
+});

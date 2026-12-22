@@ -36,9 +36,11 @@ import {
   Wallet,
   Bot,
   MessageCircle,
+  MonitorSmartphone,
 } from 'lucide-react';
 
 import { Logo } from './Logo';
+import { SETORES, ehAparelho } from '../lib/aparelhos';
 
 const adminNavigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -138,7 +140,14 @@ export default function Layout({ children, title }) {
   const [notifications, setNotifications] = useState([]);
   const isMountedRef = useRef(true);
 
-  const userNavigation = navigation[user?.role] || [];
+  // Aparelho fixo (lib/aparelhos.js): só a tela do setor; o resto o backend recusa.
+  const userNavigation = ehAparelho(user)
+    ? SETORES.filter(s => s.value === user.role).map(s => ({ name: s.label, href: s.rota, icon: s.value === 'bar' ? Wine : ChefHat }))
+    : user?.role === 'superadmin'
+      ? [...adminNavigation.slice(0, adminNavigation.findIndex(i => i.href === '/users') + 1),
+         { name: 'Aparelhos', href: '/aparelhos', icon: MonitorSmartphone },
+         ...adminNavigation.slice(adminNavigation.findIndex(i => i.href === '/users') + 1)]
+      : navigation[user?.role] || [];
 
   // WhatsApp (5B): conversas esperando atendente, no menu de admin e caixa.
   const seesWhatsapp = userNavigation.some(item => item.href === '/atendimento');
@@ -307,6 +316,8 @@ export default function Layout({ children, title }) {
 
             </div>
 
+            {/* Aparelho fixo não sai sozinho: quem desconecta é o superadmin (Aparelhos). */}
+            {!ehAparelho(user) && (
             <Button
               variant="outline"
               className="w-full justify-start gap-2 text-sm"
@@ -319,6 +330,7 @@ export default function Layout({ children, title }) {
               <LogOut className="h-4 w-4" />
               Sair
             </Button>
+            )}
 
           </div>
         </div>
@@ -455,6 +467,7 @@ export default function Layout({ children, title }) {
 
             </div>
 
+            {!ehAparelho(user) && (
             <Button
               variant="outline"
               className={cn(
@@ -472,6 +485,7 @@ export default function Layout({ children, title }) {
 
               {!sidebarCollapsed && 'Sair'}
             </Button>
+            )}
 
           </div>
         </div>

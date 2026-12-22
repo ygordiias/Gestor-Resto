@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { authAPI } from '../lib/api';
+import { authAPI, devicesAPI } from '../lib/api';
 import { marcarPinObrigatorio, semPin } from '../lib/autorizacao';
-import { REFRESH_KEY, clearSession, saveSession, startAutoRefresh } from '../lib/session';
+import { REFRESH_KEY, clearSession, paginaDeEntrada, saveSession, startAutoRefresh } from '../lib/session';
 
 const AuthContext = createContext(null);
 
@@ -45,8 +45,9 @@ export function AuthProvider({ children }) {
     if (!user) return undefined;
     return startAutoRefresh({
       onExpired: () => {
+        const destino = user?.is_device ? '/ativar' : paginaDeEntrada();
         setUser(null);
-        if (window.location.pathname !== '/login') window.location.href = '/login';
+        if (window.location.pathname !== destino) window.location.href = destino;
       },
     });
   }, [user]);
@@ -62,6 +63,14 @@ export function AuthProvider({ children }) {
     setUser(userData);
 
     return userData;
+  };
+
+  // Aparelho fixo: o código de uso único que o superadmin gerou vira a sessão do tablet.
+  const ativarAparelho = async (codigo) => {
+    const response = await devicesAPI.activate(codigo);
+    saveSession(response.data);
+    setUser(response.data.user);
+    return response.data.user;
   };
 
   const logout = () => {
@@ -87,7 +96,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, hasRole, updateUser }}>
+    <AuthContext.Provider value={{ user, loading, login, ativarAparelho, logout, hasRole, updateUser }}>
       {children}
     </AuthContext.Provider>
   );
