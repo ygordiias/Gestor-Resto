@@ -77,6 +77,8 @@ test('gerente libera Caixa para o João, só esse ajuste vai ao servidor; Gestã
   expect(q('origem-mesas').textContent).toBe('do modelo');
   expect(q('codigo-caixa').checked).toBe(false);
   expect(q('codigo-financeiro').disabled).toBe(true);
+  expect(q('area-so-superadmin-gestao')).not.toBeNull(); // no celular não há "passar o mouse": o aviso fica escrito
+  expect(q('area-so-superadmin-salao')).toBeNull();
   await clicar(q('codigo-caixa'));
   expect(q('origem-caixa').textContent).toBe('liberado');
   await clicar(q('codigo-fichas'));
@@ -109,4 +111,14 @@ test('cartão mostra o modelo e os ajustes; ninguém muda as próprias telas', a
   await clicar(q('edit-user-u-joao'));
   expect(q('permissoes-travadas')).not.toBeNull();
   expect(q('codigo-mesas').disabled).toBe(true);
+});
+
+test('gerente edita os próprios dados, mas não se desativa', async () => {
+  mockEu = { id: 'u-ana', role: 'admin', codigos: ['usuarios'] };
+  mockCatalogo = CATALOGO(false);
+  mockUsuarios = [{ id: 'u-ana', name: 'Ana', username: 'ana', role: 'admin', is_active: true }, { ...JOAO, id: 'u-beto', role: 'admin' }];
+  await act(async () => root.render(<UsersPage />));
+  expect(q('edit-user-u-ana')).not.toBeNull();
+  expect(q('delete-user-u-ana')).toBeNull();
+  expect(q('edit-user-u-beto')).toBeNull(); // outro gerente: só o superadmin
 });

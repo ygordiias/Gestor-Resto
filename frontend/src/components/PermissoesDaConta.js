@@ -37,6 +37,11 @@ export default function PermissoesDaConta({ catalogo, form, onChange, travado = 
         return (
           <fieldset key={area.id} className="rounded-lg border p-3" data-testid={`area-${area.id}`}>
             <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{area.nome}</legend>
+            {!tudo && !travado && daArea.every((c) => !pode.has(c.codigo)) && (
+              <p className="mb-1 px-2 text-xs text-muted-foreground" data-testid={`area-so-superadmin-${area.id}`}>
+                Só o superadmin libera ou retira as telas desta área.
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
               {daArea.map((c) => {
                 const de = origem(catalogo, form, c.codigo);

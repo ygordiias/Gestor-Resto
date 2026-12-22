@@ -57,7 +57,8 @@ export default function UsersPage() {
 
   // Gerente: só contas e modelos da equipe. Superadmin: todos, inclusive dar cargo.
   const darCargo = !!catalogo?.posso_dar_cargo;
-  const podeMexer = (conta) => darCargo || !CARGOS.includes(conta.role);
+  // A própria conta: nome, usuário e senha sempre; as telas, nunca (o servidor também recusa).
+  const podeMexer = (conta) => conta.id === eu?.id || darCargo || !CARGOS.includes(conta.role);
   const modelos = ORDEM_MODELOS.filter((m) => darCargo || !CARGOS.includes(m));
   const editandoASi = !!editingUser && editingUser.id === eu?.id;
   const trocarModelo = (role) => setForm((atual) => ({ ...atual, role, liberados: [], retirados: [] }));
@@ -288,15 +289,17 @@ export default function UsersPage() {
                   >
                     <MonitorX className="h-4 w-4" />
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-destructive"
-                    onClick={() => handleDelete(user.id)}
-                    data-testid={`delete-user-${user.id}`}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  {user.id !== eu?.id && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive"
+                      onClick={() => handleDelete(user.id)}
+                      data-testid={`delete-user-${user.id}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
                 </div>}
               </CardContent>
             </Card>
