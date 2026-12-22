@@ -52,6 +52,8 @@ ROTAS = {
     # delivery-settings
     "GET /api/delivery-settings": ("configuracoes", "entrega_ligar"),
     "PUT /api/delivery-settings": ("configuracoes",),
+    "PUT /api/delivery-settings/ativa": ("entrega_ligar", "configuracoes"),
+    "GET /api/delivery-settings/historico": ("entrega_ligar", "configuracoes"),
     # delivery-zones
     "GET /api/delivery-zones": ("configuracoes",),
     "POST /api/delivery-zones": ("configuracoes",),

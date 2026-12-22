@@ -5799,10 +5799,45 @@ async def update_delivery_settings(data: dict, current_user: dict = Depends(get_
         rules = delivery_zones.normalize_settings(data, await _delivery_settings())
     except delivery_zones.ZoneError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    antes = await _delivery_settings()
     await db.settings.update_one({"_id": delivery_zones.SETTINGS_ID}, {"$set": {
         **rules, "updated_at": datetime.now(timezone.utc).isoformat(),
         "updated_by_name": current_user.get("name")}}, upsert=True)
+    if bool(antes.get("enabled")) != bool(rules.get("enabled")):
+        await _registrar_entrega(current_user, antes.get("enabled"), rules.get("enabled"), "configuracoes")
     return rules
+
+
+async def _registrar_entrega(current_user: dict, antes, depois, onde: str) -> None:
+    """delivery_audit: quem ligou ou desligou a entrega, quando, e de que tela."""
+    await db.delivery_audit.insert_one({
+        "id": str(uuid.uuid4()), "acao": "ligar" if depois else "desligar",
+        "antes": bool(antes), "depois": bool(depois), "onde": onde,
+        "por_id": current_user["id"], "por_name": current_user.get("name"),
+        "em": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+@api_router.put("/delivery-settings/ativa")
+async def toggle_delivery(data: dict, current_user: dict = Depends(get_current_user)):
+    """Botão da tela do Caixa (código entrega_ligar): só liga ou desliga a entrega do site.
+    Pedido mínimo, troco, bairros e taxas continuam só em Configurações (superadmin)."""
+    enabled = (data or {}).get("enabled")
+    if not isinstance(enabled, bool) or set(data) != {"enabled"}:
+        raise HTTPException(status_code=400, detail="Mande só enabled: verdadeiro ou falso")
+    antes = await _delivery_settings()
+    if bool(antes.get("enabled")) != enabled:
+        await db.settings.update_one({"_id": delivery_zones.SETTINGS_ID}, {"$set": {
+            "enabled": enabled, "updated_at": datetime.now(timezone.utc).isoformat(),
+            "updated_by_name": current_user.get("name")}}, upsert=True)
+        await _registrar_entrega(current_user, antes.get("enabled"), enabled, "caixa")
+    return await _delivery_settings()
+
+
+@api_router.get("/delivery-settings/historico")
+async def delivery_history(current_user: dict = Depends(get_current_user)):
+    """Últimas vezes que a entrega foi ligada ou desligada."""
+    return await db.delivery_audit.find({}, {"_id": 0}).sort("em", -1).to_list(20)
 
 
 @api_router.get("/delivery-zones")
