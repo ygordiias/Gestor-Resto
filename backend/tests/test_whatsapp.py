@@ -297,7 +297,7 @@ def test_pedido_de_atendente_vai_para_fila_e_bot_fica_calado(ligado, db):
     c = conversa(db)
     assert c["modo"] == "humano" and c["aguardando"] is True and c["espera_desde"]
     assert ligado[-1]["text"]["body"] == atendimento.TEXTO_PASSOU_ABERTO
-    pii = [server.socket_role_room(r) for r in server.SOCKET_PII_ROLES]
+    pii = server.socket_codigo_room("atendimento")
     assert any(e[0] == "whatsapp_update" and e[2] == pii for e in db.eventos)
     assert all(e[2] == pii for e in db.eventos if e[0] == "whatsapp_update")  # nunca para cozinha/bar/garçom
     antes = len(ligado)

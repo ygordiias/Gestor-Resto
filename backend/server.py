@@ -1084,8 +1084,8 @@ async def validate_table_status_change(table_id: str, new_status: str):
 
 @api_router.put("/tables/{table_id}")
 async def update_table(table_id: str, table_data: dict, current_user: dict = Depends(get_current_user)):
-    # Garçom e caixa só alteram o status; capacidade, tipo e observação só admin.
-    if current_user["role"] not in (UserRole.ADMIN.value, UserRole.SUPERADMIN.value):
+    # Sem mesas_cadastro, só o status; capacidade, tipo e observação são do cadastro de mesas.
+    if not permissoes.tem(current_user, "mesas_cadastro"):
         if set(table_data) - {"status"}:
             raise HTTPException(status_code=403, detail="Garçom e caixa só podem alterar o status da mesa")
 
@@ -1279,9 +1279,9 @@ async def list_open_orders():
         [("created_at", 1), ("_id", 1)]).to_list(None)
 
 def orders_for(user: dict, data):
-    """Pedido(s) para quem pediu: telefone, endereço e troco só para admin e caixa
-    (a mesma regra dos avisos em tempo real, emit_orders)."""
-    return data if user.get("role") in SOCKET_PII_ROLES else strip_customer_data(data)
+    """Pedido(s) para quem pediu: telefone, endereço e troco só para quem tem caixa ou
+    pedidos online (a mesma regra dos avisos em tempo real, emit_orders)."""
+    return data if permissoes.ve_dados_cliente(user) else strip_customer_data(data)
 
 @api_router.get("/orders/open")
 async def get_open_orders(current_user: dict = Depends(get_current_user)):
@@ -4317,19 +4317,34 @@ async def get_profit_report(period: str = "daily", current_user: dict = Depends(
 # Cada conexão entra nas salas "staff", "role:<perfil>" e "user:<id>"; o
 # servidor escolhe as salas, o navegador não.
 SOCKET_STAFF_ROOM = "staff"
-# Perfis que recebem pedidos com dados pessoais do cliente.
-SOCKET_PII_ROLES = ("superadmin", "admin", "cashier")
-SOCKET_ADMIN_ROLES = ("superadmin", "admin")
-SOCKET_ALL_ROLES = ("superadmin", "admin", "waiter", "cashier", "kitchen", "bar", "grill")
-# Campos do pedido que só os perfis de SOCKET_PII_ROLES recebem.
+# Salas por código (PR 3): cada conexão entra em "cod:<código>" para cada código que tem,
+# em "area:gestao" se tem algum código de Gestão, e em UMA só sala de pedidos:
+# "pedidos:completa" (com dados do cliente) ou "pedidos:restrita". Assim ninguém recebe
+# o mesmo pedido duas vezes, nem a versão sem telefone apaga a completa.
+SOCKET_PEDIDOS_COMPLETA = "pedidos:completa"
+SOCKET_PEDIDOS_RESTRITA = "pedidos:restrita"
+SOCKET_GESTAO_ROOM = "area:gestao"
+# Campos do pedido que só a sala completa recebe.
 # customer_address, latitude e longitude: endereço dos pedidos da NostFood.
 ORDER_PRIVATE_FIELDS = ("customer_phone", "address", "change_for", "delivery_cash", "customer_address", "latitude", "longitude")
-SOCKET_ITEM_READY_ROLES = ("superadmin", "admin", "kitchen", "bar", "grill", "waiter")
-SOCKET_CLEANING_ROLES = ("superadmin", "admin", "waiter", "cashier")
+# "Item pronto" sai das telas da Cozinha e do Bar (KitchenPage, BarPage).
+SOCKET_ITEM_READY_CODIGOS = ("cozinha", "bar", "churrasqueira")
+SOCKET_CLEANING_CODIGOS = ("mesas",)
 
 
-def socket_role_room(role: str) -> str:
-    return f"role:{role}"
+def socket_codigo_room(codigo: str) -> str:
+    return f"cod:{codigo}"
+
+
+def socket_rooms_for(user: dict) -> list:
+    """Salas de uma conexão, decididas pelo servidor a partir dos códigos da pessoa."""
+    codigos = permissoes.codigos(user)
+    rooms = [SOCKET_STAFF_ROOM, socket_user_room(user["id"]),
+             SOCKET_PEDIDOS_COMPLETA if permissoes.ve_dados_cliente(user) else SOCKET_PEDIDOS_RESTRITA]
+    rooms += [socket_codigo_room(c) for c in sorted(codigos)]
+    if any(permissoes.area(c) == "gestao" for c in codigos):
+        rooms.append(SOCKET_GESTAO_ROOM)
+    return rooms
 
 
 def socket_user_room(user_id: str) -> str:
@@ -4356,16 +4371,15 @@ async def emit_staff(event, data):
 
 
 async def emit_admins(event, data):
-    """Evento só para admin e superadmin (ex.: estoque e custos)."""
-    await sio.emit(event, data, room=[socket_role_room(r) for r in SOCKET_ADMIN_ROLES])
+    """Evento de gestão (ex.: estoque, custos, avisos da NostFood): quem tem algum código de Gestão."""
+    await sio.emit(event, data, room=SOCKET_GESTAO_ROOM)
 
 
 async def emit_orders(event, data):
-    """Pedidos: completos para admin/superadmin/caixa; sem dados pessoais
-    para cozinha, bar e garçom."""
-    await sio.emit(event, data, room=[socket_role_room(r) for r in SOCKET_PII_ROLES])
-    others = [socket_role_room(r) for r in SOCKET_ALL_ROLES if r not in SOCKET_PII_ROLES]
-    await sio.emit(event, strip_customer_data(data), room=others)
+    """Pedidos: completos para quem tem caixa ou pedidos online; sem dados pessoais
+    para os outros. Cada conexão está em uma só das duas salas."""
+    await sio.emit(event, data, room=SOCKET_PEDIDOS_COMPLETA)
+    await sio.emit(event, strip_customer_data(data), room=SOCKET_PEDIDOS_RESTRITA)
 
 
 async def _socket_user_from_auth(auth):
@@ -4382,22 +4396,23 @@ async def _socket_user_from_auth(auth):
         return None
     if aparelhos.e_aparelho(user_id):
         return await aparelhos.para_socket(payload)
-    user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "role": 1, "is_active": 1, "token_version": 1})
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "role": 1, "is_active": 1, "token_version": 1,
+                                                     "liberados": 1, "retirados": 1})
     if not user or user.get("is_active", True) is False:
         return None
     if not token_version_matches(payload, user):
         return None
-    if user.get("role") not in SOCKET_ALL_ROLES:
+    if not permissoes.codigos(user):
         return None
     return user
 
 
-async def _socket_role(sid):
+async def _socket_codigos(sid) -> set:
     try:
         session = await sio.get_session(sid)
     except KeyError:
-        return None
-    return (session or {}).get("role")
+        return set()
+    return set((session or {}).get("codigos") or [])
 
 
 async def disconnect_user_sockets(user_id: str):
@@ -4417,10 +4432,10 @@ async def connect(sid, environ, auth=None):
         logger.info("Socket recusado (sem token válido): %s", sid)
         # O frontend trata "unauthorized" levando ao login.
         raise socketio.exceptions.ConnectionRefusedError("unauthorized")
-    await sio.save_session(sid, {"user_id": user["id"], "role": user["role"]})
-    await sio.enter_room(sid, SOCKET_STAFF_ROOM)
-    await sio.enter_room(sid, socket_role_room(user["role"]))
-    await sio.enter_room(sid, socket_user_room(user["id"]))
+    await sio.save_session(sid, {"user_id": user["id"], "role": user["role"],
+                                 "codigos": sorted(permissoes.codigos(user))})
+    for room in socket_rooms_for(user):
+        await sio.enter_room(sid, room)
     logger.info("Socket conectado: %s (perfil %s)", sid, user["role"])
     await sio.emit('connection_established', {'sid': sid}, room=sid)
 
@@ -4441,7 +4456,7 @@ async def leave_room(sid, data):
 @sio.event
 async def item_ready(sid, data):
     """Notifica garçom que item está pronto"""
-    if await _socket_role(sid) not in SOCKET_ITEM_READY_ROLES:
+    if not await _socket_codigos(sid) & set(SOCKET_ITEM_READY_CODIGOS):
         return None
     data = data if isinstance(data, dict) else {}
     table_number = data.get('tableNumber')
@@ -4459,8 +4474,8 @@ async def item_ready(sid, data):
 
 @sio.event
 async def request_cleaning(sid, data):
-    """Solicita limpeza da mesa (grava no banco: só admin, garçom e caixa)."""
-    if await _socket_role(sid) not in SOCKET_CLEANING_ROLES:
+    """Solicita limpeza da mesa (grava no banco: só quem tem Mesas)."""
+    if not await _socket_codigos(sid) & set(SOCKET_CLEANING_CODIGOS):
         return None
     data = data if isinstance(data, dict) else {}
     table_id = data.get('tableId')
@@ -5053,7 +5068,6 @@ async def delete_production_recipe(recipe_id: str, current_user: dict = Depends(
 # motivo, que vai para o `history`. Nada é apagado.
 # Página pública (/api/public/reservas): só cria pedido PENDENTE e não devolve
 # nenhuma reserva, mesa, contagem ou ocupação, nem nas mensagens de erro.
-RESERVATION_MANAGER_ROLES = (UserRole.ADMIN.value, UserRole.CASHIER.value, UserRole.SUPERADMIN.value)
 MAX_FORCE_REASON = reservations.MAX_REASON
 PUBLIC_RESERVATION_LIMIT = 5             # pedidos por IP
 PUBLIC_RESERVATION_LIMIT_SECONDS = 3600  # por hora
@@ -5134,7 +5148,7 @@ async def _check_reservation(fields: dict, table: Optional[dict], user: dict, re
     full = reservations.capacity_problem(fields, near, settings, ignore_id=ignore_id)
     if not found and not full:
         return []
-    can_force = user.get("role") in RESERVATION_MANAGER_ROLES
+    can_force = permissoes.tem(user, "caixa")  # quem gere reservas: caixa e gerente
     if reason:
         if not can_force:
             raise HTTPException(status_code=403, detail="Só admin e caixa podem forçar uma reserva com conflito")
@@ -5329,7 +5343,7 @@ async def set_reservation_status(reservation_id: str, data: dict,
     if new_status not in reservations.TRANSITIONS:
         raise HTTPException(status_code=400,
                             detail="Status inválido (use confirmed, rejected, arrived, cancelled ou no_show)")
-    if new_status != "arrived" and current_user.get("role") not in RESERVATION_MANAGER_ROLES:
+    if new_status != "arrived" and not permissoes.tem(current_user, "caixa"):
         raise HTTPException(status_code=403,
                             detail="Só admin e caixa podem aprovar, recusar, cancelar ou marcar 'Não compareceu'")
     note = data.get("note")

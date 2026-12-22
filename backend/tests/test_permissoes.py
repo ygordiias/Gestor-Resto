@@ -96,7 +96,7 @@ def test_aparelho_fixo_so_tem_o_setor():
 
 def test_setores_de_tarefa_somam():
     u = {"role": "waiter", "liberados": ["cozinha", "caixa"]}
-    assert P.setores_de_tarefa(u) == {"salao", "cozinha", "caixa"}
+    assert P.setores_de_tarefa(u) == {"service", "kitchen", "cashier"}
 
 
 def test_normalizar_descarta_o_que_nao_muda_nada():

@@ -106,7 +106,7 @@ MODELOS_DA_EQUIPE = ("waiter", "cashier", "kitchen", "bar", "grill")
 # Aparelho fixo (L2): só o código do setor, nunca o modelo inteiro.
 CODIGO_DO_APARELHO = {"kitchen": "cozinha", "bar": "bar", "grill": "churrasqueira"}
 # Setor das tarefas (operational_modules.py) que cada código dá.
-SETOR_DO_CODIGO = {"mesas": "salao", "caixa": "caixa", "cozinha": "cozinha", "bar": "bar"}
+SETOR_DO_CODIGO = {"mesas": "service", "caixa": "cashier", "cozinha": "kitchen", "bar": "bar"}
 
 
 def cargo(user: Optional[dict]) -> str:

@@ -28,6 +28,7 @@ from typing import Literal, Optional
 import re
 import uuid
 
+import permissoes
 from fastapi import Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
@@ -584,7 +585,7 @@ def register_employee_credit_routes(api_router, db, require_role, UserRole, auth
     async def settle_employee(employee_id: str, data: EmployeeSettlement,
                               current_user: dict = Depends(cashier_or_admin)):
         emp = await _employee(employee_id)
-        if data.method == "payroll" and current_user.get("role") not in ("admin", "superadmin"):
+        if data.method == "payroll" and not permissoes.tem(current_user, "consumo_cadastro"):
             raise HTTPException(status_code=403, detail="Desconto em folha: só o administrador registra")
         amount_cents = cents(data.amount)
         if amount_cents <= 0:

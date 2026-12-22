@@ -153,10 +153,11 @@ def test_status_only_update_passes_permission(role):
     assert _call("PUT", f"/api/tables/{X}", token=_token(role), body={"status": "available"}) == 404
 
 
-@pytest.mark.parametrize("role", ["admin", "superadmin"])
-def test_admin_can_send_other_table_fields(role):
-    status = _call("PUT", f"/api/tables/{X}", token=_token(role), body={"capacity": 8})
+def test_so_o_cadastro_de_mesas_muda_outros_campos():
+    status = _call("PUT", f"/api/tables/{X}", token=_token("superadmin"), body={"capacity": 8})
     assert status == 404  # passou da permissão; mesa inexistente
+    # PR 3 (P1): o gerente perdeu mesas_cadastro; como garçom e caixa, só muda o status.
+    assert _call("PUT", f"/api/tables/{X}", token=_token("admin"), body={"capacity": 8}) == 403
 
 
 @pytest.mark.parametrize("path", ["/api/health", "/api/ping", "/api/"])

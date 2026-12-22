@@ -20,6 +20,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from pymongo import ASCENDING, DESCENDING
 
+import permissoes
+
 TZ = ZoneInfo('America/Sao_Paulo')
 SECTORS = {'kitchen', 'bar', 'cashier', 'service', 'stock', 'purchasing', 'maintenance'}
 STAFF_SECTOR = {'kitchen': 'kitchen', 'bar': 'bar', 'cashier': 'cashier', 'waiter': 'service'}
@@ -111,10 +113,9 @@ def register_operational_routes(api_router, db, require_role, UserRole):
     photo_bucket = AsyncIOMotorGridFSBucket(db, bucket_name="task_evidence")
 
     def allowed(task, user):
-        role = user.get('role')
-        if role in ('admin', 'superadmin'):
+        if permissoes.tem(user, 'tarefas_gerir'):
             return True
-        if STAFF_SECTOR.get(role) != task.get('sector'):
+        if task.get('sector') not in permissoes.setores_de_tarefa(user):
             return False
         assignee = task.get('assignee_id')
         return not assignee or assignee == user.get('id')
@@ -128,10 +129,10 @@ def register_operational_routes(api_router, db, require_role, UserRole):
         if not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', payload.due_time):
             raise HTTPException(status_code=422, detail='Horário deve ser HH:MM')
         if payload.assignee_id:
-            user = await db.users.find_one({'id': payload.assignee_id}, {'_id': 0, 'role': 1})
+            user = await db.users.find_one({'id': payload.assignee_id}, {'_id': 0, 'role': 1, 'liberados': 1, 'retirados': 1})
             if not user:
                 raise HTTPException(status_code=422, detail='Responsável não encontrado')
-            if user['role'] not in ('admin', 'superadmin') and STAFF_SECTOR.get(user['role']) != payload.sector:
+            if not permissoes.tem(user, 'tarefas_gerir') and payload.sector not in permissoes.setores_de_tarefa(user):
                 raise HTTPException(status_code=422, detail='Responsável não pertence ao setor da tarefa')
 
     def public_task(t):
@@ -180,8 +181,9 @@ def register_operational_routes(api_router, db, require_role, UserRole):
             qry = {'completed': True}
         if sector != 'all':
             qry['sector'] = sector
-        if current_user.get('role') not in ('admin', 'superadmin'):
-            qry['sector'] = STAFF_SECTOR[current_user['role']]
+        if not permissoes.tem(current_user, 'tarefas_gerir'):
+            setores = permissoes.setores_de_tarefa(current_user)
+            qry['sector'] = sector if sector in setores else {'$in': sorted(setores)}
             qry['$or'] = [{'assignee_id': None}, {'assignee_id': current_user['id']}, {'assignee_id': {'$exists': False}}]
         docs = await db.operational_tasks.find(qry, {'_id': 0}).sort([('due_on', ASCENDING), ('due_time', ASCENDING)]).to_list(1000)
         return {'tasks': [public_task(x) for x in docs], 'total': await db.operational_tasks.count_documents(qry), 'today': br_today().isoformat()}

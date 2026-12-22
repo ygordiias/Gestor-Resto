@@ -151,7 +151,7 @@ async def _avisar_bloqueio(user: dict, what: str) -> None:
              "user_id": user.get("id"), "user_name": user.get("name"), "seen_by": []}
     await S.db.security_alerts.insert_one(dict(aviso))
     logger.warning("[PIN] bloqueado por excesso de erros: conta %s (%s)", user.get("id"), what)
-    await S.sio.emit("pin_blocked", _alerta_view(aviso), room=S.socket_role_room("superadmin"))
+    await S.sio.emit("pin_blocked", _alerta_view(aviso), room=S.socket_codigo_room("aparelhos"))
 
 
 def _alerta_view(aviso: dict) -> dict:

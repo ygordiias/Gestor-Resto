@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 import socketio
+
+import permissoes
 from jose import jwt
 
 from _offline_app import call, server, token_for
@@ -243,15 +245,32 @@ def test_connection_without_valid_token_is_refused(wire, auth):
 def test_valid_token_joins_server_rooms(wire, role):
     e = wire.connect(_tok(role))
     assert wire.accepted(e)
-    assert wire.rooms(e) == {"staff", f"role:{role}", f"user:{role}"}
+    assert wire.rooms(e) == _salas(role, f"user:{role}")
+
+
+def _salas(role, user_room):
+    """Salas esperadas (PR 3): staff, a própria, UMA de pedidos, uma por código e a de gestão."""
+    codigos = permissoes.codigos({"role": role})
+    salas = {"staff", user_room, "pedidos:completa" if codigos & {"caixa", "pedidos_online"} else "pedidos:restrita"}
+    salas |= {f"cod:{c}" for c in codigos}
+    if codigos & {"dashboard", "cardapio", "estoque"}:
+        salas.add("area:gestao")
+    return salas
+
+
+def test_cada_conexao_tem_uma_so_sala_de_pedidos(wire):
+    for role in ROLES:
+        salas = wire.rooms(wire.connect(_tok(role)))
+        assert len(salas & {"pedidos:completa", "pedidos:restrita"}) == 1, role
 
 
 def test_browser_cannot_choose_rooms(wire):
     e = wire.connect(_tok("kitchen"))
     sid = wire.sid(e)
-    wire.run(server.join_room(sid, {"room": "role:admin"}))
+    wire.run(server.join_room(sid, {"room": "pedidos:completa"}))
     wire.run(server.leave_room(sid, {"room": "staff"}))
-    assert wire.rooms(e) == {"staff", "role:kitchen", "user:kitchen"}
+    assert wire.rooms(e) == {"staff", "user:kitchen", "pedidos:restrita",
+                             "cod:cozinha", "cod:churrasqueira", "cod:tarefas", "cod:fichas"}
 
 
 # ------------------------------------------------------------- dados pessoais
@@ -333,7 +352,9 @@ def test_every_emit_in_server_has_a_room():
 # ------------------------------------------------------------- eventos do navegador
 def test_item_ready_only_from_kitchen_bar_waiter_admin(wire, everyone):
     payload = {"tableNumber": 5, "productName": "Suco"}
+    # PR 3: só quem tem Cozinha, Bar ou Churrasqueira (as telas que mandam "item pronto").
     wire.run(server.item_ready(wire.sid(everyone["cashier"]), payload))
+    wire.run(server.item_ready(wire.sid(everyone["waiter"]), payload))
     assert all(wire.events(everyone[r], "waiter_notification") == [] for r in ROLES)
     wire.run(server.item_ready(wire.sid(everyone["kitchen"]), payload))
     for role in ROLES:
@@ -383,7 +404,7 @@ def test_role_change_drops_sockets(wire, db):
     status, _ = call("PUT", "/api/users/waiter", token=token_for("admin"), body={"role": "cashier"})
     assert status == 200 and _disconnected(wire, alvo)
     novo = wire.connect(_tok("waiter"))
-    assert wire.rooms(novo) == {"staff", "role:cashier", "user:waiter"}
+    assert wire.rooms(novo) == _salas("cashier", "user:waiter")
 
 
 def test_name_change_keeps_sockets(wire, db):
