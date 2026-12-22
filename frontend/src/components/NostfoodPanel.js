@@ -25,7 +25,11 @@ function errorText(error, fallback) {
 }
 
 /** Configurações › NostFood: estado da integração, produtos sem ligação e simulação. */
-export default function NostfoodPanel() {
+// PR 3: `parte="conexao"` (Configurações, superadmin): estado, simulação e testes.
+// `parte="ligacao"` (Cardápio): produtos sem ligação e ligados. Sem `parte`: tudo.
+export default function NostfoodPanel({ parte = 'tudo' }) {
+  const mostraConexao = parte !== 'ligacao';
+  const mostraLigacao = parte !== 'conexao';
   const [status, setStatus] = useState(null);
   const [unlinked, setUnlinked] = useState([]);
   const [links, setLinks] = useState([]);
@@ -35,20 +39,21 @@ export default function NostfoodPanel() {
 
   const load = useCallback(async () => {
     try {
+      const vazio = Promise.resolve({ data: null });
       const [st, un, pr, ln] = await Promise.all([
-        nostfoodAPI.status(),
-        nostfoodAPI.unlinked(),
-        productsAPI.getAll(),
-        nostfoodAPI.links(),
+        mostraConexao ? nostfoodAPI.status() : vazio,
+        mostraLigacao ? nostfoodAPI.unlinked() : vazio,
+        mostraLigacao ? productsAPI.getAll() : vazio,
+        mostraLigacao ? nostfoodAPI.links() : vazio,
       ]);
       setStatus(st.data);
       setUnlinked(un.data || []);
-      setLinks(groupLinks(ln.data));
+      setLinks(groupLinks(ln.data || []));
       setProducts((pr.data || []).slice().sort((a, b) => a.name.localeCompare(b.name)));
     } catch (error) {
       toast.error(errorText(error, 'Erro ao carregar a integração NostFood'));
     }
-  }, []);
+  }, [mostraConexao, mostraLigacao]);
 
   useEffect(() => {
     load();
@@ -121,6 +126,7 @@ export default function NostfoodPanel() {
 
   return (
     <div className="space-y-4" data-testid="nostfood-panel">
+      {mostraConexao && (
       <Card>
         <CardHeader>
           <CardTitle className="font-heading">Integração NostFood (iFood / 99)</CardTitle>
@@ -170,7 +176,9 @@ export default function NostfoodPanel() {
           </p>
         </CardContent>
       </Card>
+      )}
 
+      {mostraLigacao && (<>
       <Card>
         <CardHeader>
           <CardTitle className="font-heading">Produtos sem ligação</CardTitle>
@@ -263,6 +271,7 @@ export default function NostfoodPanel() {
           })}
         </CardContent>
       </Card>
+      </>)}
     </div>
   );
 }

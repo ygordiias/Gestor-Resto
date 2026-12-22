@@ -403,6 +403,9 @@ export const deliveryZonesAPI = {
   // Entrega ligada, pedido mínimo e maior troco.
   getSettings: () => api.get('/delivery-settings'),
   saveSettings: (data) => api.put('/delivery-settings', data),
+  // PR 3: botão do Caixa (código entrega_ligar): só liga ou desliga, com registro.
+  setEnabled: (enabled) => api.put('/delivery-settings/ativa', { enabled }),
+  history: () => api.get('/delivery-settings/historico'),
 };
 
 export const promotionsAPI = {
