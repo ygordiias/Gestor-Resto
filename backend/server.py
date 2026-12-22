@@ -41,6 +41,7 @@ import order_moves
 import db_indexes
 import order_numbers
 import kiosk_sessions
+import contas
 import promotions
 import reservations
 import reservations_notify
@@ -233,7 +234,9 @@ class StockUnit(str, Enum):
 # ==================== MODELS ====================
 class UserBase(BaseModel):
     name: str
-    email: str
+    # E-mail é opcional: a conta precisa de usuário curto (contas.py) ou de e-mail.
+    email: Optional[str] = None
+    username: Optional[str] = None
     role: UserRole
 
 class UserCreate(UserBase):
@@ -246,7 +249,10 @@ class User(UserBase):
     is_active: bool = True
 
 class UserLogin(BaseModel):
-    email: str
+    # "Usuário" na tela: usuário curto (ana.emaus) ou e-mail. `email` continua aceito
+    # para os clientes antigos (o app aberto antes do deploy manda só ele).
+    login: Optional[str] = None
+    email: Optional[str] = None
     password: str
 
 class Token(BaseModel):
@@ -488,7 +494,7 @@ def access_token_for(user: dict) -> tuple:
     return token, minutes * 60
 
 def public_user(user: dict) -> dict:
-    return autorizacao.user_view({k: user.get(k) for k in ("id", "name", "email", "role", "pin_hash")})
+    return autorizacao.user_view({k: user.get(k) for k in ("id", "name", "email", "username", "role", "pin_hash")})
 
 def require_role(allowed_roles: List[UserRole]):
     async def role_checker(current_user: dict = Depends(get_current_user)):
@@ -508,7 +514,7 @@ TABLE_ROLES = [UserRole.ADMIN, UserRole.WAITER, UserRole.CASHIER]
 ITEM_STATUS_ROLES = [UserRole.ADMIN, UserRole.KITCHEN, UserRole.BAR, UserRole.GRILL, UserRole.WAITER]
 
 # Usuários: campos que PUT /users/{id} aceita e tamanho mínimo de senha.
-USER_UPDATE_FIELDS = {"name", "email", "role", "password", "is_active"}
+USER_UPDATE_FIELDS = {"name", "email", "username", "role", "password", "is_active"}
 MIN_USER_PASSWORD_LENGTH = 8
 
 # ==================== AUTH ROUTES ====================
@@ -517,9 +523,9 @@ MIN_USER_PASSWORD_LENGTH = 8
 
 @api_router.post("/auth/login", response_model=Token)
 async def login(login_data: UserLogin):
-    user = await db.users.find_one({"email": login_data.email}, {"_id": 0})
-    if not user or not verify_password(login_data.password, user["password"]):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+    user = await contas.find_by_login(db, login_data.login or login_data.email)
+    if not user or not verify_password(login_data.password, user.get("password") or ""):
+        raise HTTPException(status_code=401, detail="Usuário ou senha incorretos")
     # Só informa a desativação para quem acertou a senha.
     if user.get("is_active", True) is False:
         raise HTTPException(status_code=403, detail="Usuário desativado. Procure o administrador.")
@@ -572,14 +578,23 @@ async def create_user(user_data: UserCreate, current_user: dict = Depends(requir
         raise HTTPException(status_code=403, detail="Apenas superadmin pode criar outros superadmins")
     if len(user_data.password or "") < MIN_USER_PASSWORD_LENGTH:
         raise HTTPException(status_code=400, detail=f"A senha deve ter pelo menos {MIN_USER_PASSWORD_LENGTH} caracteres")
+    name = (user_data.name or "").strip()
+    if not name or len(name) > 100:
+        raise HTTPException(status_code=400, detail="Nome inválido (1 a 100 caracteres)")
+    try:
+        username = contas.normalizar_username(user_data.username)
+        email = contas.normalizar_email(user_data.email)
+        if not username and not email:
+            raise contas.ContaError("Informe o usuário (ex.: ana.emaus) ou o e-mail")
+        await contas.conferir_unicos(db, username, email)
+    except contas.ContaError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
-    existing = await db.users.find_one({"email": user_data.email})
-    if existing:
-        raise HTTPException(status_code=400, detail="Email already registered")
-    
     hashed_password = get_password_hash(user_data.password)
-    user = User(**user_data.model_dump(exclude={"password"}))
-    user_dict = user.model_dump()
+    user = User(**{**user_data.model_dump(exclude={"password"}), "name": name, "email": email, "username": username})
+    user_dict = {k: v for k, v in user.model_dump().items() if v is not None}
+    if email:
+        user_dict["email_key"] = contas.email_key(email)
     user_dict["password"] = hashed_password
     user_dict["created_at"] = user_dict["created_at"].isoformat()
     
@@ -616,14 +631,29 @@ async def update_user(user_id: str, user_data: dict, current_user: dict = Depend
             raise HTTPException(status_code=400, detail="Nome inválido (1 a 100 caracteres)")
         updates["name"] = name.strip()
 
-    if "email" in user_data:
-        email = user_data["email"]
-        if not isinstance(email, str) or "@" not in email.strip() or len(email.strip()) > 254:
-            raise HTTPException(status_code=400, detail="E-mail inválido")
-        email = email.strip()
-        if await db.users.find_one({"email": email, "id": {"$ne": user_id}}, {"_id": 0, "id": 1}):
-            raise HTTPException(status_code=409, detail="E-mail já usado por outra conta")
-        updates["email"] = email
+    unset = {}
+    try:
+        if "username" in user_data:
+            username = contas.normalizar_username(user_data["username"])
+            await contas.conferir_unicos(db, username, None, ignorar_id=user_id)
+            if username:
+                updates["username"] = username
+            else:
+                unset["username"] = ""
+        if "email" in user_data:
+            email = contas.normalizar_email(user_data["email"])
+            await contas.conferir_unicos(db, None, email, ignorar_id=user_id)
+            if email:
+                updates["email"], updates["email_key"] = email, contas.email_key(email)
+            else:
+                unset.update({"email": "", "email_key": ""})
+        sobra_usuario = updates.get("username") or (target.get("username") if "username" not in unset else None)
+        sobra_email = updates.get("email") or (target.get("email") if "email" not in unset else None)
+        if not sobra_usuario and not sobra_email:
+            raise contas.ContaError("A conta precisa de usuário ou de e-mail")
+    except contas.ContaError as exc:
+        status = 409 if "já usado" in str(exc) else 400
+        raise HTTPException(status_code=status, detail=str(exc))
 
     if "role" in user_data:
         role = user_data["role"]
@@ -650,16 +680,20 @@ async def update_user(user_id: str, user_data: dict, current_user: dict = Depend
         updates["password"] = get_password_hash(password)
 
     change = {"$set": updates}
+    if unset:
+        change["$unset"] = dict(unset)
     if "password" in updates:
         # Senha nova derruba todas as sessões do usuário (inclusive telas fixas).
         change["$inc"] = {"token_version": 1}
     # Reativação: apaga as marcas da desativação anterior.
     if updates.get("is_active") is True and target.get("is_active", True) is False:
-        change["$unset"] = {"deactivated_at": "", "deactivated_by_id": ""}
+        change["$unset"] = {**change.get("$unset", {}), "deactivated_at": "", "deactivated_by_id": ""}
     # Deixou de ser admin ativo, ou voltou a ser: o PIN antigo não vale mais.
     if ("is_active" in updates and updates["is_active"] != target.get("is_active", True)) or (
             "role" in updates and updates["role"] not in autorizacao.ADMIN_ROLES):
         change["$unset"] = {**change.get("$unset", {}), **{f: "" for f in autorizacao.PIN_FIELDS}}
+    if not change["$set"]:
+        change.pop("$set")  # só remoção de campo: o MongoDB recusa $set vazio
     await db.users.update_one({"id": user_id}, change)
     # Perfil trocado ou conta desativada: derruba o tempo real aberto; ao
     # reconectar ele entra nas salas do perfil novo (ou é recusado).

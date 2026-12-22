@@ -51,8 +51,9 @@ export function AuthProvider({ children }) {
     });
   }, [user]);
 
-  const login = async (email, password) => {
-    const response = await authAPI.login({ email, password });
+  // `usuario`: usuário curto (ana.emaus) ou e-mail; o backend não diferencia maiúsculas.
+  const login = async (usuario, password) => {
+    const response = await authAPI.login({ login: usuario.trim(), password });
     const { user: userData } = response.data;
     // refresh_token só vem para Cozinha, Bar e Churrasqueira.
     saveSession(response.data);

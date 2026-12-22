@@ -11,7 +11,7 @@ import { Logo } from '../components/Logo';
 import Assinatura from '../components/Assinatura';
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('');
+  const [usuario, setUsuario] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const { login, user } = useAuth();
@@ -36,7 +36,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const userData = await login(email, password);
+      const userData = await login(usuario, password);
       toast.success(`Bem-vindo, ${userData.name}!`);
       
       const roleRoutes = {
@@ -72,19 +72,23 @@ export default function LoginPage() {
               Entrar
             </CardTitle>
             <CardDescription className="text-center">
-              Digite suas credenciais para acessar o sistema
+              Entre com o seu usuário (ex.: ana.emaus) ou e-mail
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="email">E-mail</Label>
+                <Label htmlFor="usuario">Usuário</Label>
                 <Input
-                  id="email"
-                  type="email"
-                  placeholder="seu@email.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  id="usuario"
+                  type="text"
+                  placeholder="ana.emaus ou e-mail"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={usuario}
+                  onChange={(e) => setUsuario(e.target.value)}
                   required
                   data-testid="login-email"
                   className="border-2 focus:border-primary"

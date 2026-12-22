@@ -9,53 +9,17 @@ import secrets
 
 import pytest
 
+import _fake_mongo
 from _offline_app import call, server, token_for
 
 
-def _match(doc, query):
-    for k, v in query.items():
-        if isinstance(v, dict) and "$ne" in v:
-            if doc.get(k) == v["$ne"]:
-                return False
-        elif doc.get(k) != v:
-            return False
-    return True
-
-
-def _project(doc, projection):
-    doc = copy.deepcopy(doc)
-    doc.pop("_id", None)
-    if projection:
-        for k, v in projection.items():
-            if v == 0:
-                doc.pop(k, None)
-    return doc
-
-
-class FakeUsers:
+class FakeUsers(_fake_mongo.Collection):
+    """Banco falso comum (tests/_fake_mongo.py), mas usuário nunca é apagado."""
     def __init__(self, docs):
+        super().__init__("users")
         self.docs = docs
 
-    async def find_one(self, query, projection=None):
-        for d in self.docs:
-            if _match(d, query):
-                return _project(d, projection)
-        return None
-
-    async def insert_one(self, doc):
-        self.docs.append(copy.deepcopy(doc))
-
-    async def update_one(self, query, update):
-        for d in self.docs:
-            if _match(d, query):
-                d.update(copy.deepcopy(update.get("$set", {})))
-                for k in update.get("$unset", {}):
-                    d.pop(k, None)
-                for k, v in update.get("$inc", {}).items():
-                    d[k] = d.get(k, 0) + v
-                return
-
-    async def delete_one(self, query):  # não deve ser usado
+    async def delete_one(self, query, **kw):  # não deve ser usado
         raise AssertionError("delete_one não deve ser chamado: usuários são desativados")
 
 
@@ -72,10 +36,11 @@ class FakeSessions:
         return _R()
 
 
-class FakeDB:
+class FakeDB(_fake_mongo.FakeDB):
     def __init__(self, users):
-        self.users = FakeUsers(users)
-        self.sessions = FakeSessions()
+        super().__init__()
+        self._cols["users"] = FakeUsers(users)
+        self._cols["sessions"] = FakeSessions()
 
 
 PWD = {r: secrets.token_urlsafe(12) for r in ("superadmin", "admin", "admin2", "waiter", "inactive")}

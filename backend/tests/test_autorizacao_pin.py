@@ -79,6 +79,14 @@ def test_sem_nenhum_pin_ainda_vale_email_e_senha(db):
     assert status == 200 and body["authorized_by"] == "Ana"
 
 
+def test_transicao_aceita_usuario_curto_e_email_em_maiusculas(db):
+    """Login novo (contas.py): o administrador pode se identificar pelo usuário curto."""
+    doc(db, "ana")["username"] = "ana.emaus"
+    for login in ("ana.emaus", "ANA.Emaus", "ANA@X"):
+        status, body = sangria(admin_email=login, admin_password=SENHA)
+        assert status == 200 and body["authorized_by"] == "Ana", login
+
+
 def test_primeiro_pin_desliga_email_e_senha_de_vez(db):
     status, body = como("ana", "PUT", "/api/auth/pin", {"pin": PIN, "password": SENHA})
     assert status == 200 and body["has_pin"] is True

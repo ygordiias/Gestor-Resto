@@ -25,6 +25,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pymongo.errors import DuplicateKeyError
 
+import contas
+
 ADMIN_ROLES = ("admin", "superadmin")
 PIN_RE = re.compile(r"[0-9]{4,6}")
 MAX_ERROS = 5                      # por aparelho
@@ -198,12 +200,13 @@ async def autorizar(current_user: dict, data: dict, what: str) -> dict:
 
 
 async def _autorizar_com_senha(current_user: dict, data: dict, what: str) -> dict:
+    # admin_email: usuário curto ou e-mail do administrador (o nome do campo é o do #34).
     email, senha = data.get("admin_email"), data.get("admin_password")
     email = email.strip() if isinstance(email, str) else ""
     if not email or not isinstance(senha, str) or not senha:
         raise HTTPException(status_code=403, detail=f"{what}: só com autorização do administrador")
     chaves, restam = await _reservar(current_user, data.get("device_id"))
-    admin = await S.db.users.find_one({"email": {"$in": [email, email.lower()]}}, {"_id": 0})
+    admin = await contas.find_by_login(S.db, email)
     ok = (admin and is_admin(admin) and admin.get("is_active", True) is not False
           and await asyncio.to_thread(S.verify_password, senha, admin.get("password", "")))
     if not ok:

@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { Switch } from '../components/ui/switch';
 import { authorizationAPI, usersAPI } from '../lib/api';
+import { sugerirUsuario, usuarioValido } from '../lib/usuario';
 import { useAuth } from '../contexts/AuthContext';
 import { abrirCriarPin, ehAdmin } from '../lib/autorizacao';
 import { getRoleLabel, formatDate } from '../lib/utils';
@@ -35,11 +36,20 @@ export default function UsersPage() {
   const [editingUser, setEditingUser] = useState(null);
   const [form, setForm] = useState({
     name: '',
+    username: '',
     email: '',
     password: '',
     role: 'waiter',
     is_active: true,
   });
+
+  // Nome digitado em usuário novo: sugere o usuário curto até a pessoa mexer nele.
+  const [usuarioEditado, setUsuarioEditado] = useState(false);
+  const trocarNome = (name) => setForm((atual) => ({
+    ...atual,
+    name,
+    username: usuarioEditado ? atual.username : sugerirUsuario(name, users.map((u) => u.username)),
+  }));
 
   useEffect(() => {
     fetchUsers();
@@ -59,17 +69,21 @@ export default function UsersPage() {
   const openDialog = (user = null) => {
     if (user) {
       setEditingUser(user);
+      setUsuarioEditado(true);
       setForm({
         name: user.name,
-        email: user.email,
+        username: user.username || '',
+        email: user.email || '',
         password: '',
         role: user.role,
         is_active: user.is_active,
       });
     } else {
       setEditingUser(null);
+      setUsuarioEditado(false);
       setForm({
         name: '',
+        username: '',
         email: '',
         password: '',
         role: 'waiter',
@@ -80,8 +94,16 @@ export default function UsersPage() {
   };
 
   const handleSave = async () => {
-    if (!form.name || !form.email || (!editingUser && !form.password)) {
+    if (!form.name.trim() || (!editingUser && !form.password)) {
       toast.error('Preencha todos os campos obrigatórios');
+      return;
+    }
+    if (!form.username.trim() && !form.email.trim()) {
+      toast.error('Informe o usuário (ex.: ana.emaus) ou o e-mail');
+      return;
+    }
+    if (form.username.trim() && !usuarioValido(form.username)) {
+      toast.error('Usuário inválido: letras ou números separados por ponto (ex.: ana.emaus)');
       return;
     }
 
@@ -188,7 +210,10 @@ export default function UsersPage() {
                     </div>
                     <div>
                       <h3 className="font-medium">{user.name}</h3>
-                      <p className="text-sm text-muted-foreground">{user.email}</p>
+                      {user.username && (
+                        <p className="text-sm text-muted-foreground" data-testid={`user-username-${user.id}`}>{user.username}</p>
+                      )}
+                      {user.email && <p className="text-xs text-muted-foreground">{user.email}</p>}
                     </div>
                   </div>
                   <Badge className={getRoleBadgeColor(user.role)}>
@@ -280,12 +305,25 @@ export default function UsersPage() {
                 <Label>Nome *</Label>
                 <Input
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onChange={(e) => trocarNome(e.target.value)}
                   data-testid="user-name-input"
                 />
               </div>
               <div className="space-y-2">
-                <Label>E-mail *</Label>
+                <Label>Usuário</Label>
+                <Input
+                  value={form.username}
+                  placeholder="ana.emaus"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  onChange={(e) => { setUsuarioEditado(true); setForm({ ...form, username: e.target.value }); }}
+                  data-testid="user-username-input"
+                />
+                <p className="text-xs text-muted-foreground">É o que a pessoa digita para entrar. Sem acento, com ponto.</p>
+              </div>
+              <div className="space-y-2">
+                <Label>E-mail (opcional)</Label>
                 <Input
                   type="email"
                   value={form.email}
