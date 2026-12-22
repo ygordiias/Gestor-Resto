@@ -42,6 +42,7 @@ import db_indexes
 import order_numbers
 import kiosk_sessions
 import contas
+import limite_login
 import promotions
 import reservations
 import reservations_notify
@@ -522,10 +523,14 @@ MIN_USER_PASSWORD_LENGTH = 8
 # via POST /api/users (ver create_user).
 
 @api_router.post("/auth/login", response_model=Token)
-async def login(login_data: UserLogin):
-    user = await contas.find_by_login(db, login_data.login or login_data.email)
-    if not user or not verify_password(login_data.password, user.get("password") or ""):
+async def login(login_data: UserLogin, request: Request):
+    digitado = login_data.login or login_data.email
+    # Limite de tentativas por conta e IP (limite_login.py), contado antes da senha.
+    reservadas = await limite_login.reservar(db, SECRET_KEY, contas.chave(digitado), _client_ip(request))
+    user = await contas.find_by_login(db, digitado)
+    if not user or not await asyncio.to_thread(verify_password, login_data.password, user.get("password") or ""):
         raise HTTPException(status_code=401, detail="Usuário ou senha incorretos")
+    await limite_login.acertou(db, reservadas)
     # Só informa a desativação para quem acertou a senha.
     if user.get("is_active", True) is False:
         raise HTTPException(status_code=403, detail="Usuário desativado. Procure o administrador.")
@@ -562,8 +567,8 @@ async def get_me(current_user: dict = Depends(get_current_user)):
 
 # Alias direto: POST /api/login
 @api_router.post("/login", response_model=Token)
-async def login_alias(login_data: UserLogin):
-    return await login(login_data)
+async def login_alias(login_data: UserLogin, request: Request):
+    return await login(login_data, request)
 
 # ==================== USER ROUTES ====================
 @api_router.get("/users", response_model=List[dict])
