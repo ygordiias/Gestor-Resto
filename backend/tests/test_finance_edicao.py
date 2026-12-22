@@ -25,7 +25,7 @@ def db(monkeypatch):
     return fake
 
 
-def tok(role="admin"):
+def tok(role="superadmin"):  # PR 3: Financeiro só com o superadmin
     return token_for(USERS[role]["id"])
 
 
@@ -40,7 +40,7 @@ def audit_of(db, entity_id):
 
 
 # ------------------------------------------------------------------ permissões
-@pytest.mark.parametrize("role", ["waiter", "cashier", "kitchen", "bar"])
+@pytest.mark.parametrize("role", ["admin", "waiter", "cashier", "kitchen", "bar"])  # PR 3: gerente (admin) não vê o Financeiro
 @pytest.mark.parametrize("method,path,body", [
     ("PATCH", "/api/finance/expenses/x", {"valor": 1}),
     ("POST", "/api/finance/expenses/x/cancel", {"motivo": "teste errado"}),
@@ -78,7 +78,7 @@ def test_edit_open_expense_records_audit(db):
     assert changes["valor"] == (432.1, 450.0)
     assert changes["data_vencimento"] == ("2026-12-15", "2026-12-20")
     assert changes["fornecedor"] == ("CPFL", "SAAE")
-    assert a["acao"] == "editar" and a["por"]["id"] == "u-admin" and a["em"]
+    assert a["acao"] == "editar" and a["por"]["id"] == "u-superadmin" and a["em"]
     # Sem mudança: nada novo na auditoria.
     call("PATCH", f"/api/finance/expenses/{e['id']}", token=tok(), body={"valor": 450})
     assert len(audit_of(db, e["id"])) == 1
@@ -114,7 +114,7 @@ def test_reopen_paid_expense_requires_reason_and_keeps_history(db):
     assert status == 200 and body["status"] == "em_aberto"
     [estorno] = body["estornos"]
     assert estorno["data_pagamento"] == "2026-12-14" and estorno["forma_pagamento"] == "pix"
-    assert estorno["motivo"] == "pix voltou" and estorno["estornado_por"]["id"] == "u-admin"
+    assert estorno["motivo"] == "pix voltou" and estorno["estornado_por"]["id"] == "u-superadmin"
     [a] = audit_of(db, e["id"])
     assert a["acao"] == "reabrir" and a["motivo"] == "pix voltou"
     # Reaberto volta a ser editável; não pago não pode ser "reaberto".

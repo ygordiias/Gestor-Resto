@@ -110,7 +110,8 @@ PROTECTED = [
     ("GET", "/api/orders/open", STAFF, None),
     ("GET", f"/api/orders/table/{X}", STAFF, None),
     ("GET", f"/api/orders/{X}", STAFF, None),
-    ("PUT", f"/api/orders/{X}/item/{X}/status", {"admin", "kitchen", "bar", "waiter"}, {"status": "ready"}),
+    # PR 3: o modelo Caixa traz `mesas`, que marca item entregue (pergunta ao dono no PR).
+    ("PUT", f"/api/orders/{X}/item/{X}/status", {"admin", "kitchen", "bar", "waiter", "cashier"}, {"status": "ready"}),
     ("POST", f"/api/orders/{X}/close", {"admin", "cashier"}, {"payments": []}),
     ("POST", f"/api/orders/{X}/cancel-quick", {"admin"}, None),
     ("GET", "/api/stock", {"admin"}, None),

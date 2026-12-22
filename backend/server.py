@@ -42,6 +42,8 @@ import db_indexes
 import order_numbers
 import kiosk_sessions
 import contas
+import permissoes
+import rotas_permissoes
 import limite_login
 import aparelhos
 import promotions
@@ -463,6 +465,16 @@ def create_access_token(data: dict, minutes: Optional[int] = None) -> str:
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 async def get_current_user(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    # conferir_permissao já buscou a pessoa nesta requisição: não lê o banco de novo.
+    cached = getattr(request.state, "usuario_atual", None)
+    if cached is not None:
+        return cached
+    user = await _usuario_do_token(request, credentials)
+    request.state.usuario_atual = user
+    return user
+
+
+async def _usuario_do_token(request: Request, credentials: HTTPAuthorizationCredentials):
     try:
         token = credentials.credentials
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
@@ -504,22 +516,33 @@ def public_user(user: dict) -> dict:
         view["is_device"] = True
     return view
 
-def require_role(allowed_roles: List[UserRole]):
-    async def role_checker(current_user: dict = Depends(get_current_user)):
-        user_role = current_user["role"]
-        # Superadmin sempre tem acesso total
-        if user_role == UserRole.SUPERADMIN.value:
-            return current_user
-        if user_role not in [r.value for r in allowed_roles]:
-            raise HTTPException(status_code=403, detail="Insufficient permissions")
-        return current_user
-    return role_checker
+def require_role(_perfis_antigos=None):
+    """Só exige login. Desde o PR 3, quem abre cada rota é decidido por código de aba
+    (rotas_permissoes.ROTAS), conferido em conferir_permissao para TODA rota de /api.
+    Os módulos que ainda recebem require_role continuam funcionando sem mudar."""
+    return get_current_user
 
-# Grupos de perfis (superadmin sempre passa via require_role).
-STAFF_ROLES = [UserRole.ADMIN, UserRole.WAITER, UserRole.CASHIER, UserRole.KITCHEN, UserRole.BAR, UserRole.GRILL]
-CASH_ROLES = [UserRole.ADMIN, UserRole.CASHIER]
-TABLE_ROLES = [UserRole.ADMIN, UserRole.WAITER, UserRole.CASHIER]
-ITEM_STATUS_ROLES = [UserRole.ADMIN, UserRole.KITCHEN, UserRole.BAR, UserRole.GRILL, UserRole.WAITER]
+
+async def conferir_permissao(request: Request):
+    """Confere o código da aba em toda rota de /api (ligado em app.include_router).
+    Rota sem classificação é recusada: o teste das rotas impede que isso chegue ao ar."""
+    route = request.scope.get("route")
+    regra = rotas_permissoes.ROTAS.get(f"{request.method} {getattr(route, 'path', '')}")
+    if regra is None:
+        raise HTTPException(status_code=403, detail="Rota sem código de permissão")
+    if regra == rotas_permissoes.PUBLICO:
+        return None
+    user = await get_current_user(request, await security(request))
+    if regra == rotas_permissoes.LOGADO or user.get("role") == UserRole.SUPERADMIN.value:
+        return user
+    if regra == rotas_permissoes.GESTAO:
+        if permissoes.cargo(user) != "equipe":
+            return user
+    elif permissoes.tem(user, *regra):
+        return user
+    raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
 
 # Usuários: campos que PUT /users/{id} aceita e tamanho mínimo de senha.
 USER_UPDATE_FIELDS = {"name", "email", "username", "role", "password", "is_active"}
@@ -587,12 +610,12 @@ async def login_alias(login_data: UserLogin, request: Request):
 
 # ==================== USER ROUTES ====================
 @api_router.get("/users", response_model=List[dict])
-async def get_users(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def get_users(current_user: dict = Depends(get_current_user)):
     users = await db.users.find({}, {"_id": 0, "password": 0}).to_list(100)
     return [autorizacao.user_view(u) for u in users]
 
 @api_router.post("/users", response_model=dict)
-async def create_user(user_data: UserCreate, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_user(user_data: UserCreate, current_user: dict = Depends(get_current_user)):
     # Admin não pode criar superadmin
     if user_data.role == UserRole.SUPERADMIN and current_user["role"] != UserRole.SUPERADMIN.value:
         raise HTTPException(status_code=403, detail="Apenas superadmin pode criar outros superadmins")
@@ -633,7 +656,7 @@ async def _get_user_target(user_id: str, current_user: dict) -> dict:
 
 
 @api_router.put("/users/{user_id}")
-async def update_user(user_id: str, user_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def update_user(user_id: str, user_data: dict, current_user: dict = Depends(get_current_user)):
     if not user_data:
         raise HTTPException(status_code=400, detail="Nenhum campo para atualizar")
     unknown = sorted(set(user_data) - USER_UPDATE_FIELDS)
@@ -727,7 +750,7 @@ async def update_user(user_id: str, user_data: dict, current_user: dict = Depend
     return autorizacao.user_view(updated)
 
 @api_router.delete("/users/{user_id}")
-async def delete_user(user_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def delete_user(user_id: str, current_user: dict = Depends(get_current_user)):
     """Desativa o usuário (is_active = false). Não apaga: preserva o histórico
     de quem fez cada pedido, cancelamento e fechamento de caixa."""
     target = await _get_user_target(user_id, current_user)
@@ -747,7 +770,7 @@ async def delete_user(user_id: str, current_user: dict = Depends(require_role([U
     return {"message": "Usuário desativado"}
 
 @api_router.post("/users/{user_id}/revoke-sessions")
-async def revoke_user_sessions(user_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def revoke_user_sessions(user_id: str, current_user: dict = Depends(get_current_user)):
     """"Desconectar telas": derruba todas as sessões do usuário. Ele precisa entrar de novo."""
     target = await _get_user_target(user_id, current_user)
     await db.users.update_one({"id": target["id"]}, {"$inc": {"token_version": 1}})
@@ -758,12 +781,12 @@ async def revoke_user_sessions(user_id: str, current_user: dict = Depends(requir
     return {"revoked_sessions": sessions, "disconnected": sockets}
 
 # ==================== CATEGORY ROUTES ====================
-@api_router.get("/categories", response_model=List[dict], dependencies=[Depends(require_role(STAFF_ROLES))])
+@api_router.get("/categories", response_model=List[dict], dependencies=[Depends(get_current_user)])
 async def get_categories():
     return site_catalog.in_order(await db.categories.find({}, {"_id": 0}).to_list(100))
 
 @api_router.post("/categories", response_model=dict)
-async def create_category(category_data: CategoryBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_category(category_data: CategoryBase, current_user: dict = Depends(get_current_user)):
     category = Category(**category_data.model_dump())
     cat_dict = category.model_dump()
     cat_dict["created_at"] = cat_dict["created_at"].isoformat()
@@ -771,7 +794,7 @@ async def create_category(category_data: CategoryBase, current_user: dict = Depe
     return {k: v for k, v in cat_dict.items() if k != "_id"}
 
 @api_router.put("/categories/order")
-async def reorder_categories(data: CategoryOrder, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def reorder_categories(data: CategoryOrder, current_user: dict = Depends(get_current_user)):
     """Ordem das seções na loja online e das categorias no Gestor: lista de ids, do primeiro ao último."""
     known = {c["id"] for c in await db.categories.find({}, {"_id": 0, "id": 1}).to_list(None)}
     if len(set(data.ids)) != len(data.ids) or not set(data.ids) <= known:
@@ -781,12 +804,12 @@ async def reorder_categories(data: CategoryOrder, current_user: dict = Depends(r
     return {"message": "Ordem salva"}
 
 @api_router.put("/categories/{category_id}")
-async def update_category(category_id: str, category_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def update_category(category_id: str, category_data: dict, current_user: dict = Depends(get_current_user)):
     await db.categories.update_one({"id": category_id}, {"$set": category_data})
     return {"message": "Category updated"}
 
 @api_router.delete("/categories/{category_id}")
-async def delete_category(category_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def delete_category(category_id: str, current_user: dict = Depends(get_current_user)):
     await db.categories.delete_one({"id": category_id})
     return {"message": "Category deleted"}
 
@@ -845,18 +868,18 @@ def _sellable(product: Optional[dict]) -> bool:
 
 
 # ==================== PRODUCT ROUTES ====================
-@api_router.get("/products", response_model=List[dict], dependencies=[Depends(require_role(STAFF_ROLES))])
+@api_router.get("/products", response_model=List[dict], dependencies=[Depends(get_current_user)])
 async def get_products():
     products = await db.products.find(NOT_DELETED, {"_id": 0}).to_list(500)
     return products
 
-@api_router.get("/products/deleted", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+@api_router.get("/products/deleted", dependencies=[Depends(get_current_user)])
 async def get_deleted_products():
     """Produtos excluídos (com motivo, autor, data e histórico), para restaurar."""
     products = await db.products.find({"deleted": True}, {"_id": 0}).to_list(1000)
     return sorted(products, key=lambda p: p.get("deleted_at") or "", reverse=True)
 
-@api_router.get("/products/site-visibility", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+@api_router.get("/products/site-visibility", dependencies=[Depends(get_current_user)])
 async def get_products_site_visibility():
     """{product_id: {visible, reason, used_in}}: o que aparece sozinho na loja online agora e,
     se não aparece, por quê. Mesma conta do cardápio público."""
@@ -864,7 +887,7 @@ async def get_products_site_visibility():
     return {p["id"]: {"visible": reasons[p["id"]] is None, "reason": reasons[p["id"]],
                       "used_in": sorted(used.get(p["id"], []))} for p in products}
 
-@api_router.get("/products/{product_id}", dependencies=[Depends(require_role(STAFF_ROLES))])
+@api_router.get("/products/{product_id}", dependencies=[Depends(get_current_user)])
 async def get_product(product_id: str):
     product = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not product:
@@ -981,7 +1004,7 @@ async def _site_side(product: dict) -> Optional[dict]:
 
 
 @api_router.post("/products", response_model=dict)
-async def create_product(product_data: ProductBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_product(product_data: ProductBase, current_user: dict = Depends(get_current_user)):
     product_data.option_groups = await _checked_option_groups(product_data.option_groups)
     site = await _checked_site_fields(product_data.model_dump(
         include={"site_price", "site_side_product_id", "site_visible", "site_featured", "site_featured_label"}))
@@ -994,7 +1017,7 @@ async def create_product(product_data: ProductBase, current_user: dict = Depends
     return {k: v for k, v in prod_dict.items() if k != "_id"}
 
 @api_router.put("/products/{product_id}")
-async def update_product(product_id: str, product_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def update_product(product_id: str, product_data: dict, current_user: dict = Depends(get_current_user)):
     # Exclusão e restauração só pelas rotas próprias (motivo, autor e histórico).
     product_data = {k: v for k, v in product_data.items() if k not in DELETION_FIELDS and k not in ("id", "_id")}
     if "cost" in product_data:
@@ -1012,26 +1035,26 @@ async def update_product(product_id: str, product_data: dict, current_user: dict
     return {"message": "Product updated"}
 
 @api_router.delete("/products/{product_id}")
-async def delete_product(product_id: str, data: DeletionRequest, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def delete_product(product_id: str, data: DeletionRequest, current_user: dict = Depends(get_current_user)):
     """Exclusão lógica: some do cardápio, PDV, site e listas; continua nos relatórios antigos."""
     product = await _soft_delete(db.products, product_id, data.reason, current_user)
     logger.info("[CARDAPIO] Produto %s excluído por %s: %s", product_id, current_user.get("name"), data.reason)
     return {"message": "Produto excluído", "product": product}
 
 @api_router.post("/products/{product_id}/restore")
-async def restore_product(product_id: str, data: RestoreRequest, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def restore_product(product_id: str, data: RestoreRequest, current_user: dict = Depends(get_current_user)):
     product = await _restore(db.products, product_id, data.reason, current_user)
     logger.info("[CARDAPIO] Produto %s restaurado por %s", product_id, current_user.get("name"))
     return {"message": "Produto restaurado", "product": product}
 
 # ==================== TABLE ROUTES ====================
-@api_router.get("/tables", response_model=List[dict], dependencies=[Depends(require_role(STAFF_ROLES))])
+@api_router.get("/tables", response_model=List[dict], dependencies=[Depends(get_current_user)])
 async def get_tables():
     tables = await db.tables.find({}, {"_id": 0}).to_list(100)
     return tables
 
 @api_router.post("/tables", response_model=dict)
-async def create_table(table_data: TableBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_table(table_data: TableBase, current_user: dict = Depends(get_current_user)):
     existing = await db.tables.find_one({"number": table_data.number})
     if existing:
         raise HTTPException(status_code=400, detail="Table number already exists")
@@ -1060,7 +1083,7 @@ async def validate_table_status_change(table_id: str, new_status: str):
 
 
 @api_router.put("/tables/{table_id}")
-async def update_table(table_id: str, table_data: dict, current_user: dict = Depends(require_role(TABLE_ROLES))):
+async def update_table(table_id: str, table_data: dict, current_user: dict = Depends(get_current_user)):
     # Garçom e caixa só alteram o status; capacidade, tipo e observação só admin.
     if current_user["role"] not in (UserRole.ADMIN.value, UserRole.SUPERADMIN.value):
         if set(table_data) - {"status"}:
@@ -1098,7 +1121,7 @@ async def update_table(table_id: str, table_data: dict, current_user: dict = Dep
     return {"message": "Table updated"}
 
 
-@api_router.put("/tables/{table_id}/status", dependencies=[Depends(require_role(TABLE_ROLES))])
+@api_router.put("/tables/{table_id}/status", dependencies=[Depends(get_current_user)])
 async def update_table_status(table_id: str, status_data: dict):
     """Atualiza o status sem permitir liberar mesas com comandas abertas."""
     new_status = status_data.get("status")
@@ -1117,7 +1140,7 @@ async def update_table_status(table_id: str, status_data: dict):
     return {"message": f"Status atualizado para {new_status}"}
 
 
-@api_router.post("/tables/{table_id}/request-cleaning", dependencies=[Depends(require_role(TABLE_ROLES))])
+@api_router.post("/tables/{table_id}/request-cleaning", dependencies=[Depends(get_current_user)])
 async def request_table_cleaning(table_id: str):
     """Solicita limpeza somente após todas as comandas serem fechadas."""
     await validate_table_status_change(table_id, "cleaning")
@@ -1132,7 +1155,7 @@ async def request_table_cleaning(table_id: str):
 
 
 @api_router.delete("/tables/{table_id}")
-async def delete_table(table_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def delete_table(table_id: str, current_user: dict = Depends(get_current_user)):
     await db.tables.delete_one({"id": table_id})
     return {"message": "Table deleted"}
 
@@ -1174,7 +1197,7 @@ async def physical_tabs_config(current_user: dict = Depends(get_current_user)):
     return {"min": tab_min, "max": tab_max}
 
 @api_router.post("/tabs/range")
-async def register_physical_tabs(data: TabRangeCreate, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def register_physical_tabs(data: TabRangeCreate, current_user: dict = Depends(get_current_user)):
     tab_min, tab_max = physical_tabs.tab_range()
     if data.end < data.start or not physical_tabs.in_range(data.start) or not physical_tabs.in_range(data.end):
         raise HTTPException(status_code=400,
@@ -1236,7 +1259,7 @@ async def link_physical_tab(table_id: str, data: TabLinkCreate, current_user: di
     return {k: v for k, v in order_doc.items() if k != "_id"}
 
 # ==================== ORDER ROUTES ====================
-@api_router.get("/orders", response_model=List[dict], dependencies=[Depends(require_role([UserRole.ADMIN]))])
+@api_router.get("/orders", response_model=List[dict], dependencies=[Depends(get_current_user)])
 async def get_orders(status_filter: Optional[str] = Query(None, alias="status"), is_closed: Optional[bool] = None):
     query = {}
     if status_filter:
@@ -1261,16 +1284,16 @@ def orders_for(user: dict, data):
     return data if user.get("role") in SOCKET_PII_ROLES else strip_customer_data(data)
 
 @api_router.get("/orders/open")
-async def get_open_orders(current_user: dict = Depends(require_role(STAFF_ROLES))):
+async def get_open_orders(current_user: dict = Depends(get_current_user)):
     return orders_for(current_user, await list_open_orders())
 
 @api_router.get("/orders/table/{table_id}")
-async def get_table_order(table_id: str, current_user: dict = Depends(require_role(STAFF_ROLES))):
+async def get_table_order(table_id: str, current_user: dict = Depends(get_current_user)):
     order = await db.orders.find_one({"table_id": table_id, "is_closed": False}, {"_id": 0})
     return orders_for(current_user, order)
 
 @api_router.get("/orders/{order_id}")
-async def get_order(order_id: str, current_user: dict = Depends(require_role(STAFF_ROLES))):
+async def get_order(order_id: str, current_user: dict = Depends(get_current_user)):
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -1379,7 +1402,7 @@ async def _items_from_catalog(data: CashierItems, user: dict) -> tuple:
 
 @api_router.post("/orders/{order_id}/items")
 async def cashier_add_items(order_id: str, data: CashierItems,
-                            current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+                            current_user: dict = Depends(get_current_user)):
     """Caixa lança itens numa mesa/comanda aberta ou numa venda de balcão.
 
     Itens comuns vão para as telas de preparo; itens de balcão já nascem entregues.
@@ -1398,7 +1421,7 @@ async def cashier_add_items(order_id: str, data: CashierItems,
 
 @api_router.post("/orders/counter")
 async def create_counter_sale(data: CashierItems,
-                              current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+                              current_user: dict = Depends(get_current_user)):
     """Venda avulsa de balcão: sem mesa e sem comanda, sem 10%, com Nº do pedido.
 
     O caixa fecha na hora pelo fluxo normal de pagamento (close_order).
@@ -1517,7 +1540,7 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
 @api_router.post("/orders/online", response_model=dict)
 async def create_online_order(
     order_data: OnlineOrderCreate,
-    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER])),
+    current_user: dict = Depends(get_current_user),
 ):
     """Cria manualmente um pedido online recebido de iFood/99Food/Outro.
 
@@ -1610,7 +1633,7 @@ async def emit_order_updates(items):
         bar_orders = await list_open_orders()
         await emit_orders('bar_update', bar_orders)
 
-@api_router.put("/orders/{order_id}/item/{item_id}/status", dependencies=[Depends(require_role(ITEM_STATUS_ROLES))])
+@api_router.put("/orders/{order_id}/item/{item_id}/status", dependencies=[Depends(get_current_user)])
 async def update_item_status(order_id: str, item_id: str, status_data: dict):
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
@@ -1659,8 +1682,6 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
 # ==================== OBSERVAÇÃO NOVA PARA O KDS ====================
 # Qualquer pedido (mesa, comanda, balcão, online, NostFood). As rotas antigas em
 # /api/integrations/nostfood/pedidos/{id}/observacao chamam estas mesmas funções.
-OBSERVATION_ROLES = [UserRole.ADMIN, UserRole.CASHIER, UserRole.WAITER]
-OBSERVATION_ACK_ROLES = [UserRole.ADMIN, UserRole.KITCHEN, UserRole.BAR, UserRole.GRILL]
 
 
 async def add_order_observation(order_id: str, body: dict, current_user: dict) -> dict:
@@ -1703,14 +1724,14 @@ async def ack_order_observation(order_id: str, obs_id: str, body: dict, current_
 
 @api_router.post("/orders/{order_id}/observacao")
 async def create_order_observation(order_id: str, body: dict,
-                                   current_user: dict = Depends(require_role(OBSERVATION_ROLES))):
+                                   current_user: dict = Depends(get_current_user)):
     """Observação nova (pedido inteiro ou um item) para o KDS. Body: {text, item_id?}."""
     return await add_order_observation(order_id, body, current_user)
 
 
 @api_router.post("/orders/{order_id}/observacao/{obs_id}/ciente")
 async def confirm_order_observation(order_id: str, obs_id: str, body: dict,
-                                    current_user: dict = Depends(require_role(OBSERVATION_ACK_ROLES))):
+                                    current_user: dict = Depends(get_current_user)):
     """Tela do KDS confirma que viu a observação. Body: {station}."""
     return await ack_order_observation(order_id, obs_id, body, current_user)
 
@@ -1757,7 +1778,7 @@ def _cancel_reason(data: dict) -> str:
 
 
 @api_router.patch("/orders/{order_id}/cancel")
-async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(require_role(TABLE_ROLES))):
+async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Cancela uma comanda aberta. Body: {reason, pin, device_id}; admin logado só o motivo."""
     reason = _cancel_reason(data)
     admin = await _authorize_admin(current_user, data, "Cancelar comanda")
@@ -1869,7 +1890,7 @@ async def _save_billing(order: dict, session=None) -> dict:
 
 
 @api_router.patch("/orders/{order_id}/item/{item_id}/courtesy")
-async def mark_item_courtesy(order_id: str, item_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+async def mark_item_courtesy(order_id: str, item_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Cortesia por item, por quantidade (ex.: 1 de 3 lanches: a linha vira 2 + 1 cortesia).
 
     Body: {is_courtesy, reason, quantity?, pin, device_id}. Marcar pede o PIN; desmarcar não. Preço zero, continua baixando estoque.
@@ -1907,7 +1928,7 @@ async def mark_item_courtesy(order_id: str, item_id: str, data: dict, current_us
 
 
 @api_router.patch("/orders/{order_id}/item/{item_id}/discount")
-async def apply_item_discount(order_id: str, item_id: str, data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def apply_item_discount(order_id: str, item_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Desconto manual por item. Body: {quantity?, type: value|percent, value, reason,
     pin?, device_id?}. Caixa dá até 10%; acima disso, com o PIN de um administrador.
     `value` em R$ é por unidade. Não acumula com promoção (vale o maior)."""
@@ -1935,7 +1956,7 @@ async def apply_item_discount(order_id: str, item_id: str, data: dict, current_u
 
 
 @api_router.delete("/orders/{order_id}/item/{item_id}/discount")
-async def remove_item_discount(order_id: str, item_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def remove_item_discount(order_id: str, item_id: str, current_user: dict = Depends(get_current_user)):
     """Tira o desconto manual do item (volta ao preço cheio ou ao da promoção)."""
     order = await _load_open_order(order_id)
     try:
@@ -1950,7 +1971,7 @@ async def remove_item_discount(order_id: str, item_id: str, current_user: dict =
 
 # ---------------------------------------------------------------- tirar os 10% (taxa_servico.py)
 @api_router.post("/orders/{order_id}/service-fee/remove")
-async def remove_service_fee(order_id: str, data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def remove_service_fee(order_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Caixa tira os 10% sem gerente. Body: {reason_code, reason_text?}. Só presencial."""
     order = await _load_open_order(order_id)
     try:
@@ -1979,7 +2000,7 @@ async def remove_service_fee(order_id: str, data: dict, current_user: dict = Dep
 
 
 @api_router.post("/orders/{order_id}/service-fee/restore")
-async def restore_service_fee(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def restore_service_fee(order_id: str, current_user: dict = Depends(get_current_user)):
     """Devolve os 10% enquanto a comanda não fecha."""
     order = await _load_open_order(order_id)
     removal = order.get("service_fee_removal")
@@ -2015,7 +2036,7 @@ def _troco_http(exc: "troco_delivery.TrocoError") -> HTTPException:
 
 
 @api_router.post("/orders/{order_id}/delivery/dispatch")
-async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(get_current_user)):
     """Saiu para entrega: o troco (troco para − total) sai da gaveta do caixa aberto."""
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
@@ -2047,7 +2068,7 @@ async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(req
 
 
 @api_router.post("/orders/{order_id}/delivery/return")
-async def confirm_delivery_cash_return(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def confirm_delivery_cash_return(order_id: str, current_user: dict = Depends(get_current_user)):
     """Motoboy voltou: entra o valor recebido do cliente e o pedido fecha pago em dinheiro."""
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
@@ -2100,7 +2121,7 @@ async def _open_register_or_409(session=None) -> dict:
 
 
 @api_router.post("/orders/{order_id}/partial-payments")
-async def create_partial_payment(order_id: str, data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def create_partial_payment(order_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Recebe PARTE da conta. Body: {payments: [{method, amount}], amount?} ou
     {payments, items: [{item_id, quantity}]} (valor dos itens + 10% do salão).
 
@@ -2226,7 +2247,7 @@ class SplitRequest(BaseModel):
 
 
 @api_router.post("/orders/{order_id}/split")
-async def split_bill(order_id: str, data: SplitRequest, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def split_bill(order_id: str, data: SplitRequest, current_user: dict = Depends(get_current_user)):
     """Divide o que falta pagar em N partes iguais (centavo que sobra na 1ª).
 
     Cada parte é paga em POST /partial-payments com {split_part, payments}
@@ -2257,7 +2278,7 @@ async def split_bill(order_id: str, data: SplitRequest, current_user: dict = Dep
 
 
 @api_router.delete("/orders/{order_id}/split")
-async def cancel_split(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def cancel_split(order_id: str, current_user: dict = Depends(get_current_user)):
     """Desfaz a divisão. Partes já pagas continuam como pagamentos parciais."""
     order = await _load_open_order(order_id)
     await db.orders.update_one({"id": order_id, "is_closed": False}, {"$unset": {"split_plan": ""}})
@@ -2267,7 +2288,7 @@ async def cancel_split(order_id: str, current_user: dict = Depends(require_role(
 
 
 @api_router.post("/orders/{order_id}/partial-payments/{partial_id}/reverse")
-async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Estorno de pagamento parcial: só admin (logado ou com o PIN dele), com motivo,
     só com a comanda aberta. Os pagamentos saem de db.payments para db.payment_reversals."""
     reason = (data.get("reason") or "").strip() if isinstance(data.get("reason"), str) else ""
@@ -2411,7 +2432,7 @@ async def _merge_orders(source_id: str, target_id: str, user: dict) -> dict:
 
 
 @api_router.post("/orders/{order_id}/merge")
-async def merge_order(order_id: str, data: OrderMerge, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def merge_order(order_id: str, data: OrderMerge, current_user: dict = Depends(get_current_user)):
     """Junta esta comanda em outra (caixa e admin). Vale o Nº da comanda de destino."""
     source = await db.orders.find_one({"id": order_id}, {"_id": 0, "table_id": 1})
     updated = await _merge_orders(order_id, data.target_order_id, current_user)
@@ -2455,19 +2476,19 @@ async def _move_table(table_id: str, data: TableMove, user: dict, *, merge_table
 
 @api_router.post("/tables/{table_id}/transfer")
 async def transfer_table(table_id: str, data: TableMove,
-                         current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER, UserRole.WAITER]))):
+                         current_user: dict = Depends(get_current_user)):
     """Cliente mudou de lugar: tudo da mesa vai para uma mesa LIVRE (caixa, admin e garçom)."""
     return await _move_table(table_id, data, current_user, merge_tables=False)
 
 
 @api_router.post("/tables/{table_id}/merge")
-async def merge_table(table_id: str, data: TableMove, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def merge_table(table_id: str, data: TableMove, current_user: dict = Depends(get_current_user)):
     """Junta a mesa em outra ocupada (caixa e admin). Comandas físicas continuam separadas."""
     return await _move_table(table_id, data, current_user, merge_tables=True)
 
 
 @api_router.patch("/orders/{order_id}/item/{item_id}/cancel")
-async def cancel_order_item(order_id: str, item_id: str, data: dict, current_user: dict = Depends(require_role(TABLE_ROLES))):
+async def cancel_order_item(order_id: str, item_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Cancela um item individual (total ou parcial) de uma comanda ABERTA.
 
     Exige motivo e o PIN de um administrador (mesmo padrao de /orders/{id}/cancel).
@@ -2628,7 +2649,7 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
 @api_router.post("/orders/{order_id}/complete-online")
 async def complete_online_order(
     order_id: str,
-    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))
+    current_user: dict = Depends(get_current_user)
 ):
     """Finaliza pedido online sem registrar pagamento no caixa físico."""
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
@@ -2761,7 +2782,7 @@ def _transaction_unsupported(exc: Exception) -> bool:
 
 
 @api_router.post("/orders/{order_id}/close")
-async def close_order(order_id: str, payment_data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
+async def close_order(order_id: str, payment_data: dict, current_user: dict = Depends(get_current_user)):
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -2910,7 +2931,7 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
     return {"message": "Order closed successfully"}
 
 @api_router.patch("/orders/{order_id}/comp")
-async def mark_order_comp(order_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+async def mark_order_comp(order_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Marca pedido como cortesia/permuta (com PIN). Nao entra no faturamento."""
     reason = data.get("comp_reason")
     reason = reason.strip() if isinstance(reason, str) else ""
@@ -2944,7 +2965,7 @@ async def mark_order_comp(order_id: str, data: dict, current_user: dict = Depend
     return await db.orders.find_one({"id": order_id}, {"_id": 0})
 
 @api_router.get("/reports/sales-by-table")
-async def sales_by_table(period: str = "daily", current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+async def sales_by_table(period: str = "daily", current_user: dict = Depends(get_current_user)):
     """Consumo por mesa no periodo (baseado em orders fechados nao-cortesia)."""
     now = datetime.now(timezone.utc)
     if period == "daily":
@@ -2984,7 +3005,7 @@ async def sales_by_table(period: str = "daily", current_user: dict = Depends(req
     return {"period": period, "start": start_iso, "rows": rows}
 
 @api_router.post("/orders/{order_id}/cancel-quick")
-async def quick_cancel_order(order_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def quick_cancel_order(order_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Admin cancela o pedido que ainda não entrou em preparo. Body: {reason}."""
     reason = _cancel_reason(data)
     await _authorize_admin(current_user, data, "Cancelar pedido")
@@ -3358,7 +3379,7 @@ async def restore_item_stock(item: dict, quantity, order_code: str = ""):
         await restore_stock(pid, quantity, order_code=order_code)
 
 
-@api_router.get("/stock", response_model=List[dict], dependencies=[Depends(require_role([UserRole.ADMIN]))])
+@api_router.get("/stock", response_model=List[dict], dependencies=[Depends(get_current_user)])
 async def get_stock(stock_type: Optional[str] = None):
     query = dict(NOT_DELETED)
     if stock_type:
@@ -3367,7 +3388,7 @@ async def get_stock(stock_type: Optional[str] = None):
     return stock
 
 @api_router.post("/stock", response_model=dict)
-async def create_stock_item(stock_data: StockItemBase, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_stock_item(stock_data: StockItemBase, current_user: dict = Depends(get_current_user)):
     # Validacao: deve ter product_id (legado) OU name (matéria-prima independente)
     if not stock_data.product_id and not (stock_data.name and stock_data.name.strip()):
         raise HTTPException(status_code=400, detail="Informe um produto (cardápio) ou um nome para o item de estoque")
@@ -3378,7 +3399,7 @@ async def create_stock_item(stock_data: StockItemBase, current_user: dict = Depe
     return {k: v for k, v in stock_dict.items() if k != "_id"}
 
 @api_router.put("/stock/{stock_id}")
-async def update_stock(stock_id: str, stock_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def update_stock(stock_id: str, stock_data: dict, current_user: dict = Depends(get_current_user)):
     # Exclusão e restauração só pelas rotas próprias (motivo, autor e histórico).
     stock_data = {k: v for k, v in stock_data.items() if k not in DELETION_FIELDS and k not in ("id", "_id")}
     if "unit_cost" in stock_data:
@@ -3407,7 +3428,7 @@ async def _stock_usage(stock_id: str) -> dict:
     return {"recipe_products": recipe_products, "own_products": own_products}
 
 
-@api_router.get("/stock/deduction-failures", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+@api_router.get("/stock/deduction-failures", dependencies=[Depends(get_current_user)])
 async def list_stock_deduction_failures(include_resolved: bool = False):
     """Falhas de baixa/devolução agrupadas por produto + insumo + tipo (pendentes por padrão)."""
     query = {} if include_resolved else {"resolved": False}
@@ -3426,7 +3447,7 @@ async def list_stock_deduction_failures(include_resolved: bool = False):
 
 
 @api_router.post("/stock/deduction-failures/{failure_id}/resolve")
-async def resolve_stock_deduction_failure(failure_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def resolve_stock_deduction_failure(failure_id: str, current_user: dict = Depends(get_current_user)):
     result = await db.stock_deduction_failures.update_one(
         {"id": failure_id, "resolved": False},
         {"$set": {"resolved": True, "resolved_at": datetime.now(timezone.utc).isoformat(),
@@ -3436,13 +3457,13 @@ async def resolve_stock_deduction_failure(failure_id: str, current_user: dict = 
     return {"message": "Falha marcada como resolvida"}
 
 
-@api_router.get("/stock/deleted", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+@api_router.get("/stock/deleted", dependencies=[Depends(get_current_user)])
 async def get_deleted_stock():
     items = await db.stock.find({"deleted": True}, {"_id": 0}).to_list(1000)
     return sorted(items, key=lambda s: s.get("deleted_at") or "", reverse=True)
 
 
-@api_router.get("/stock/{stock_id}/usage", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+@api_router.get("/stock/{stock_id}/usage", dependencies=[Depends(get_current_user)])
 async def get_stock_usage(stock_id: str):
     if not await db.stock.find_one({"id": stock_id}, {"_id": 0, "id": 1}):
         raise HTTPException(status_code=404, detail="Item de estoque não encontrado")
@@ -3450,7 +3471,7 @@ async def get_stock_usage(stock_id: str):
 
 
 @api_router.delete("/stock/{stock_id}")
-async def delete_stock_item(stock_id: str, data: DeletionRequest, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def delete_stock_item(stock_id: str, data: DeletionRequest, current_user: dict = Depends(get_current_user)):
     """Exclusão lógica do item de estoque. Se o insumo está em receita, exige confirm=true.
 
     Item excluído sai das listas e alertas e não recebe mais baixa; o custo das
@@ -3469,12 +3490,12 @@ async def delete_stock_item(stock_id: str, data: DeletionRequest, current_user: 
 
 
 @api_router.post("/stock/{stock_id}/restore")
-async def restore_stock_item(stock_id: str, data: RestoreRequest, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def restore_stock_item(stock_id: str, data: RestoreRequest, current_user: dict = Depends(get_current_user)):
     item = await _restore(db.stock, stock_id, data.reason, current_user)
     logger.info("[ESTOQUE] Item %s restaurado por %s", stock_id, current_user.get("name"))
     return {"message": "Item de estoque restaurado", "item": item}
 
-@api_router.get("/stock/alerts", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+@api_router.get("/stock/alerts", dependencies=[Depends(get_current_user)])
 async def get_stock_alerts():
     pipeline = [
         {"$match": {"$expr": {"$lte": ["$quantity", "$min_quantity"]}, "deleted": {"$ne": True}}},
@@ -3484,7 +3505,7 @@ async def get_stock_alerts():
     return alerts
 
 @api_router.get("/stock/risk-alerts")
-async def get_stock_risk_alerts(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def get_stock_risk_alerts(current_user: dict = Depends(get_current_user)):
     """Detecta produtos com risco de falta baseado no consumo médio diário."""
     # Calcular consumo dos últimos 7 dias
     seven_days_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
@@ -3532,13 +3553,13 @@ async def get_stock_risk_alerts(current_user: dict = Depends(require_role([UserR
     return risk_alerts
 
 # ==================== CASH REGISTER ROUTES ====================
-@api_router.get("/cash-register/current", dependencies=[Depends(require_role(CASH_ROLES))])
+@api_router.get("/cash-register/current", dependencies=[Depends(get_current_user)])
 async def get_current_register():
     register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0})
     return register
 
 @api_router.post("/cash-register/open")
-async def open_register(register_data: CashRegisterBase, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+async def open_register(register_data: CashRegisterBase, current_user: dict = Depends(get_current_user)):
     existing = await db.cash_registers.find_one({"is_open": True})
     if existing:
         raise HTTPException(status_code=400, detail="A register is already open")
@@ -3617,7 +3638,7 @@ def _make_closing_preview_token(report: dict, user_id: str) -> str:
 
 @api_router.get("/cash-register/preview")
 async def preview_cash_register(
-    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))
+    current_user: dict = Depends(get_current_user)
 ):
     register = await db.cash_registers.find_one(
         {"is_open": True}, {"_id": 0}
@@ -4054,7 +4075,7 @@ async def close_register(
 @api_router.get("/cash-register/history")
 async def cash_register_history(
     limit: int = 30,
-    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))
+    current_user: dict = Depends(get_current_user)
 ):
     """Histórico do caixa: últimos fechamentos com esperado, contado, diferença e justificativa."""
     limit = max(1, min(int(limit or 30), 200))
@@ -4064,7 +4085,7 @@ async def cash_register_history(
 
 @api_router.get("/cash-register/last-closed/report")
 async def last_closed_cash_report(
-    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))
+    current_user: dict = Depends(get_current_user)
 ):
     closed = await db.cash_registers.find_one(
         {"is_open": False, "closing_report": {"$exists": True}},
@@ -4079,7 +4100,7 @@ async def last_closed_cash_report(
 @api_router.get("/cash-register/{register_id}/closing-report")
 async def get_closed_cash_report(
     register_id: str,
-    current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))
+    current_user: dict = Depends(get_current_user)
 ):
     closed = await db.cash_registers.find_one(
         {"id": register_id, "is_open": False},
@@ -4105,7 +4126,7 @@ def _serialize_employee_receipts(receipts: dict) -> dict:
 
 
 @api_router.post("/cash-register/withdrawal")
-async def register_withdrawal(movement_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+async def register_withdrawal(movement_data: dict, current_user: dict = Depends(get_current_user)):
     """Sangria. Body: {amount, reason, pin, device_id}; admin logado não digita PIN."""
     amount = movement_data.get("amount")
     if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not math.isfinite(amount) or amount <= 0:
@@ -4141,7 +4162,7 @@ async def register_withdrawal(movement_data: dict, current_user: dict = Depends(
     return {"message": "Sangria registrada", "authorized_by": admin.get("name")}
 
 @api_router.post("/cash-register/deposit")
-async def register_deposit(movement_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+async def register_deposit(movement_data: dict, current_user: dict = Depends(get_current_user)):
     register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0})
     if not register:
         raise HTTPException(status_code=400, detail="No open register")
@@ -4164,7 +4185,7 @@ async def register_deposit(movement_data: dict, current_user: dict = Depends(req
     return {"message": "Deposit registered"}
 
 # ==================== INVOICE ROUTES (MOCK) ====================
-@api_router.get("/invoices", response_model=List[dict], dependencies=[Depends(require_role(CASH_ROLES))])
+@api_router.get("/invoices", response_model=List[dict], dependencies=[Depends(get_current_user)])
 async def get_invoices():
     invoices = await db.invoices.find({}, {"_id": 0}).to_list(500)
     return [invoice_view(i) for i in invoices]
@@ -4182,7 +4203,7 @@ def invoice_view(invoice: dict) -> dict:
     """Nota para a tela: o CPF completo nunca sai da API."""
     return {**invoice, "customer_cpf": mask_cpf(invoice.get("customer_cpf"))}
 
-@api_router.post("/invoices", dependencies=[Depends(require_role(CASH_ROLES))])
+@api_router.post("/invoices", dependencies=[Depends(get_current_user)])
 async def create_invoice(invoice_data: InvoiceBase):
     order = await db.orders.find_one({"id": invoice_data.order_id}, {"_id": 0})
     if not order:
@@ -4202,7 +4223,7 @@ def _sold_orders_match(start_date) -> dict:
             "is_test": {"$ne": True}, "payment_status": {"$ne": "not_received"}}
 
 @api_router.get("/reports/sales")
-async def get_sales_report(period: str = "daily", current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def get_sales_report(period: str = "daily", current_user: dict = Depends(get_current_user)):
     today = datetime.now(timezone.utc)
     
     if period == "daily":
@@ -4256,7 +4277,7 @@ async def get_sales_report(period: str = "daily", current_user: dict = Depends(r
     }
 
 @api_router.get("/reports/profit")
-async def get_profit_report(period: str = "daily", current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def get_profit_report(period: str = "daily", current_user: dict = Depends(get_current_user)):
     today = datetime.now(timezone.utc)
     
     if period == "daily":
@@ -4475,7 +4496,7 @@ async def get_technical_sheet(sheet_id: str, current_user: dict = Depends(get_cu
     return sheet
 
 @api_router.post("/technical-sheets")
-async def create_technical_sheet(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_technical_sheet(data: dict, current_user: dict = Depends(get_current_user)):
     existing = await db.technical_sheets.find_one({"product_id": data["product_id"]})
     if existing:
         raise HTTPException(status_code=400, detail="Já existe ficha técnica para este produto")
@@ -4495,7 +4516,7 @@ async def create_technical_sheet(data: dict, current_user: dict = Depends(requir
     return sheet
 
 @api_router.put("/technical-sheets/{sheet_id}")
-async def update_technical_sheet(sheet_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def update_technical_sheet(sheet_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     update = {k: v for k, v in data.items() if k not in ("id", "_id", "created_at")}
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     result = await db.technical_sheets.update_one({"id": sheet_id}, {"$set": update})
@@ -4505,7 +4526,7 @@ async def update_technical_sheet(sheet_id: str, data: dict, current_user: dict =
     return sheet
 
 @api_router.delete("/technical-sheets/{sheet_id}")
-async def delete_technical_sheet(sheet_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def delete_technical_sheet(sheet_id: str, current_user: dict = Depends(get_current_user)):
     result = await db.technical_sheets.delete_one({"id": sheet_id})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Ficha técnica não encontrada")
@@ -4575,7 +4596,7 @@ async def list_recipes(current_user: dict = Depends(get_current_user)):
     recipes = await db.recipes.find({}, {"_id": 0}).to_list(1000)
     return recipes
 
-@api_router.get("/recipes/unit-check", dependencies=[Depends(require_role([UserRole.ADMIN]))])
+@api_router.get("/recipes/unit-check", dependencies=[Depends(get_current_user)])
 async def recipes_unit_check():
     """Receitas com quantidade sem unidade que parece estar em outra escala (ex.: 150 num insumo em kg).
 
@@ -4620,7 +4641,7 @@ async def get_recipe(recipe_id: str, current_user: dict = Depends(get_current_us
     return {**recipe, **detail}
 
 @api_router.post("/recipes")
-async def create_recipe(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_recipe(data: dict, current_user: dict = Depends(get_current_user)):
     if not data.get("product_id"):
         raise HTTPException(status_code=400, detail="product_id é obrigatório")
     existing = await db.recipes.find_one({"product_id": data["product_id"]})
@@ -4639,7 +4660,7 @@ async def create_recipe(data: dict, current_user: dict = Depends(require_role([U
     return {**recipe, **detail}
 
 @api_router.put("/recipes/{recipe_id}")
-async def update_recipe(recipe_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def update_recipe(recipe_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     update = {
         "ingredients": await _clean_ingredients(data.get("ingredients", [])),
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -4652,7 +4673,7 @@ async def update_recipe(recipe_id: str, data: dict, current_user: dict = Depends
     return {**recipe, **detail}
 
 @api_router.delete("/recipes/{recipe_id}")
-async def delete_recipe(recipe_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def delete_recipe(recipe_id: str, current_user: dict = Depends(get_current_user)):
     result = await db.recipes.delete_one({"id": recipe_id})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Receita não encontrada")
@@ -4724,7 +4745,7 @@ async def get_product_cmv(product_id: str, current_user: dict = Depends(get_curr
 
 
 @api_router.get("/cmv/report")
-async def cmv_report(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def cmv_report(current_user: dict = Depends(get_current_user)):
     """CMV de todos os produtos do cardápio (excluídos ficam de fora).
 
     Custo: receita > item de estoque próprio > custo manual (cmv.product_cost).
@@ -4769,7 +4790,7 @@ async def cmv_report(current_user: dict = Depends(require_role([UserRole.ADMIN])
 #   3. Sistema valida saldo, baixa ingredientes, soma quantidade ao item produzido,
 #      recalcula unit_cost (custo medio ponderado) e registra a producao.
 @api_router.post("/productions")
-async def create_production(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_production(data: dict, current_user: dict = Depends(get_current_user)):
     # Modo 1 (NOVO): produzir via fórmula -> production_recipe_id + batches
     recipe_id = data.get("production_recipe_id")
     batches = float(data.get("batches", 0) or 0)
@@ -4893,12 +4914,12 @@ async def create_production(data: dict, current_user: dict = Depends(require_rol
     return production
 
 @api_router.get("/productions")
-async def list_productions(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def list_productions(current_user: dict = Depends(get_current_user)):
     productions = await db.productions.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
     return productions
 
 @api_router.get("/productions/dashboard")
-async def production_dashboard(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def production_dashboard(current_user: dict = Depends(get_current_user)):
     """Resumo: produzido x vendido x estoque restante x custo total."""
     productions = await db.productions.find({}, {"_id": 0}).to_list(2000)
     # Agrega producao por stock_item_id
@@ -4978,7 +4999,7 @@ async def get_production_recipe(recipe_id: str, current_user: dict = Depends(get
     return recipe
 
 @api_router.post("/production-recipes")
-async def create_production_recipe(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_production_recipe(data: dict, current_user: dict = Depends(get_current_user)):
     produced_id = data.get("produced_stock_item_id")
     if not produced_id:
         raise HTTPException(status_code=400, detail="produced_stock_item_id é obrigatório")
@@ -5007,7 +5028,7 @@ async def create_production_recipe(data: dict, current_user: dict = Depends(requ
     return recipe
 
 @api_router.put("/production-recipes/{recipe_id}")
-async def update_production_recipe(recipe_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def update_production_recipe(recipe_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     update = {
         "yield_quantity": float(data.get("yield_quantity", 1) or 1),
         "ingredients": data.get("ingredients", []),
@@ -5019,7 +5040,7 @@ async def update_production_recipe(recipe_id: str, data: dict, current_user: dic
     return await db.production_recipes.find_one({"id": recipe_id}, {"_id": 0})
 
 @api_router.delete("/production-recipes/{recipe_id}")
-async def delete_production_recipe(recipe_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def delete_production_recipe(recipe_id: str, current_user: dict = Depends(get_current_user)):
     result = await db.production_recipes.delete_one({"id": recipe_id})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Receita não encontrada")
@@ -5171,7 +5192,7 @@ def _reservation_day_or_400(value: str):
 
 
 @api_router.get("/reservations/settings")
-async def get_reservation_settings(current_user: dict = Depends(require_role(TABLE_ROLES))):
+async def get_reservation_settings(current_user: dict = Depends(get_current_user)):
     settings = await _reservation_settings()
     return {**settings, "default_window_minutes": reservations.DEFAULT_WINDOW_MINUTES,
             "min_window_minutes": reservations.MIN_WINDOW_MINUTES,
@@ -5180,7 +5201,7 @@ async def get_reservation_settings(current_user: dict = Depends(require_role(TAB
 
 
 @api_router.put("/reservations/settings")
-async def save_reservation_settings(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def save_reservation_settings(data: dict, current_user: dict = Depends(get_current_user)):
     """Admin: horário, datas fechadas, tolerância, capacidades, janela e reservas online.
     Campos não enviados ficam como estão."""
     try:
@@ -5198,7 +5219,7 @@ async def save_reservation_settings(data: dict, current_user: dict = Depends(req
 
 
 @api_router.get("/reservations/upcoming")
-async def upcoming_reservations(hours: int = 2, current_user: dict = Depends(require_role(TABLE_ROLES))):
+async def upcoming_reservations(hours: int = 2, current_user: dict = Depends(get_current_user)):
     """Reservas confirmadas com mesa nas próximas `hours` horas (aviso na tela de Mesas).
     Inclui as atrasadas dentro da tolerância, que ainda podem chegar."""
     if not 1 <= hours <= 12:
@@ -5217,7 +5238,7 @@ async def upcoming_reservations(hours: int = 2, current_user: dict = Depends(req
 
 
 @api_router.get("/reservations/occupancy")
-async def reservation_occupancy(date: Optional[str] = None, current_user: dict = Depends(require_role(TABLE_ROLES))):
+async def reservation_occupancy(date: Optional[str] = None, current_user: dict = Depends(get_current_user)):
     """Só a EQUIPE: pessoas por ambiente em cada horário da noite (ex.: Área externa 20h: 14 de 20)."""
     night = _reservation_day_or_400(date) if date else reservations.now_local().date()
     settings = await _reservation_settings()
@@ -5228,7 +5249,7 @@ async def reservation_occupancy(date: Optional[str] = None, current_user: dict =
 
 @api_router.get("/reservations")
 async def list_reservations(date: Optional[str] = None, status: Optional[str] = None,
-                            current_user: dict = Depends(require_role(TABLE_ROLES))):
+                            current_user: dict = Depends(get_current_user)):
     """Reservas da NOITE de operação `date` (sem data: hoje), com a madrugada junto.
     `status=pending` sem data: todos os pedidos pendentes, de qualquer dia."""
     if status is not None and status not in reservations.STATUSES:
@@ -5250,7 +5271,7 @@ async def list_reservations(date: Optional[str] = None, status: Optional[str] = 
 
 
 @api_router.post("/reservations", status_code=201)
-async def create_reservation(data: dict, current_user: dict = Depends(require_role(TABLE_ROLES))):
+async def create_reservation(data: dict, current_user: dict = Depends(get_current_user)):
     fields = _reservation_or_400(data)
     if fields["date"] < reservations.now_local().date().isoformat():
         raise HTTPException(status_code=400, detail="Não dá para reservar numa data que já passou")
@@ -5270,7 +5291,7 @@ async def create_reservation(data: dict, current_user: dict = Depends(require_ro
 
 
 @api_router.put("/reservations/{reservation_id}")
-async def update_reservation(reservation_id: str, data: dict, current_user: dict = Depends(require_role(TABLE_ROLES))):
+async def update_reservation(reservation_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     existing = await db.reservations.find_one({"id": reservation_id}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Reserva não encontrada")
@@ -5301,7 +5322,7 @@ async def update_reservation(reservation_id: str, data: dict, current_user: dict
 
 @api_router.patch("/reservations/{reservation_id}/status")
 async def set_reservation_status(reservation_id: str, data: dict,
-                                 current_user: dict = Depends(require_role(TABLE_ROLES))):
+                                 current_user: dict = Depends(get_current_user)):
     """Aprovar (confirmed, com mesa), recusar (rejected, com motivo), Chegou (abre a mesa),
     Cancelada ou Não compareceu. Cada um só a partir do status certo (TRANSITIONS)."""
     new_status = data.get("status")
@@ -5500,7 +5521,7 @@ def _promotion_or_400(data: dict) -> dict:
 
 
 @api_router.get("/promotions")
-async def list_promotions(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def list_promotions(current_user: dict = Depends(get_current_user)):
     moment = promotions.now_local()
     promos = await db.promotions.find({}, {"_id": 0}).to_list(None)
     promos.sort(key=lambda p: p.get("created_at") or "", reverse=True)
@@ -5508,7 +5529,7 @@ async def list_promotions(current_user: dict = Depends(require_role([UserRole.AD
 
 
 @api_router.get("/promotions/active")
-async def active_promotions(channel: str = "salao", current_user: dict = Depends(require_role(STAFF_ROLES))):
+async def active_promotions(channel: str = "salao", current_user: dict = Depends(get_current_user)):
     """Promoções valendo AGORA no canal (para a tela de lançamento mostrar o preço)."""
     if channel not in promotions.CHANNELS:
         raise HTTPException(status_code=400, detail="Canal inválido")
@@ -5520,7 +5541,7 @@ async def active_promotions(channel: str = "salao", current_user: dict = Depends
 
 
 @api_router.post("/promotions", status_code=201)
-async def create_promotion(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_promotion(data: dict, current_user: dict = Depends(get_current_user)):
     fields = _promotion_or_400(data)
     now_iso = datetime.now(timezone.utc).isoformat()
     promo = {
@@ -5536,7 +5557,7 @@ async def create_promotion(data: dict, current_user: dict = Depends(require_role
 
 
 @api_router.put("/promotions/{promo_id}")
-async def update_promotion(promo_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def update_promotion(promo_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Edita a regra. Itens já lançados não mudam (guardam a promoção que tiveram)."""
     existing = await db.promotions.find_one({"id": promo_id}, {"_id": 0})
     if not existing:
@@ -5555,7 +5576,7 @@ async def update_promotion(promo_id: str, data: dict, current_user: dict = Depen
 
 
 @api_router.patch("/promotions/{promo_id}/active")
-async def toggle_promotion(promo_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def toggle_promotion(promo_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Liga/desliga sem apagar nada. Desligada não entra em item novo; os já lançados mantêm."""
     is_active = data.get("is_active")
     if not isinstance(is_active, bool):
@@ -5589,7 +5610,7 @@ def _local_day_bounds(start: Optional[str], end: Optional[str]):
 
 @api_router.get("/reports/promotions")
 async def promotions_report(start: Optional[str] = None, end: Optional[str] = None,
-                            current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+                            current_user: dict = Depends(get_current_user)):
     """Total concedido por promoção e por dia, separado do desconto manual e da cortesia.
     Período em datas do restaurante (AAAA-MM-DD, inclusive); padrão: hoje."""
     start_day, end_day, start_iso, end_iso = _local_day_bounds(start, end)
@@ -5630,7 +5651,7 @@ async def promotions_report(start: Optional[str] = None, end: Optional[str] = No
 
 # ==================== SETTINGS ROUTES ====================
 @api_router.get("/settings")
-async def get_settings(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def get_settings(current_user: dict = Depends(get_current_user)):
     info = await db.settings.find_one({"_id": "restaurant_info"}, {"_id": 0})
     ops = await db.settings.find_one({"_id": "operations"}, {"_id": 0})
     fiscal = await db.settings.find_one({"_id": "fiscal"}, {"_id": 0})
@@ -5641,14 +5662,14 @@ async def get_settings(current_user: dict = Depends(require_role([UserRole.ADMIN
     }
 
 @api_router.get("/settings/store-hours")
-async def get_store_hours(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def get_store_hours(current_user: dict = Depends(get_current_user)):
     """Horário de funcionamento (delivery, retirada e reservas) e a situação agora."""
     hours = await _store_hours()
     return {**hours, "status": store_hours.status(hours)}
 
 
 @api_router.put("/settings/store-hours")
-async def save_store_hours(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def save_store_hours(data: dict, current_user: dict = Depends(get_current_user)):
     try:
         hours = store_hours.normalize(data)
     except store_hours.HoursError as exc:
@@ -5667,12 +5688,12 @@ async def _zone_name_taken(name: str, ignore_id: Optional[str] = None) -> bool:
 
 
 @api_router.get("/delivery-settings")
-async def get_delivery_settings(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def get_delivery_settings(current_user: dict = Depends(get_current_user)):
     return await _delivery_settings()
 
 
 @api_router.put("/delivery-settings")
-async def update_delivery_settings(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def update_delivery_settings(data: dict, current_user: dict = Depends(get_current_user)):
     """Entrega ligada, pedido mínimo e maior troco do site."""
     try:
         rules = delivery_zones.normalize_settings(data, await _delivery_settings())
@@ -5685,14 +5706,14 @@ async def update_delivery_settings(data: dict, current_user: dict = Depends(requ
 
 
 @api_router.get("/delivery-zones")
-async def list_delivery_zones(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def list_delivery_zones(current_user: dict = Depends(get_current_user)):
     zones = await db.delivery_zones.find({}, {"_id": 0}).to_list(1000)
     zones.sort(key=lambda z: delivery_zones.name_key(z.get("name", "")))
     return zones
 
 
 @api_router.post("/delivery-zones", status_code=201)
-async def create_delivery_zone(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def create_delivery_zone(data: dict, current_user: dict = Depends(get_current_user)):
     try:
         zone = delivery_zones.normalize(data)
     except delivery_zones.ZoneError as exc:
@@ -5707,7 +5728,7 @@ async def create_delivery_zone(data: dict, current_user: dict = Depends(require_
 
 
 @api_router.put("/delivery-zones/{zone_id}")
-async def update_delivery_zone(zone_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def update_delivery_zone(zone_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     current = await db.delivery_zones.find_one({"id": zone_id}, {"_id": 0})
     if not current:
         raise HTTPException(status_code=404, detail="Bairro não encontrado")
@@ -5723,7 +5744,7 @@ async def update_delivery_zone(zone_id: str, data: dict, current_user: dict = De
 
 
 @api_router.delete("/delivery-zones/{zone_id}")
-async def delete_delivery_zone(zone_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def delete_delivery_zone(zone_id: str, current_user: dict = Depends(get_current_user)):
     """Pedidos antigos guardam cópia do bairro e da taxa: excluir não mexe neles."""
     result = await db.delivery_zones.delete_one({"id": zone_id})
     if result.deleted_count == 0:
@@ -5757,7 +5778,7 @@ def fiscal_settings_update(data: dict) -> dict:
     return update
 
 @api_router.put("/settings")
-async def save_settings(data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def save_settings(data: dict, current_user: dict = Depends(get_current_user)):
     # Valida antes de gravar qualquer bloco (nada é salvo pela metade).
     ops = dict(data.get("operations") or {})
     if order_numbers.SETTING_KEY in ops:
@@ -6360,7 +6381,7 @@ aparelhos.register(api_router, sys.modules[__name__])
 nostfood.register(api_router, app, sys.modules[__name__])
 
 # Registrar todas as rotas na aplicação
-app.include_router(api_router)
+app.include_router(api_router, dependencies=[Depends(conferir_permissao)])
 app.add_middleware(
     CORSMiddleware,
     # Token vai no cabeçalho Authorization (não em cookie): sem credentials.

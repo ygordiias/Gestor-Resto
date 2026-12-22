@@ -10,7 +10,7 @@ import pytest
 from openpyxl import load_workbook
 
 import employee_credit_report as report
-from _offline_app import call, token_for
+from _offline_app import call, server, token_for
 from test_consumo_funcionarios import (ADMIN, CAIXA, GARCOM, buy, db, old_month, open_register,  # noqa: F401
                                        rid, set_clock, settle)
 
@@ -133,12 +133,17 @@ def test_so_admin_e_superadmin(db, rota):
     assert call("GET", url)[0] in (401, 403)
     for usuario in (CAIXA, GARCOM):
         assert call("GET", url, token_for(usuario["id"]))[0] == 403
-    for uid in ("u-admin", "u-super"):
-        assert call("GET", url, token_for(uid))[0] == 200
+    assert call("GET", url, token_for("u-super"))[0] == 200
+    # PR 3: o gerente vê o relatório na tela, mas exportar (.xlsx) é só do superadmin.
+    assert call("GET", url, token_for("u-admin"))[0] == (403 if rota == "report.xlsx" else 200)
 
 
 def planilha(query=PERIODO):
-    status, dados, cabecalhos = call("GET", f"/api/employee-credit/report.xlsx{query}", token_for(ADMIN["id"]),
+    # PR 3: exportar (.xlsx) só com o superadmin.
+    db = server.db
+    if not any(u["id"] == "u-super" for u in db.users.docs):
+        db.users.docs.append({**ADMIN, "id": "u-super", "email": "s@x", "role": "superadmin"})
+    status, dados, cabecalhos = call("GET", f"/api/employee-credit/report.xlsx{query}", token_for("u-super"),
                                      with_headers=True, raw_body=True)
     assert status == 200
     assert "consumo-funcionarios-2026-12-01-a-2026-12-31.xlsx" in cabecalhos["content-disposition"]

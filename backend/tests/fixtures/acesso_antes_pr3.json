@@ -1,0 +1,839 @@
+{
+"DELETE /api/categories/{category_id}": [
+"admin"
+],
+"DELETE /api/delivery-zones/{zone_id}": [
+"admin"
+],
+"DELETE /api/devices/{device_id}": [
+"superadmin"
+],
+"DELETE /api/integrations/nostfood/testes": [
+"admin"
+],
+"DELETE /api/operations/tasks/{task_id}": [
+"admin"
+],
+"DELETE /api/orders/{order_id}/item/{item_id}/discount": [
+"admin",
+"cashier"
+],
+"DELETE /api/orders/{order_id}/split": [
+"admin",
+"cashier"
+],
+"DELETE /api/production-recipes/{recipe_id}": [
+"admin"
+],
+"DELETE /api/products/{product_id}": [
+"admin"
+],
+"DELETE /api/recipes/{recipe_id}": [
+"admin"
+],
+"DELETE /api/stock/{stock_id}": [
+"admin"
+],
+"DELETE /api/tables/{table_id}": [
+"admin"
+],
+"DELETE /api/technical-sheets/{sheet_id}": [
+"admin"
+],
+"DELETE /api/users/{user_id}": [
+"admin"
+],
+"DELETE /api/users/{user_id}/pin": [],
+"GET /api/": "public",
+"GET /api/auth/me": "auth",
+"GET /api/authorization/mode": "auth",
+"GET /api/bot/config": [
+"admin"
+],
+"GET /api/bot/status": [
+"admin"
+],
+"GET /api/cash-register/current": [
+"admin",
+"cashier"
+],
+"GET /api/cash-register/history": [
+"admin",
+"cashier"
+],
+"GET /api/cash-register/last-closed/report": [
+"admin",
+"cashier"
+],
+"GET /api/cash-register/preview": [
+"admin",
+"cashier"
+],
+"GET /api/cash-register/{register_id}/closing-report": [
+"admin",
+"cashier"
+],
+"GET /api/categories": [
+"admin",
+"bar",
+"cashier",
+"grill",
+"kitchen",
+"waiter"
+],
+"GET /api/cmv/report": [
+"admin"
+],
+"GET /api/delivery-settings": [
+"admin"
+],
+"GET /api/delivery-zones": [
+"admin"
+],
+"GET /api/devices": [
+"superadmin"
+],
+"GET /api/employee-credit/employees": [
+"admin",
+"cashier"
+],
+"GET /api/employee-credit/employees/{employee_id}/statement": [
+"admin",
+"cashier"
+],
+"GET /api/employee-credit/overview": [
+"admin",
+"cashier"
+],
+"GET /api/employee-credit/report": [
+"admin"
+],
+"GET /api/employee-credit/report.xlsx": [
+"admin"
+],
+"GET /api/employee-credit/settings": [
+"admin",
+"cashier"
+],
+"GET /api/finance/audit": [
+"admin"
+],
+"GET /api/finance/cash-balance": [
+"admin"
+],
+"GET /api/finance/expenses": [
+"admin"
+],
+"GET /api/finance/expenses/{expense_id}/receipts/{receipt_id}": [
+"admin"
+],
+"GET /api/finance/payroll": [
+"admin"
+],
+"GET /api/finance/payroll/profiles": [
+"admin"
+],
+"GET /api/finance/payroll/profiles/{profile_id}/open-entries": [
+"admin"
+],
+"GET /api/finance/receivables": [
+"admin"
+],
+"GET /api/finance/reports/cash_projection": [
+"admin"
+],
+"GET /api/finance/reports/cmv": [
+"admin"
+],
+"GET /api/finance/reports/expenses_by_category": [
+"admin"
+],
+"GET /api/finance/reports/growth": [
+"admin"
+],
+"GET /api/finance/reports/purchases": [
+"admin"
+],
+"GET /api/finance/reports/sales_by_product": [
+"admin"
+],
+"GET /api/finance/reports/sales_summary": [
+"admin"
+],
+"GET /api/finance/settings": [
+"admin"
+],
+"GET /api/health": "public",
+"GET /api/integrations/nostfood/kds/cancelados": [
+"admin",
+"bar",
+"cashier",
+"grill",
+"kitchen",
+"waiter"
+],
+"GET /api/integrations/nostfood/ligacoes": [
+"admin"
+],
+"GET /api/integrations/nostfood/perdas": [
+"admin"
+],
+"GET /api/integrations/nostfood/produtos-sem-ligacao": [
+"admin"
+],
+"GET /api/integrations/nostfood/status": [
+"admin"
+],
+"GET /api/invoices": [
+"admin",
+"cashier"
+],
+"GET /api/invoices/history": [
+"admin",
+"cashier"
+],
+"GET /api/operations/tasks": "auth",
+"GET /api/operations/v2/assignees": [
+"admin"
+],
+"GET /api/operations/v2/photo-status": [
+"admin",
+"bar",
+"cashier",
+"kitchen",
+"waiter"
+],
+"GET /api/operations/v2/tasks": [
+"admin",
+"bar",
+"cashier",
+"kitchen",
+"waiter"
+],
+"GET /api/operations/v2/tasks/{task_id}/history": [
+"admin",
+"bar",
+"cashier",
+"kitchen",
+"waiter"
+],
+"GET /api/operations/v2/tasks/{task_id}/photos/{photo_id}": [
+"admin",
+"bar",
+"cashier",
+"kitchen",
+"waiter"
+],
+"GET /api/orders": [
+"admin"
+],
+"GET /api/orders/open": [
+"admin",
+"bar",
+"cashier",
+"grill",
+"kitchen",
+"waiter"
+],
+"GET /api/orders/table/{table_id}": [
+"admin",
+"bar",
+"cashier",
+"grill",
+"kitchen",
+"waiter"
+],
+"GET /api/orders/{order_id}": [
+"admin",
+"bar",
+"cashier",
+"grill",
+"kitchen",
+"waiter"
+],
+"GET /api/ping": "public",
+"GET /api/production-recipes": "auth",
+"GET /api/production-recipes/by-stock/{stock_id}": "auth",
+"GET /api/production-recipes/{recipe_id}": "auth",
+"GET /api/productions": [
+"admin"
+],
+"GET /api/productions/dashboard": [
+"admin"
+],
+"GET /api/products": [
+"admin",
+"bar",
+"cashier",
+"grill",
+"kitchen",
+"waiter"
+],
+"GET /api/products/deleted": [
+"admin"
+],
+"GET /api/products/site-visibility": [
+"admin"
+],
+"GET /api/products/{product_id}": [
+"admin",
+"bar",
+"cashier",
+"grill",
+"kitchen",
+"waiter"
+],
+"GET /api/products/{product_id}/cmv": "auth",
+"GET /api/promotions": [
+"admin"
+],
+"GET /api/promotions/active": [
+"admin",
+"bar",
+"cashier",
+"grill",
+"kitchen",
+"waiter"
+],
+"GET /api/public/cardapio": "public",
+"GET /api/public/cardapio/categorias": "public",
+"GET /api/public/config": "public",
+"GET /api/public/pedido/{codigo}": "public",
+"GET /api/public/reservas/config": "public",
+"GET /api/recipes": "auth",
+"GET /api/recipes/by-product/{product_id}": "auth",
+"GET /api/recipes/unit-check": [
+"admin"
+],
+"GET /api/recipes/{recipe_id}": "auth",
+"GET /api/reports/advanced": [
+"admin"
+],
+"GET /api/reports/profit": [
+"admin"
+],
+"GET /api/reports/promotions": [
+"admin"
+],
+"GET /api/reports/sales": [
+"admin"
+],
+"GET /api/reports/sales-by-table": [
+"admin",
+"cashier"
+],
+"GET /api/reports/service-fees/weekly": [
+"admin"
+],
+"GET /api/reservations": [
+"admin",
+"cashier",
+"waiter"
+],
+"GET /api/reservations/occupancy": [
+"admin",
+"cashier",
+"waiter"
+],
+"GET /api/reservations/settings": [
+"admin",
+"cashier",
+"waiter"
+],
+"GET /api/reservations/upcoming": [
+"admin",
+"cashier",
+"waiter"
+],
+"GET /api/security-alerts": [],
+"GET /api/settings": [
+"admin"
+],
+"GET /api/settings/store-hours": [
+"admin"
+],
+"GET /api/stock": [
+"admin"
+],
+"GET /api/stock/alerts": [
+"admin"
+],
+"GET /api/stock/deduction-failures": [
+"admin"
+],
+"GET /api/stock/deleted": [
+"admin"
+],
+"GET /api/stock/risk-alerts": [
+"admin"
+],
+"GET /api/stock/{stock_id}/usage": [
+"admin"
+],
+"GET /api/tables": [
+"admin",
+"bar",
+"cashier",
+"grill",
+"kitchen",
+"waiter"
+],
+"GET /api/tables/{table_id}/tabs": "auth",
+"GET /api/tabs": "auth",
+"GET /api/tabs/config": "auth",
+"GET /api/technical-sheets": "auth",
+"GET /api/technical-sheets/by-product/{product_id}": "auth",
+"GET /api/technical-sheets/{sheet_id}": "auth",
+"GET /api/users": [
+"admin"
+],
+"GET /api/versao": "public",
+"GET /api/whatsapp/conversas": [
+"admin",
+"cashier"
+],
+"GET /api/whatsapp/conversas/{conversa_id}/mensagens": [
+"admin",
+"cashier"
+],
+"GET /api/whatsapp/status": [
+"admin",
+"cashier"
+],
+"GET /api/whatsapp/webhook": "public",
+"GET /health": "public",
+"PATCH /api/finance/expenses/{expense_id}": [
+"admin"
+],
+"PATCH /api/finance/receivables/{receivable_id}": [
+"admin"
+],
+"PATCH /api/operations/tasks/{task_id}": [
+"admin"
+],
+"PATCH /api/operations/tasks/{task_id}/complete": "auth",
+"PATCH /api/orders/{order_id}/cancel": [
+"admin",
+"cashier",
+"waiter"
+],
+"PATCH /api/orders/{order_id}/comp": [
+"admin",
+"cashier"
+],
+"PATCH /api/orders/{order_id}/item/{item_id}/cancel": [
+"admin",
+"cashier",
+"waiter"
+],
+"PATCH /api/orders/{order_id}/item/{item_id}/courtesy": [
+"admin",
+"cashier"
+],
+"PATCH /api/orders/{order_id}/item/{item_id}/discount": [
+"admin",
+"cashier"
+],
+"PATCH /api/promotions/{promo_id}/active": [
+"admin"
+],
+"PATCH /api/reservations/{reservation_id}/status": [
+"admin",
+"cashier",
+"waiter"
+],
+"POST /api/auth/login": "public",
+"POST /api/auth/logout": "public",
+"POST /api/auth/refresh": "public",
+"POST /api/bot/conversar": [
+"admin"
+],
+"POST /api/cash-register/close": [
+"admin",
+"cashier"
+],
+"POST /api/cash-register/deposit": [
+"admin",
+"cashier"
+],
+"POST /api/cash-register/open": [
+"admin",
+"cashier"
+],
+"POST /api/cash-register/withdrawal": [
+"admin",
+"cashier"
+],
+"POST /api/categories": [
+"admin"
+],
+"POST /api/delivery-zones": [
+"admin"
+],
+"POST /api/devices": [
+"superadmin"
+],
+"POST /api/devices/activate": "public",
+"POST /api/devices/{device_id}/code": [
+"superadmin"
+],
+"POST /api/employee-credit/employees": [
+"admin"
+],
+"POST /api/employee-credit/employees/{employee_id}/settlements": [
+"admin",
+"cashier"
+],
+"POST /api/employee-credit/employees/{employee_id}/void-purchase": [
+"admin",
+"cashier"
+],
+"POST /api/employee-credit/purchases": [
+"admin",
+"cashier"
+],
+"POST /api/finance/cash-balance": [
+"admin"
+],
+"POST /api/finance/expenses": [
+"admin"
+],
+"POST /api/finance/expenses/{expense_id}/cancel": [
+"admin"
+],
+"POST /api/finance/expenses/{expense_id}/pay": [
+"admin"
+],
+"POST /api/finance/expenses/{expense_id}/receipts": [
+"admin"
+],
+"POST /api/finance/expenses/{expense_id}/reopen": [
+"admin"
+],
+"POST /api/finance/generate-month": [
+"admin"
+],
+"POST /api/finance/payroll/profiles": [
+"admin"
+],
+"POST /api/finance/payroll/profiles/{profile_id}/activate": [
+"admin"
+],
+"POST /api/finance/payroll/profiles/{profile_id}/deactivate": [
+"admin"
+],
+"POST /api/finance/receivables": [
+"admin"
+],
+"POST /api/finance/receivables/sync": [
+"admin"
+],
+"POST /api/finance/receivables/{receivable_id}/receive": [
+"admin"
+],
+"POST /api/integrations/nostfood/ligar-produto": [
+"admin"
+],
+"POST /api/integrations/nostfood/pedidos/{order_id}/cancelamento/ciente": [
+"admin",
+"bar",
+"grill",
+"kitchen"
+],
+"POST /api/integrations/nostfood/pedidos/{order_id}/nao-recebido": [
+"admin",
+"cashier"
+],
+"POST /api/integrations/nostfood/pedidos/{order_id}/observacao": [
+"admin",
+"cashier"
+],
+"POST /api/integrations/nostfood/pedidos/{order_id}/observacao/{obs_id}/ciente": [
+"admin",
+"bar",
+"grill",
+"kitchen"
+],
+"POST /api/integrations/nostfood/simular": [
+"admin"
+],
+"POST /api/integrations/nostfood/webhook": "public",
+"POST /api/invoices": [
+"admin",
+"cashier"
+],
+"POST /api/login": "public",
+"POST /api/operations/tasks": [
+"admin"
+],
+"POST /api/operations/v2/tasks": [
+"admin"
+],
+"POST /api/operations/v2/tasks/{task_id}/blocker": [
+"admin",
+"bar",
+"cashier",
+"kitchen",
+"waiter"
+],
+"POST /api/operations/v2/tasks/{task_id}/complete": [
+"admin",
+"bar",
+"cashier",
+"kitchen",
+"waiter"
+],
+"POST /api/operations/v2/tasks/{task_id}/complete-photo": [
+"admin",
+"bar",
+"cashier",
+"kitchen",
+"waiter"
+],
+"POST /api/operations/v2/tasks/{task_id}/review": [
+"admin"
+],
+"POST /api/orders": "auth",
+"POST /api/orders/counter": [
+"admin",
+"cashier"
+],
+"POST /api/orders/online": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/cancel-quick": [
+"admin"
+],
+"POST /api/orders/{order_id}/close": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/complete-online": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/delivery/dispatch": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/delivery/return": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/items": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/merge": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/observacao": [
+"admin",
+"cashier",
+"waiter"
+],
+"POST /api/orders/{order_id}/observacao/{obs_id}/ciente": [
+"admin",
+"bar",
+"grill",
+"kitchen"
+],
+"POST /api/orders/{order_id}/partial-payments": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/partial-payments/{partial_id}/reverse": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/service-fee/remove": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/service-fee/restore": [
+"admin",
+"cashier"
+],
+"POST /api/orders/{order_id}/split": [
+"admin",
+"cashier"
+],
+"POST /api/production-recipes": [
+"admin"
+],
+"POST /api/productions": [
+"admin"
+],
+"POST /api/products": [
+"admin"
+],
+"POST /api/products/{product_id}/restore": [
+"admin"
+],
+"POST /api/promotions": [
+"admin"
+],
+"POST /api/public/pedido": "public",
+"POST /api/public/reservas": "public",
+"POST /api/recipes": [
+"admin"
+],
+"POST /api/reservations": [
+"admin",
+"cashier",
+"waiter"
+],
+"POST /api/security-alerts/seen": [],
+"POST /api/stock": [
+"admin"
+],
+"POST /api/stock/deduction-failures/{failure_id}/resolve": [
+"admin"
+],
+"POST /api/stock/{stock_id}/restore": [
+"admin"
+],
+"POST /api/tables": [
+"admin"
+],
+"POST /api/tables/{table_id}/merge": [
+"admin",
+"cashier"
+],
+"POST /api/tables/{table_id}/request-cleaning": [
+"admin",
+"cashier",
+"waiter"
+],
+"POST /api/tables/{table_id}/tabs": "auth",
+"POST /api/tables/{table_id}/transfer": [
+"admin",
+"cashier",
+"waiter"
+],
+"POST /api/tabs/range": [
+"admin"
+],
+"POST /api/technical-sheets": [
+"admin"
+],
+"POST /api/users": [
+"admin"
+],
+"POST /api/users/{user_id}/revoke-sessions": [
+"admin"
+],
+"POST /api/whatsapp/conversas/{conversa_id}/assumir": [
+"admin",
+"cashier"
+],
+"POST /api/whatsapp/conversas/{conversa_id}/devolver": [
+"admin",
+"cashier"
+],
+"POST /api/whatsapp/conversas/{conversa_id}/encerrar": [
+"admin",
+"cashier"
+],
+"POST /api/whatsapp/conversas/{conversa_id}/responder": [
+"admin",
+"cashier"
+],
+"POST /api/whatsapp/simular": [
+"admin"
+],
+"POST /api/whatsapp/webhook": "public",
+"PUT /api/auth/pin": [
+"admin"
+],
+"PUT /api/bot/config": [
+"admin"
+],
+"PUT /api/categories/order": [
+"admin"
+],
+"PUT /api/categories/{category_id}": [
+"admin"
+],
+"PUT /api/delivery-settings": [
+"admin"
+],
+"PUT /api/delivery-zones/{zone_id}": [
+"admin"
+],
+"PUT /api/employee-credit/employees/{employee_id}": [
+"admin"
+],
+"PUT /api/employee-credit/settings": [
+"admin"
+],
+"PUT /api/finance/expenses/{expense_id}": [
+"admin"
+],
+"PUT /api/finance/payroll/profiles/{profile_id}": [
+"admin"
+],
+"PUT /api/finance/settings": [
+"admin"
+],
+"PUT /api/operations/tasks/{task_id}": [
+"admin"
+],
+"PUT /api/operations/v2/tasks/{task_id}": [
+"admin"
+],
+"PUT /api/orders/{order_id}/item/{item_id}/status": [
+"admin",
+"bar",
+"grill",
+"kitchen",
+"waiter"
+],
+"PUT /api/production-recipes/{recipe_id}": [
+"admin"
+],
+"PUT /api/products/{product_id}": [
+"admin"
+],
+"PUT /api/promotions/{promo_id}": [
+"admin"
+],
+"PUT /api/recipes/{recipe_id}": [
+"admin"
+],
+"PUT /api/reservations/settings": [
+"admin"
+],
+"PUT /api/reservations/{reservation_id}": [
+"admin",
+"cashier",
+"waiter"
+],
+"PUT /api/settings": [
+"admin"
+],
+"PUT /api/settings/store-hours": [
+"admin"
+],
+"PUT /api/stock/{stock_id}": [
+"admin"
+],
+"PUT /api/tables/{table_id}": [
+"admin",
+"cashier",
+"waiter"
+],
+"PUT /api/tables/{table_id}/status": [
+"admin",
+"cashier",
+"waiter"
+],
+"PUT /api/technical-sheets/{sheet_id}": [
+"admin"
+],
+"PUT /api/users/{user_id}": [
+"admin"
+]
+}

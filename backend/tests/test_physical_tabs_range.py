@@ -119,7 +119,8 @@ class FakeDB:
         self.users = AsyncCol(users)
 
 
-ADMIN = {"id": "u-admin", "name": "Admin", "email": "a@x", "role": "admin", "is_active": True}
+# PR 3: Configurações, entrega, bot e cadastro de mesas são do superadmin.
+ADMIN = {"id": "u-admin", "name": "Admin", "email": "a@x", "role": "superadmin", "is_active": True}
 WAITER = {"id": "u-waiter", "name": "Garçom", "email": "g@x", "role": "waiter", "is_active": True}
 
 
