@@ -11,8 +11,10 @@ python backend/scripts/exportar_openapi.py
 ## Convenções
 
 - **Base:** todas as rotas ficam em `/api`, menos `GET /health`.
-- **Autenticação:** `Authorization: Bearer <token>`. O token sai de `POST /api/auth/login`, vale 24 horas e é invalidado na hora se a conta for desativada, se a senha for trocada ou se o admin usar "Desconectar telas".
-- **Telas fixas** (`kitchen`, `bar`, `grill`): o token de acesso vale 12 horas e o login devolve também um `refresh_token`. `POST /api/auth/refresh` troca esse token por um par novo (o antigo deixa de valer); ele vence após 30 dias sem uso. Ver `backend/kiosk_sessions.py`.
+- **Autenticação:** `Authorization: Bearer <token>`. O token sai de `POST /api/auth/login` (usuário curto, como `ana.emaus`, ou e-mail; maiúsculas e acentos não importam), vale 12 horas e é invalidado na hora se a conta for desativada, se a senha ou o perfil mudar ou se o admin usar "Desconectar telas".
+- **Sessão que não cai** (todos os perfis): o login devolve também um `refresh_token`. `POST /api/auth/refresh` troca esse token por um par novo; o anterior ainda vale por 1 minuto (duas abas renovando juntas), sem estender. Vence após 30 dias sem uso. Ver `backend/kiosk_sessions.py` e `frontend/src/lib/session.js`.
+- **Limite de tentativas no login:** 5 por conta e IP em 15 minutos, 30 por conta e 50 por IP; depois, 429 com o tempo de espera. Acertar a senha zera a conta. Ver `backend/limite_login.py`.
+- **Aparelho fixo** (tablet da Cozinha, Bar ou Churrasqueira): entra com um código do superadmin, não vence e só abre as rotas da tela do setor; o resto responde 403. Ver [Aparelhos](#aparelhos).
 - **Erros:** `{"detail": "mensagem"}`. Códigos usados: 400 (dado inválido), 401 (sem token, token inválido ou conta desativada), 403 (perfil sem permissão), 404, 409 (conflito de estado: comanda em uso, pedido já fechado, caixa com pendência), 422 (validação), 503 (banco indisponível ou sem transação).
 - **Datas:** ISO 8601 em UTC. Relatórios por dia usam o fuso `America/Sao_Paulo`.
 - **Dinheiro:** reais com duas casas no JSON. O caixa e os relatórios novos calculam em centavos inteiros para não errar arredondamento.
@@ -60,9 +62,9 @@ O commit vem de `RENDER_GIT_COMMIT` (o Render define em cada deploy), depois de 
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
-| POST | `/api/auth/login` | público | `{email, password}` → `{access_token, token_type, user, refresh_token, expires_in}` (`refresh_token` só para `kitchen`, `bar` e `grill`). Conta desativada recebe 403 (só quem acertou a senha) |
-| POST | `/api/auth/refresh` | público (com `refresh_token`) | `{refresh_token}` → par novo. 401 se vencido, revogado, usuário desativado ou fora dos perfis de tela fixa |
-| POST | `/api/auth/logout` | público (com `refresh_token`) | Encerra a sessão da tela fixa |
+| POST | `/api/auth/login` | público | `{login, password}` (`login`: usuário curto ou e-mail; `{email, password}` continua valendo) → `{access_token, token_type, user, refresh_token, expires_in}`. Usuário ou senha errados: 401 "Usuário ou senha incorretos". Conta desativada recebe 403 (só quem acertou a senha). Muitas tentativas: 429 |
+| POST | `/api/auth/refresh` | público (com `refresh_token`) | `{refresh_token}` → par novo. 401 se vencido, revogado ou usuário desativado |
+| POST | `/api/auth/logout` | público (com `refresh_token`) | Encerra a sessão (aceita também o token anterior, no minuto de folga) |
 | POST | `/api/login` | público | Mesmo que `/api/auth/login` |
 | GET | `/api/auth/me` | logado | Dados da conta logada, sem a senha |
 | GET | `/api/authorization/mode` | logado | `{mode}`: `pin` ou, só na transição, `password` |
@@ -71,12 +73,26 @@ O commit vem de `RENDER_GIT_COMMIT` (o Render define em cada deploy), depois de 
 | GET | `/api/security-alerts` | superadmin | Bloqueios por erro de PIN ainda não vistos |
 | POST | `/api/security-alerts/seen` | superadmin | Marca os avisos como vistos |
 | GET | `/api/users` | admin | Lista contas (sem senha nem PIN; admins trazem `has_pin`) |
-| POST | `/api/users` | admin | Cria conta. Senha com pelo menos 8 caracteres. Só superadmin cria superadmin |
-| PUT | `/api/users/{id}` | admin | Altera só `name`, `email`, `role`, `password`, `is_active`. Ninguém muda o próprio perfil nem se desativa. Só superadmin mexe em superadmin |
+| POST | `/api/users` | admin | Cria conta com `username` (ex.: `ana.emaus`: letras, números e pontos, 3 a 40) e/ou `email`; pelo menos um dos dois. 409 se já usado. Senha com pelo menos 8 caracteres. Só superadmin cria superadmin |
+| PUT | `/api/users/{id}` | admin | Altera só `name`, `username`, `email`, `role`, `password`, `is_active`. `username` ou `email` vazio (`null`) apaga, mas a conta fica com pelo menos um. Ninguém muda o próprio perfil nem se desativa. Só superadmin mexe em superadmin |
 | DELETE | `/api/users/{id}` | admin | **Desativa** a conta (não apaga), para preservar o histórico |
 | POST | `/api/users/{id}/revoke-sessions` | admin | "Desconectar telas": derruba todas as sessões e conexões em tempo real do usuário. Trocar a senha pelo `PUT` faz o mesmo |
 
 Não existe cadastro público.
+
+## Aparelhos
+
+Tablet fixo da Cozinha, do Bar ou da Churrasqueira, sem login de pessoa (`backend/aparelhos.py`). O token do aparelho tem `sub` `device:<id>` e só abre `GET /api/auth/me`, `GET /api/orders/open`, `PUT /api/orders/{id}/item/{item_id}/status`, a confirmação de observação, `GET /api/integrations/nostfood/kds/cancelados` e a confirmação de cancelado. Qualquer outra rota responde 403 "Este aparelho só abre a tela do setor".
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/devices` | superadmin | Aparelhos com setor, último uso, se espera ativar e se foi desconectado |
+| POST | `/api/devices` | superadmin | `{name, sector}` (`kitchen`, `bar` ou `grill`) → aparelho e `code` (só agora), que vale 10 minutos e uma vez |
+| POST | `/api/devices/{id}/code` | superadmin | Código novo para o mesmo aparelho. Derruba a sessão atual. 409 se desconectado |
+| DELETE | `/api/devices/{id}` | superadmin | Desconecta na hora: token, renovação e tempo real. Não tem volta |
+| POST | `/api/devices/activate` | público | `{code}` (traço e maiúsculas não importam) → mesma resposta do login, com `user.is_device`. 401 se inválido, usado ou vencido; mesmo limite de tentativas do login (429) |
+
+A sessão do aparelho se renova como a das pessoas, mas não vence parada.
 
 ## Cardápio
 
