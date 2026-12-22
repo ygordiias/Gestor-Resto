@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { abrirCriarPin } from './autorizacao';
-import { clearSession, hasRefreshToken, refreshSession } from './session';
+import { clearSession, hasRefreshToken, paginaDeEntrada, refreshSession } from './session';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API_URL = `${BACKEND_URL}/api`;
@@ -58,15 +58,24 @@ api.interceptors.response.use(
       const url = error.config?.url || '';
       const isAuthEndpoint = url.includes('/auth/login') || url.includes('/auth/refresh');
       const goLogin = () => {
-        if (!isAuthEndpoint && path !== '/login') {
+        if (!isAuthEndpoint && path !== '/login' && path !== '/ativar') {
+          const destino = paginaDeEntrada();
           clearSession();
-          window.location.href = '/login';
+          window.location.href = destino;
         }
       };
-      // Telas fixas (Cozinha, Bar, Churrasqueira): tenta renovar a sessão e
-      // repetir a requisição uma vez antes de mandar para o login.
+      // Outra aba já renovou: repete com o token novo, sem renovar de novo.
+      const usado = String(error.config?.headers?.Authorization || '').replace(/^Bearer /, '');
+      const atual = localStorage.getItem('token');
+      if (!isAuthEndpoint && error.config && !error.config._retriedAfterRefresh && atual && usado && atual !== usado) {
+        const config = { ...error.config, _retriedAfterRefresh: true };
+        config.headers = { ...(config.headers || {}), Authorization: `Bearer ${atual}` };
+        return api(config);
+      }
+      // Todos os perfis: tenta renovar a sessão e repetir a requisição uma vez
+      // antes de mandar para o login.
       if (!isAuthEndpoint && hasRefreshToken() && error.config && !error.config._retriedAfterRefresh) {
-        return refreshSession()
+        return refreshSession({ force: true })
           .then(() => {
             const config = { ...error.config, _retriedAfterRefresh: true };
             config.headers = { ...(config.headers || {}), Authorization: `Bearer ${localStorage.getItem('token')}` };
@@ -83,6 +92,38 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+// fetch com a sessão do sistema, para envio de arquivo (multipart) e telas que
+// leem a resposta com fetch. Põe o token atual e, num 401, faz o mesmo que o
+// axios acima: usa o token que outra aba já renovou ou renova e repete uma vez;
+// se a sessão acabou de vez, limpa e volta ao login. Não muda o corpo nem os
+// cabeçalhos pedidos (o navegador monta o multipart sozinho).
+export async function fetchComSessao(url, init = {}) {
+  const comToken = (token) => fetch(url, {
+    ...init,
+    headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  const usado = localStorage.getItem('token');
+  let res = await comToken(usado);
+  if (res.status !== 401) return res;
+  const atual = localStorage.getItem('token');
+  if (atual && atual !== usado) {
+    res = await comToken(atual);
+  } else if (hasRefreshToken()) {
+    try {
+      await refreshSession({ force: true });
+      res = await comToken(localStorage.getItem('token'));
+    } catch (err) {
+      if (err?.response?.status !== 401) return res; // sem rede: mantém a tela
+    }
+  }
+  if (res.status === 401 && !['/login', '/ativar'].includes(window.location.pathname || '')) {
+    const destino = paginaDeEntrada();
+    clearSession();
+    window.location.href = destino;
+  }
+  return res;
+}
 
 // Helper: Check if online
 const isOnline = () => navigator.onLine;
@@ -169,6 +210,16 @@ export const usersAPI = {
   delete: (id) => api.delete(`/users/${id}`),
   // "Desconectar telas": derruba todas as sessões do usuário.
   revokeSessions: (id) => api.post(`/users/${id}/revoke-sessions`),
+};
+
+// Aparelho fixo da Cozinha, do Bar e da Churrasqueira (backend: aparelhos.py).
+// Cadastro só do superadmin; `activate` é público (o tablet troca o código pela sessão).
+export const devicesAPI = {
+  getAll: () => api.get('/devices'),
+  create: (data) => api.post('/devices', data),
+  newCode: (id) => api.post(`/devices/${id}/code`),
+  revoke: (id) => api.delete(`/devices/${id}`),
+  activate: (code) => api.post('/devices/activate', { code }),
 };
 
 // Categories - with offline cache
@@ -431,9 +482,8 @@ export const financeAPI = {
     const form = new FormData();
     form.append('arquivo', file);
     const base = String(api.defaults.baseURL || '').replace(/\/$/, '');
-    const res = await fetch(`${base}/finance/expenses/${encodeURIComponent(id)}/receipts`, {
+    const res = await fetchComSessao(`${base}/finance/expenses/${encodeURIComponent(id)}/receipts`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
       body: form,
       cache: 'no-store',
     });

@@ -1,4 +1,4 @@
-"""Fase 1.1: sessão que se renova nas telas fixas e derrubada de sessões.
+"""Sessão que se renova (todos os perfis desde o L2) e derrubada de sessões.
 
 Teste OFFLINE (banco falso em memória, sem servidor e sem rede).
 Rodar: cd backend && python -m pytest tests/test_sessao_telas.py
@@ -44,8 +44,8 @@ def horas_de_validade(token):
 
 # ---------- login ----------
 
-@pytest.mark.parametrize("uid", ["cozinha", "bar", "grill"])
-def test_telas_fixas_recebem_renovacao_e_acesso_de_12h(db, uid):
+@pytest.mark.parametrize("uid", ["cozinha", "bar", "grill", "caixa", "garcom", "admin"])
+def test_todos_os_perfis_recebem_renovacao_e_acesso_de_12h(db, uid):
     data = login(uid)
     assert data["refresh_token"] and data["expires_in"] == 12 * 3600
     assert 11.9 < horas_de_validade(data["access_token"]) <= 12
@@ -56,11 +56,11 @@ def test_telas_fixas_recebem_renovacao_e_acesso_de_12h(db, uid):
 
 
 @pytest.mark.parametrize("uid", ["caixa", "garcom", "admin"])
-def test_outros_perfis_continuam_como_antes(db, uid):
+def test_caixa_garcom_e_admin_renovam(db, uid):
     data = login(uid)
-    assert data["refresh_token"] is None
-    assert 23.9 < horas_de_validade(data["access_token"]) <= 24
-    assert db.sessions.docs == []
+    status, novo = call("POST", "/api/auth/refresh", body={"refresh_token": data["refresh_token"]})
+    assert status == 200 and novo["user"]["id"] == uid
+    assert call("GET", "/api/auth/me", novo["access_token"])[0] == 200
 
 
 # ---------- renovação ----------
@@ -71,10 +71,42 @@ def test_renovar_troca_o_token_e_o_antigo_deixa_de_valer(db):
     assert status == 200
     assert novo["refresh_token"] != primeiro["refresh_token"]
     assert call("GET", "/api/orders/open", novo["access_token"])[0] == 200
-    # Reusar o token antigo é recusado.
+    # Passado 1 min da troca, reusar o token antigo é recusado.
+    db.sessions.docs[0]["rotated_at"] -= timedelta(seconds=kiosk_sessions.GRACE_SECONDS + 1)
     assert call("POST", "/api/auth/refresh", body={"refresh_token": primeiro["refresh_token"]})[0] == 401
     # O novo continua valendo.
     assert call("POST", "/api/auth/refresh", body={"refresh_token": novo["refresh_token"]})[0] == 200
+
+
+def test_resposta_perdida_repete_com_o_token_antigo_dentro_de_1_min(db):
+    """A renovação chegou ao servidor, mas a resposta se perdeu: a tela repete com o antigo."""
+    primeiro = login("caixa")
+    status, perdido = call("POST", "/api/auth/refresh", body={"refresh_token": primeiro["refresh_token"]})
+    assert status == 200
+    status, repetido = call("POST", "/api/auth/refresh", body={"refresh_token": primeiro["refresh_token"]})
+    assert status == 200 and repetido["refresh_token"] not in (perdido["refresh_token"], primeiro["refresh_token"])
+    # Fica valendo só o último; a tolerância não se estende com a repetição.
+    assert call("POST", "/api/auth/refresh", body={"refresh_token": repetido["refresh_token"]})[0] == 200
+    assert len(db.sessions.docs) == 1
+
+
+def test_tolerancia_nao_se_estende(db):
+    primeiro = login("caixa")
+    call("POST", "/api/auth/refresh", body={"refresh_token": primeiro["refresh_token"]})
+    db.sessions.docs[0]["rotated_at"] -= timedelta(seconds=kiosk_sessions.GRACE_SECONDS - 5)
+    assert call("POST", "/api/auth/refresh", body={"refresh_token": primeiro["refresh_token"]})[0] == 200
+    db.sessions.docs[0]["rotated_at"] -= timedelta(seconds=10)
+    assert call("POST", "/api/auth/refresh", body={"refresh_token": primeiro["refresh_token"]})[0] == 401
+
+
+def test_duas_renovacoes_simultaneas_so_uma_ganha(db):
+    data = login("garcom")
+
+    async def duas():
+        return await asyncio.gather(*[kiosk_sessions.rotate(db, data["refresh_token"]) for _ in range(2)])
+    resultados = asyncio.run(duas())
+    assert sum(1 for sessao, novo in resultados if novo) >= 1
+    assert len(db.sessions.docs) == 1
 
 
 def test_renovar_empurra_o_vencimento_para_30_dias(db):
@@ -96,19 +128,28 @@ def test_renovacao_com_token_invalido(db):
     assert call("POST", "/api/auth/refresh", body={})[0] == 422
 
 
-def test_usuario_desativado_ou_que_virou_caixa_nao_renova(db):
+def test_usuario_desativado_nao_renova_e_troca_de_perfil_continua(db):
     a = login("cozinha")
     b = login("bar")
     next(u for u in db.users.docs if u["id"] == "cozinha")["is_active"] = False
     next(u for u in db.users.docs if u["id"] == "bar")["role"] = "cashier"
     assert call("POST", "/api/auth/refresh", body={"refresh_token": a["refresh_token"]})[0] == 401
-    assert call("POST", "/api/auth/refresh", body={"refresh_token": b["refresh_token"]})[0] == 401
+    # Mudança de perfil não derruba a sessão: o perfil novo vale na próxima chamada.
+    status, novo = call("POST", "/api/auth/refresh", body={"refresh_token": b["refresh_token"]})
+    assert status == 200 and novo["user"]["role"] == "cashier"
 
 
 def test_logout_encerra_a_sessao(db):
     data = login("grill")
     assert call("POST", "/api/auth/logout", body={"refresh_token": data["refresh_token"]})[0] == 200
     assert call("POST", "/api/auth/refresh", body={"refresh_token": data["refresh_token"]})[0] == 401
+
+
+def test_logout_com_o_token_anterior_tambem_encerra(db):
+    data = login("caixa")
+    status, novo = call("POST", "/api/auth/refresh", body={"refresh_token": data["refresh_token"]})
+    assert call("POST", "/api/auth/logout", body={"refresh_token": data["refresh_token"]})[0] == 200
+    assert call("POST", "/api/auth/refresh", body={"refresh_token": novo["refresh_token"]})[0] == 401
 
 
 # ---------- derrubar sessões ----------

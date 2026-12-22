@@ -1,15 +1,16 @@
-"""Sessão que se renova sozinha para as telas fixas (Cozinha, Bar, Churrasqueira).
+"""Sessão que se renova sozinha, para todos os perfis (antes: só Cozinha, Bar e Churrasqueira).
 
-Só os perfis de KIOSK_ROLES recebem, no login, além do token de acesso (que
-vence em 12 h), um token de renovação:
+No login, além do token de acesso (vence em 12 h), vem um token de renovação:
   - é um valor aleatório; no banco (coleção `sessions`) fica só o hash SHA-256;
-  - cada uso em POST /api/auth/refresh troca o token por um novo (o antigo
-    deixa de valer) e empurra o vencimento para 30 dias depois;
-  - ou seja: enquanto a tela estiver aberta, ela se renova; parada por 30 dias,
-    vence e pede login.
+  - cada uso em POST /api/auth/refresh troca o token por um novo e empurra o
+    vencimento para 30 dias depois. Enquanto a tela estiver aberta, ela se renova;
+    parada por 30 dias, vence e pede login;
+  - o token anterior ainda vale por GRACE_SECONDS depois da troca. Se a resposta
+    se perder na rede, a tela repete com o token antigo e recebe um par novo, em vez
+    de cair no login. Passado esse tempo, o antigo é recusado.
 
-Para derrubar as sessões de um usuário (botão "Desconectar telas" ou troca de
-senha), o servidor aumenta `users.token_version` e revoga as sessões dele:
+Para derrubar as sessões de um usuário ("Desconectar telas", troca de senha ou
+desativação), o servidor aumenta `users.token_version` e revoga as sessões dele:
 os tokens de acesso antigos passam a dar 401 (o `tv` deles não bate mais) e a
 renovação é recusada.
 """
@@ -19,9 +20,12 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 
+# Telas fixas: hoje só usado para saber quem é tela de setor; todos renovam.
 KIOSK_ROLES = ("kitchen", "bar", "grill")
-KIOSK_ACCESS_TOKEN_MINUTES = 12 * 60
+ACCESS_TOKEN_MINUTES = 12 * 60
+KIOSK_ACCESS_TOKEN_MINUTES = ACCESS_TOKEN_MINUTES  # nome antigo
 REFRESH_IDLE_DAYS = 30
+GRACE_SECONDS = 60
 
 
 def _hash(token: str) -> str:
@@ -46,8 +50,9 @@ def token_version(user: dict) -> int:
         return 0
 
 
-async def create(db, user: dict, now: Optional[datetime] = None) -> str:
-    """Abre uma sessão para o usuário e devolve o token de renovação (só agora)."""
+async def create(db, user: dict, now: Optional[datetime] = None, idle_days: int = REFRESH_IDLE_DAYS) -> str:
+    """Abre uma sessão para o usuário e devolve o token de renovação (só agora).
+    `idle_days`: quantos dias parada até vencer (aparelho fixo: aparelhos.SESSAO_DIAS)."""
     now = now or datetime.now(timezone.utc)
     token = secrets.token_urlsafe(48)
     await db.sessions.insert_one({
@@ -57,28 +62,38 @@ async def create(db, user: dict, now: Optional[datetime] = None) -> str:
         "token_version": token_version(user),
         "created_at": now,
         "last_used_at": now,
-        "expires_at": now + timedelta(days=REFRESH_IDLE_DAYS),
+        "expires_at": now + timedelta(days=idle_days),
+        "idle_days": idle_days,
         "revoked_at": None,
     })
     return token
 
 
 async def rotate(db, token: str, now: Optional[datetime] = None) -> Tuple[Optional[dict], Optional[str]]:
-    """Troca o token de renovação por um novo. Devolve (sessão, token novo) ou (None, None)."""
+    """Troca o token de renovação por um novo. Devolve (sessão, token novo) ou (None, None).
+
+    O token logo anterior também é aceito por GRACE_SECONDS (resposta perdida na rede)."""
     if not isinstance(token, str) or not token:
         return None, None
     now = now or datetime.now(timezone.utc)
     old_hash = _hash(token)
     session = await db.sessions.find_one({"token_hash": old_hash, "revoked_at": None}, {"_id": 0})
+    if session:
+        change = {"prev_hash": old_hash, "rotated_at": now}
+    else:
+        session = await db.sessions.find_one(
+            {"prev_hash": old_hash, "revoked_at": None, "rotated_at": {"$gte": now - timedelta(seconds=GRACE_SECONDS)}},
+            {"_id": 0})
+        change = {}  # na tolerância: o prazo não é estendido
     expires = _utc(session.get("expires_at")) if session else None
     if not session or not expires or expires <= now:
         return None, None
     new = secrets.token_urlsafe(48)
-    # Filtro no hash antigo: dois pedidos com o mesmo token não renovam duas vezes.
+    # Filtro no hash atual: dois pedidos com o mesmo token não renovam duas vezes ao mesmo tempo.
     result = await db.sessions.update_one(
-        {"id": session["id"], "token_hash": old_hash, "revoked_at": None},
+        {"id": session["id"], "token_hash": session["token_hash"], "revoked_at": None},
         {"$set": {"token_hash": _hash(new), "last_used_at": now,
-                  "expires_at": now + timedelta(days=REFRESH_IDLE_DAYS)}},
+                  "expires_at": now + timedelta(days=int(session.get("idle_days") or REFRESH_IDLE_DAYS)), **change}},
     )
     if result.modified_count != 1:
         return None, None
@@ -89,7 +104,7 @@ async def revoke(db, token: str, now: Optional[datetime] = None) -> bool:
     if not isinstance(token, str) or not token:
         return False
     result = await db.sessions.update_one(
-        {"token_hash": _hash(token), "revoked_at": None},
+        {"$or": [{"token_hash": _hash(token)}, {"prev_hash": _hash(token)}], "revoked_at": None},
         {"$set": {"revoked_at": now or datetime.now(timezone.utc)}},
     )
     return result.modified_count == 1

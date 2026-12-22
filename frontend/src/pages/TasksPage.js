@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Layout from '../components/Layout';
-import api from '../lib/api';
+import api, { fetchComSessao } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'sonner';
 import { ClipboardCheck, Plus, CheckCircle2, AlertTriangle, RefreshCw, History, Pencil, PauseCircle, Camera, Image as ImageIcon, ShieldCheck, XCircle } from 'lucide-react';
@@ -200,17 +200,15 @@ export default function TasksPage() {
       const body = new FormData();
       body.append('photo', prepared, prepared.name || 'foto.jpg');
       body.append('note', photoNote);
-      const token = localStorage.getItem('token');
-      if (!token) throw new Error('Sua sessão expirou. Entre novamente no sistema.');
+      if (!localStorage.getItem('token')) throw new Error('Sua sessão expirou. Entre novamente no sistema.');
 
       // Envio nativo: NÃO definir Content-Type; o navegador cria o boundary multipart.
       // Assim não usamos o Content-Type application/json do axios global.
       const base = String(api.defaults.baseURL || '').replace(/\/$/, '');
       if (!base) throw new Error('Endereço da API não configurado no frontend.');
       const endpoint = `${base}/operations/v2/tasks/${encodeURIComponent(photoTask.id)}/complete-photo`;
-      const response = await fetch(endpoint, {
+      const response = await fetchComSessao(endpoint, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
         body,
         cache: 'no-store',
       });

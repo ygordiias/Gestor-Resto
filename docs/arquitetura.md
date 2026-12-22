@@ -144,7 +144,11 @@ Na `main`, a conexão **não exige autenticação** e os eventos vão para **tod
 | `bar` | Bar | Painel do bar, status dos itens, fichas técnicas, tarefas |
 | `grill` | Churrasqueira | Só o painel da churrasqueira (`/grill`) e o status dos itens. O perfil `kitchen` também acessa `/grill` até existirem usuários `grill` |
 
-`kitchen`, `bar` e `grill` são **telas fixas**: a sessão se renova sozinha enquanto a tela estiver aberta (`backend/kiosk_sessions.py`, `frontend/src/lib/session.js`) e o admin pode derrubá-la em Usuários › "Desconectar telas".
+**Sessão que não cai**, para todos os perfis: o token de acesso vale 12 horas e se renova sozinho com o `refresh_token` enquanto a tela estiver aberta (`backend/kiosk_sessions.py`, `frontend/src/lib/session.js`). Com várias abas, só uma renova por vez (`navigator.locks` ou uma trava no `localStorage`) e as outras usam o par que ela gravou; o servidor aceita o token anterior por 1 minuto. Sair em uma aba derruba as outras. Parada por 30 dias, a sessão vence. O admin derruba as sessões em Usuários › "Desconectar telas".
+
+Entrar: usuário curto (`ana.emaus`, `backend/contas.py`) ou e-mail, com limite de tentativas por conta e por IP (`backend/limite_login.py`).
+
+**Aparelho fixo** (`backend/aparelhos.py`, telas `/aparelhos` e `/ativar`): o tablet da Cozinha, do Bar ou da Churrasqueira entra com um código de uso único do superadmin, não vence e só abre as rotas da tela do setor. O superadmin vê o último uso e desconecta na hora.
 
 As regras ficam no backend (`require_role` em `server.py`); o frontend (`App.js`, `ProtectedRoute`) só esconde as telas. O superadmin passa em qualquer `require_role`. A tabela completa de permissões por rota está em [api.md](api.md).
 

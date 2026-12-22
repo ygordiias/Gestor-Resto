@@ -13,7 +13,10 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 | Cliente da NostFood **[branch]** | Pedido bruto completo como veio da NostFood | `nostfood_events.payload` | Webhook | Auditoria e reprocessamento. Apagado sozinho após 30 dias |
 | Cliente do WhatsApp **[branch]** | Número, primeiro nome do perfil do WhatsApp e texto, sem cartão nem CPF, de todas as mensagens (cliente, bot e atendente) | `whatsapp_conversas`, `whatsapp_mensagens` | Webhook da Meta e tela de atendimento | Atender o cliente. Apagado sozinho após 30 dias |
 | Cliente que pede nota | Nome e **CPF** | `invoices.customer_name`, `customer_cpf` | Caixa | Registro da nota (emissão ainda simulada) |
-| Funcionário com conta | Nome, e-mail, senha e PIN de autorização (só o hash bcrypt), perfil, datas de criação e desativação | `users` | Admin | Acesso ao sistema e autoria das ações |
+| Funcionário com conta | Nome, usuário curto (`ana.emaus`), e-mail (opcional), senha e PIN de autorização (só o hash bcrypt), perfil, datas de criação e desativação | `users` | Admin | Acesso ao sistema e autoria das ações |
+| Funcionário com conta | Sessões: hash do token de renovação, datas de criação e último uso | `sessions` | Login | Manter a pessoa logada. Vence após 30 dias sem uso |
+| Funcionário ou visitante | Tentativas de entrar: só hashes (com a `SECRET_KEY`) da conta digitada e do IP, e a contagem | `login_attempts` | Login e ativação de aparelho | Barrar quem tenta adivinhar senha. Apagado sozinho em 15 minutos (índice TTL) |
+| Aparelho fixo | Nome, setor, quem cadastrou, último uso; o código de ativação só como hash | `devices` | Superadmin | Tablet da Cozinha, Bar e Churrasqueira |
 | Funcionário com conta | Autoria de ações: quem lançou, fechou, cancelou, autorizou, abriu o caixa | `orders.*_by_*`, `payments.created_by_id`, `cash_registers.opened_by*`, `closed_by*`, `cash_movements.created_by`, `productions.user_*` | Uso do sistema | Auditoria |
 | Funcionário com crédito | Nome, limite mensal, desconto, consumos, acertos e saldo devedor | `employee_credit_employees`, `employee_credit_accounts` | Admin e caixa | Consumo interno a prazo |
 | Funcionário | Fotos de comprovação de tarefas (podem mostrar pessoas) e observações | GridFS (`fs.files`, `fs.chunks`), `operational_tasks.events` | Tela de tarefas | Comprovar a execução |
@@ -22,7 +25,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 
 ### Fora do banco
 
-- **Navegador** (`localStorage`): o token JWT e os dados da conta logada (`token`, `user`), além de cache de produtos, categorias e mesas e da fila de pedidos offline. Em aparelho compartilhado, quem abrir o navegador entra com a sessão até ela expirar (24 h) ou até alguém sair.
+- **Navegador** (`localStorage`): o token JWT, o token de renovação e os dados da conta logada (`token`, `refresh_token`, `user`), além de cache de produtos, categorias e mesas e da fila de pedidos offline. Em aparelho compartilhado, quem abrir o navegador entra com a sessão até alguém sair, até o admin usar "Desconectar telas" ou até ela ficar 30 dias parada. Em tablet da cozinha, use o aparelho fixo (`/ativar`): ele só abre a tela do setor.
 - **Logs do servidor (Render):** nome de quem cancelou e de quem autorizou, motivo do cancelamento, e-mail do superadmin inicial quando criado, mensagens de estoque baixo. Senha, PIN, hash, token e endereço do banco **não** são registrados.
 - **Código-fonte:** o número de WhatsApp do administrador está fixo em `server.py` (`ADMIN_PHONE` e o valor padrão de `public_config.whatsapp`).
 
@@ -53,6 +56,9 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 - Senhas com bcrypt. Mínimo de 8 caracteres (12 para o superadmin inicial).
 - `SECRET_KEY` obrigatória (mínimo 32 caracteres), sem valor padrão.
 - Conta desativada perde o acesso na hora, mesmo com token válido.
+- Login com limite de tentativas: 5 por conta e IP em 15 minutos, 30 por conta e 50 por IP. A resposta não diz se a conta existe ("Usuário ou senha incorretos").
+- Token de renovação guardado só como hash, trocado a cada uso; o anterior vale só mais 1 minuto. "Desconectar telas", troca de senha ou de perfil e desativar a conta derrubam todas as sessões.
+- Aparelho fixo: código de uso único (10 minutos, só o hash no banco), só as rotas da tela do setor, desconexão na hora pelo superadmin.
 - Sem cadastro público. Só superadmin mexe em superadmin. Ninguém muda o próprio perfil nem se desativa.
 - Cancelamento, estorno, cortesia, desconto acima de 10% e sangria exigem o PIN de um admin, com motivo, e gravam quem autorizou e quem operou. O PIN é guardado só como bcrypt de um HMAC com a `SECRET_KEY`; 5 erros bloqueiam o aparelho por 5 minutos e avisam o superadmin.
 - A contagem de erros usa um código aleatório do navegador (guardado no servidor só como hash, por até 30 minutos). O aviso de bloqueio guarda o nome da conta por 90 dias.

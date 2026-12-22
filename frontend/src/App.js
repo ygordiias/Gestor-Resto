@@ -1,5 +1,7 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { ehAparelho, rotaDoSetor } from './lib/aparelhos';
+import { paginaDeEntrada } from './lib/session';
 import { Toaster } from './components/ui/sonner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -32,6 +34,8 @@ import RedirecionaLoja from './cliente/RedirecionaLoja';
 import ReservarPage from './reservar/ReservarPage';
 import PrivacidadePage from './reservar/PrivacidadePage';
 import GrillPage from './pages/GrillPage';
+import AparelhosPage from './pages/AparelhosPage';
+import AtivarAparelhoPage from './pages/AtivarAparelhoPage';
 import TasksPage from './pages/TasksPage';
 import ReservationsPage from './pages/ReservationsPage';
 import InvoiceHistoryPage from './pages/InvoiceHistoryPage';
@@ -39,6 +43,7 @@ import InvoiceHistoryPage from './pages/InvoiceHistoryPage';
 // Protected Route Component
 function ProtectedRoute({ children, allowedRoles }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -51,7 +56,12 @@ function ProtectedRoute({ children, allowedRoles }) {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={paginaDeEntrada()} replace />;
+  }
+
+  // Aparelho fixo: só a tela do setor (o backend recusa o resto com 403).
+  if (ehAparelho(user) && location.pathname !== rotaDoSetor(user.role)) {
+    return <Navigate to={rotaDoSetor(user.role)} replace />;
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role) && user.role !== 'superadmin') {
@@ -100,6 +110,8 @@ function AppRoutes() {
       <Route path="/privacidade" element={<PrivacidadePage />} />
 
       <Route path="/login" element={<LoginPage />} />
+      {/* Tablet fixo entra com o código de Aparelhos (sem senha). */}
+      <Route path="/ativar" element={<AtivarAparelhoPage />} />
 
       <Route
         path="/dashboard"
@@ -178,6 +190,15 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedRoles={['admin']}>
             <ReportsPage />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/aparelhos"
+        element={
+          <ProtectedRoute allowedRoles={['superadmin']}>
+            <AparelhosPage />
           </ProtectedRoute>
         }
       />

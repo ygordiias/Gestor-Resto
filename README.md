@@ -117,6 +117,8 @@ O Chromium bloqueia som sem um clique do usuário. Quando isso acontece, a tela 
 chromium --kiosk --autoplay-policy=no-user-gesture-required "https://SEU-GESTOR/kitchen"
 ```
 
+Antes, ative o aparelho uma vez: o superadmin cadastra o tablet em **Aparelhos** e recebe um código de 8 letras; no tablet, abra `https://SEU-GESTOR/ativar` e digite o código. O aparelho não vence e só abre a tela do setor; o superadmin desconecta na mesma tela.
+
 No Linux Mint, o executável pode se chamar `chromium-browser` (pacote apt) ou ser aberto por `flatpak run org.chromium.Chromium` (Flatpak). Troque `/kitchen` por `/bar` ou `/grill` nas outras telas. Para abrir sozinho ao ligar o computador, coloque o mesmo comando em **Aplicativos de sessão** (Startup Applications).
 
 ## Documentação

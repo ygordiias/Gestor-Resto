@@ -43,7 +43,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '../components/ui/dialog';
-import { ordersAPI, cashRegisterAPI, tablesAPI, invoicesAPI, productsAPI, nostfoodAPI } from '../lib/api';
+import { ordersAPI, cashRegisterAPI, tablesAPI, invoicesAPI, productsAPI, nostfoodAPI, fetchComSessao } from '../lib/api';
 import { cn, formatCurrency, formatDate } from '../lib/utils';
 import socketService from '../lib/socket';
 import { useKdsLive } from '../lib/kdsLive';
@@ -814,10 +814,7 @@ export default function CashierPage() {
   const [historicoVersao, setHistoricoVersao] = useState(0);
 
   const fetchCashReport = async (path) => {
-    const response = await fetch(
-      `${process.env.REACT_APP_BACKEND_URL}/api${path}`,
-      { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
-    );
+    const response = await fetchComSessao(`${process.env.REACT_APP_BACKEND_URL}/api${path}`);
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw new Error(
@@ -1108,14 +1105,9 @@ export default function CashierPage() {
   setClosingOrder(true);
 
   try {
-    const response = await fetch(
+    const response = await fetchComSessao(
       `${process.env.REACT_APP_BACKEND_URL}/api/orders/${selectedOrder.id}/complete-online`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('token')}`
-        }
-      }
+      { method: 'POST' }
     );
 
     const result = await response.json();

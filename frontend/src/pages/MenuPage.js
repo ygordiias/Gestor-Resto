@@ -11,7 +11,7 @@ import { Switch } from '../components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '../components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
-import { productsAPI, categoriesAPI, cmvAPI } from '../lib/api';
+import { productsAPI, categoriesAPI, cmvAPI, fetchComSessao } from '../lib/api';
 import SiteVisibilitySwitch from '../components/SiteVisibilitySwitch';
 import { aparece, filtrarNaLoja } from '../lib/siteVisibility';
 import RecipeDialog from '../components/RecipeDialog';
@@ -321,10 +321,7 @@ export default function MenuPage() {
   // Abre ficha tecnica existente ou cria uma nova ja vinculada ao produto
   const openTechnicalSheet = async (product) => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`${API}/api/technical-sheets/by-product/${product.id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await fetchComSessao(`${API}/api/technical-sheets/by-product/${product.id}`);
       if (res.ok) {
         const sheet = await res.json();
         navigate(`/technical-sheets/${sheet.id}`);

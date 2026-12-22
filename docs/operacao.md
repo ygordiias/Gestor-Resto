@@ -147,6 +147,7 @@ Se as portas 3000 ou 8001 estiverem ocupadas (outra cópia do projeto rodando), 
 | `criar_comandas_faltantes.py` | só sem `--dry-run` | Cria as comandas físicas que faltam (idempotente) |
 | `listar_usuarios.py` | não | Nome, e-mail, perfil e situação das contas (nunca senha) |
 | `listar_admins_sem_pin.py` | não | Admins e superadmins ativos que ainda não criaram o PIN de autorização |
+| `migrar_usuarios.py` | só com `--aplicar` | Dá a cada conta sem usuário curto um `nome.emaus` (ativos primeiro) e grava a chave do e-mail em minúsculas. E-mail repetido aparece como ATENÇÃO e fica sem chave até alguém resolver. Rodar uma vez depois do deploy do login curto: primeiro sem `--aplicar` para ver o plano |
 | `checar_senhas_padrao.py` | não | Verifica se contas antigas ainda usam senha padrão |
 | `exportar_openapi.py` | só o arquivo | Gera `docs/openapi.json` |
 

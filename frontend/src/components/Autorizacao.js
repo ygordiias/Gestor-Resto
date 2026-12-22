@@ -55,7 +55,7 @@ export function useAutorizacao(ativo) {
     if (!precisa) return null;
     if (!modo) return 'Aguarde um instante e tente de novo';
     if (modo === 'pin') return PIN_RE.test(pin) ? null : 'Peça o PIN do administrador (4 a 6 números)';
-    return email.trim() && senha ? null : 'Informe o e-mail e a senha do administrador';
+    return email.trim() && senha ? null : 'Informe o usuário e a senha do administrador';
   };
 
   const corpo = () => {
@@ -73,7 +73,8 @@ export function useAutorizacao(ativo) {
       )}
       {modo === 'password' && (
         <>
-          <Input type="email" placeholder="E-mail do administrador" value={email} autoComplete="off"
+          <Input type="text" placeholder="Usuário ou e-mail do administrador" value={email} autoComplete="off"
+            autoCapitalize="none" spellCheck={false}
             onChange={(e) => setEmail(e.target.value)} data-testid="autorizacao-email" />
           <Input type="password" placeholder="Senha do administrador" value={senha} autoComplete="new-password"
             onChange={(e) => setSenha(e.target.value)} data-testid="autorizacao-senha" />

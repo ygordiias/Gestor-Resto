@@ -12,6 +12,7 @@ import PromotionsPanel from '../components/PromotionsPanel';
 import StoreHoursPanel from '../components/StoreHoursPanel';
 import DeliveryZonesPanel from '../components/DeliveryZonesPanel';
 import { Settings, Store, Receipt, Database, Save, Loader2, Bike, Tag, Clock, MapPin } from 'lucide-react';
+import { fetchComSessao } from '../lib/api';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 const SELF_SAVING_TABS = ['hours', 'delivery', 'nostfood', 'promotions'];
@@ -45,8 +46,7 @@ export default function SettingsPage() {
   });
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    fetch(`${API}/api/settings`, { headers: { Authorization: `Bearer ${token}` } })
+    fetchComSessao(`${API}/api/settings`)
       .then(r => r.json())
       .then(data => {
         if (data.restaurant) setRestaurant(prev => ({ ...prev, ...data.restaurant }));
@@ -60,10 +60,9 @@ export default function SettingsPage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`${API}/api/settings`, {
+      const res = await fetchComSessao(`${API}/api/settings`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ restaurant, operations, fiscal }),
       });
       if (!res.ok) {

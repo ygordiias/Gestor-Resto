@@ -53,7 +53,18 @@ INDEXES = [
     ("public_rate_limits", [("expires_at", ASCENDING)], "public_rate_limits_ttl", {"expireAfterSeconds": 0}),
     # PIN de autorização (autorizacao.py): a contagem de erros some no prazo; os avisos, em 90 dias.
     ("pin_attempts", [("expires_at", ASCENDING)], "pin_attempts_ttl", {"expireAfterSeconds": 0}),
+    # Tentativas de login (limite_login.py): só hashes, apagados pelo TTL.
+    ("login_attempts", [("expires_at", ASCENDING)], "login_attempts_ttl", {"expireAfterSeconds": 0}),
     ("security_alerts", [("created_at", ASCENDING)], "security_alerts_ttl", {"expireAfterSeconds": 90 * 24 * 3600}),
+    # Contas (contas.py): usuário curto único, só para quem tem. Campo novo, sem legado.
+    ("users", [("username", ASCENDING)], "users_username_unique",
+     {"unique": True, "partialFilterExpression": {"username": {"$type": "string"}}}),
+    # E-mail em minúsculas para o login. Sem único: contas antigas podem repetir o e-mail
+    # mudando só a maiúscula (scripts/migrar_usuarios.py aponta antes).
+    ("users", [("email_key", ASCENDING)], "users_email_key"),
+    # Aparelhos fixos (aparelhos.py). Coleção nova: o único não tem legado.
+    ("devices", [("id", ASCENDING)], "devices_id_unique", {"unique": True}),
+    ("devices", [("code_hash", ASCENDING)], "devices_code_hash"),
     # Sessões das telas fixas (kiosk_sessions.py). Coleção nova: o único não tem legado.
     ("sessions", [("token_hash", ASCENDING)], "sessions_token_hash_unique", {"unique": True}),
     ("sessions", [("user_id", ASCENDING)], "sessions_user_id"),
