@@ -51,3 +51,39 @@ test('cargo é separado dos códigos', () => {
   expect(cargo({ role: 'admin' })).toBe('admin');
   expect(cargo(joao)).toBe('equipe');
 });
+
+describe('tela de usuário (caixas de marcar)', () => {
+  const { origem, marcado, alternar, resumoDaConta, mudancas } = require('./permissoes');
+  const CAT = {
+    modelos: [{ modelo: 'waiter', codigos: ['fichas', 'mesas', 'reservas', 'tarefas'] }],
+    codigos: [{ codigo: 'caixa', nome: 'Caixa' }, { codigo: 'fichas', nome: 'Fichas técnicas' }, { codigo: 'mesas', nome: 'Mesas' }],
+  };
+  const joao = { role: 'waiter', liberados: [], retirados: [] };
+
+  test('marcar código fora do modelo libera; desmarcar volta', () => {
+    const f = alternar(CAT, joao, 'caixa');
+    expect(f.liberados).toEqual(['caixa']);
+    expect(origem(CAT, f, 'caixa')).toBe('liberado');
+    expect(marcado(CAT, f, 'caixa')).toBe(true);
+    expect(alternar(CAT, f, 'caixa').liberados).toEqual([]);
+  });
+
+  test('desmarcar código do modelo retira; o modelo não muda', () => {
+    const f = alternar(CAT, joao, 'fichas');
+    expect(f).toEqual({ role: 'waiter', liberados: [], retirados: ['fichas'] });
+    expect(marcado(CAT, f, 'fichas')).toBe(false);
+    expect(origem(CAT, f, 'mesas')).toBe('modelo');
+  });
+
+  test('superadmin tem tudo marcado', () => {
+    expect(marcado(CAT, { role: 'superadmin' }, 'caixa')).toBe(true);
+  });
+
+  test('cartão e histórico em palavras', () => {
+    expect(resumoDaConta(CAT, { role: 'waiter', liberados: ['caixa'], retirados: ['fichas'] }))
+      .toBe('Garçom + Caixa − Fichas técnicas');
+    expect(mudancas(CAT, { role: 'waiter', codigos: ['mesas', 'fichas'] }, { role: 'waiter', codigos: ['mesas', 'caixa'] }))
+      .toEqual(['Ganhou: Caixa', 'Perdeu: Fichas técnicas']);
+    expect(mudancas(CAT, null, { role: 'waiter', codigos: ['mesas'] })).toEqual(['Conta criada como Garçom']);
+  });
+});

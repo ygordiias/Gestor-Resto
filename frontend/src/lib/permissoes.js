@@ -98,3 +98,60 @@ export function telaInicial(user) {
 
 // Aviso "item pronto para a mesa X": quem tem Mesas (tabela aprovada: o caixa também).
 export const avisoItemPronto = (user) => tem(user, 'mesas');
+
+// ---------------------------------------------------------------------------
+// Tela de usuário: caixas de marcar a partir do catálogo do servidor
+// (GET /permissoes/catalogo). A conta guarda só o modelo (role) e os ajustes.
+
+const modeloDe = (catalogo, role) => (catalogo?.modelos || []).find((m) => m.modelo === role);
+export const codigosDoModelo = (catalogo, role) => new Set(modeloDe(catalogo, role)?.codigos || []);
+
+// Origem de cada código para a pessoa: 'modelo', 'liberado', 'retirado' ou 'nao'.
+export function origem(catalogo, form, codigo) {
+  if (form.role === 'superadmin') return 'modelo'; // o superadmin tem tudo
+  const base = codigosDoModelo(catalogo, form.role);
+  if (base.has(codigo)) return (form.retirados || []).includes(codigo) ? 'retirado' : 'modelo';
+  return (form.liberados || []).includes(codigo) ? 'liberado' : 'nao';
+}
+
+export const marcado = (catalogo, form, codigo) => ['modelo', 'liberado'].includes(origem(catalogo, form, codigo));
+
+// Marca ou desmarca um código: mexe só nos ajustes, nunca no modelo.
+export function alternar(catalogo, form, codigo) {
+  const base = codigosDoModelo(catalogo, form.role);
+  const tira = (lista) => (lista || []).filter((c) => c !== codigo);
+  const poe = (lista) => [...tira(lista), codigo].sort();
+  if (base.has(codigo)) {
+    const retirado = (form.retirados || []).includes(codigo);
+    return { ...form, retirados: retirado ? tira(form.retirados) : poe(form.retirados) };
+  }
+  const liberado = (form.liberados || []).includes(codigo);
+  return { ...form, liberados: liberado ? tira(form.liberados) : poe(form.liberados) };
+}
+
+export const nomeDoCodigo = (catalogo, codigo) =>
+  (catalogo?.codigos || []).find((c) => c.codigo === codigo)?.nome || codigo;
+
+// "Garçom + Caixa − Fichas": o que aparece no cartão da pessoa.
+export function resumoDaConta(catalogo, conta) {
+  const nome = NOME_MODELO[conta?.role] || conta?.role || '';
+  const mais = (conta?.liberados || []).map((c) => ` + ${nomeDoCodigo(catalogo, c)}`).join('');
+  const menos = (conta?.retirados || []).map((c) => ` − ${nomeDoCodigo(catalogo, c)}`).join('');
+  return nome + mais + menos;
+}
+
+// Histórico: o que mudou entre antes e depois, em palavras.
+export function mudancas(catalogo, antes, depois) {
+  const linhas = [];
+  if (!antes) linhas.push(`Conta criada como ${NOME_MODELO[depois?.role] || depois?.role}`);
+  else if (antes.role !== depois?.role) {
+    linhas.push(`Modelo: ${NOME_MODELO[antes.role] || antes.role} → ${NOME_MODELO[depois?.role] || depois?.role}`);
+  }
+  const a = new Set(antes?.codigos || []);
+  const d = new Set(depois?.codigos || []);
+  const ganhou = [...d].filter((c) => !a.has(c)).map((c) => nomeDoCodigo(catalogo, c));
+  const perdeu = [...a].filter((c) => !d.has(c)).map((c) => nomeDoCodigo(catalogo, c));
+  if (antes && ganhou.length) linhas.push(`Ganhou: ${ganhou.join(', ')}`);
+  if (antes && perdeu.length) linhas.push(`Perdeu: ${perdeu.join(', ')}`);
+  return linhas.length ? linhas : ['Sem mudança de telas'];
+}

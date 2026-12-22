@@ -8,22 +8,29 @@ import { Label } from '../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { Switch } from '../components/ui/switch';
+import PermissoesDaConta from '../components/PermissoesDaConta';
 import { authorizationAPI, usersAPI } from '../lib/api';
 import { sugerirUsuario, usuarioValido } from '../lib/usuario';
 import { useAuth } from '../contexts/AuthContext';
 import { abrirCriarPin, ehAdmin } from '../lib/autorizacao';
-import { getRoleLabel, formatDate } from '../lib/utils';
+import { NOME_MODELO, mudancas, resumoDaConta, tem } from '../lib/permissoes';
 import { toast } from 'sonner';
-import { Plus, Pencil, Trash2, Users, Shield, MonitorX, KeyRound } from 'lucide-react';
+import { Plus, Pencil, Trash2, Users, MonitorX, KeyRound, History } from 'lucide-react';
 
-const roles = [
-  { value: 'admin', label: 'Administrador', icon: '👑' },
-  { value: 'waiter', label: 'Garçom', icon: '🍽️' },
-  { value: 'cashier', label: 'Caixa', icon: '💰' },
-  { value: 'kitchen', label: 'Cozinha', icon: '👨‍🍳' },
-  { value: 'bar', label: 'Bar', icon: '🍸' },
-  { value: 'grill', label: 'Churrasqueira', icon: '🔥' },
-];
+// PR 3: a função vira MODELO (as telas de partida); por pessoa, só os ajustes.
+const ICONE_MODELO = {
+  superadmin: '⭐', admin: '👑', waiter: '🍽️', cashier: '💰', kitchen: '👨‍🍳', bar: '🍸', grill: '🔥',
+};
+const ORDEM_MODELOS = ['waiter', 'cashier', 'kitchen', 'bar', 'grill', 'admin', 'superadmin'];
+const CARGOS = ['admin', 'superadmin'];
+const FORM_VAZIO = { name: '', username: '', email: '', password: '', role: 'waiter', is_active: true, liberados: [], retirados: [] };
+
+const quando = (iso) => {
+  try {
+    return new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit',
+      year: '2-digit', hour: '2-digit', minute: '2-digit' });
+  } catch (_) { return ''; }
+};
 
 export default function UsersPage() {
   const { user: eu, updateUser } = useAuth();
@@ -31,14 +38,9 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
-  const [form, setForm] = useState({
-    name: '',
-    username: '',
-    email: '',
-    password: '',
-    role: 'waiter',
-    is_active: true,
-  });
+  const [form, setForm] = useState(FORM_VAZIO);
+  const [catalogo, setCatalogo] = useState(null);
+  const [historico, setHistorico] = useState(null); // null = fechado
 
   // Nome digitado em usuário novo: sugere o usuário curto até a pessoa mexer nele.
   const [usuarioEditado, setUsuarioEditado] = useState(false);
@@ -50,7 +52,26 @@ export default function UsersPage() {
 
   useEffect(() => {
     fetchUsers();
+    usersAPI.catalog().then(({ data }) => setCatalogo(data)).catch(() => toast.error('Erro ao carregar as telas'));
   }, []);
+
+  // Gerente: só contas e modelos da equipe. Superadmin: todos, inclusive dar cargo.
+  const darCargo = !!catalogo?.posso_dar_cargo;
+  const podeMexer = (conta) => darCargo || !CARGOS.includes(conta.role);
+  const modelos = ORDEM_MODELOS.filter((m) => darCargo || !CARGOS.includes(m));
+  const editandoASi = !!editingUser && editingUser.id === eu?.id;
+  const trocarModelo = (role) => setForm((atual) => ({ ...atual, role, liberados: [], retirados: [] }));
+
+  const abrirHistorico = async () => {
+    setHistorico([]);
+    try {
+      const { data } = await usersAPI.history(editingUser.id);
+      setHistorico(data);
+    } catch (error) {
+      setHistorico(null);
+      toast.error(error.response?.data?.detail || 'Erro ao carregar o histórico');
+    }
+  };
 
   const fetchUsers = async () => {
     try {
@@ -74,19 +95,15 @@ export default function UsersPage() {
         password: '',
         role: user.role,
         is_active: user.is_active,
+        liberados: user.liberados || [],
+        retirados: user.retirados || [],
       });
     } else {
       setEditingUser(null);
       setUsuarioEditado(false);
-      setForm({
-        name: '',
-        username: '',
-        email: '',
-        password: '',
-        role: 'waiter',
-        is_active: true,
-      });
+      setForm(FORM_VAZIO);
     }
+    setHistorico(null);
     setIsDialogOpen(true);
   };
 
@@ -157,6 +174,7 @@ export default function UsersPage() {
 
   const getRoleBadgeColor = (role) => {
     const colors = {
+      superadmin: 'bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200',
       admin: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300',
       waiter: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
       cashier: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
@@ -214,9 +232,13 @@ export default function UsersPage() {
                     </div>
                   </div>
                   <Badge className={getRoleBadgeColor(user.role)}>
-                    {getRoleLabel(user.role)}
+                    {NOME_MODELO[user.role] || user.role}
                   </Badge>
                 </div>
+
+                {catalogo && ((user.liberados || []).length > 0 || (user.retirados || []).length > 0) && (
+                  <p className="text-sm mb-3" data-testid={`user-resumo-${user.id}`}>{resumoDaConta(catalogo, user)}</p>
+                )}
 
                 <div className="flex items-center justify-between text-sm mb-4">
                   <span className="text-muted-foreground">Status:</span>
@@ -235,7 +257,7 @@ export default function UsersPage() {
                           {user.has_pin ? 'Trocar' : 'Criar'}
                         </Button>
                       )}
-                      {eu?.role === 'superadmin' && user.has_pin && (
+                      {tem(eu, 'aparelhos') && user.has_pin && (
                         <Button variant="outline" size="sm" onClick={() => handleResetPin(user)}
                           data-testid={`reset-pin-${user.id}`}>
                           <KeyRound className="h-4 w-4 mr-1" />Zerar
@@ -245,7 +267,7 @@ export default function UsersPage() {
                   </div>
                 )}
 
-                <div className="flex gap-2">
+                {podeMexer(user) && <div className="flex gap-2">
                   <Button
                     variant="outline"
                     size="sm"
@@ -257,17 +279,15 @@ export default function UsersPage() {
                     Editar
                   </Button>
                   {/* Todos os perfis têm sessão que se renova: qualquer um pode ser desconectado. */}
-                  {(user.role !== 'superadmin' || eu?.role === 'superadmin') && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      title="Desconectar telas"
-                      onClick={() => handleRevokeSessions(user)}
-                      data-testid={`revoke-sessions-${user.id}`}
-                    >
-                      <MonitorX className="h-4 w-4" />
-                    </Button>
-                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    title="Desconectar telas"
+                    onClick={() => handleRevokeSessions(user)}
+                    data-testid={`revoke-sessions-${user.id}`}
+                  >
+                    <MonitorX className="h-4 w-4" />
+                  </Button>
                   <Button
                     variant="outline"
                     size="sm"
@@ -277,7 +297,7 @@ export default function UsersPage() {
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
-                </div>
+                </div>}
               </CardContent>
             </Card>
           ))}
@@ -292,7 +312,7 @@ export default function UsersPage() {
 
         {/* Dialog */}
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent>
+          <DialogContent className="max-h-[92vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="font-heading">
                 {editingUser ? 'Editar Usuário' : 'Novo Usuário'}
@@ -339,23 +359,26 @@ export default function UsersPage() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Perfil</Label>
-                <Select
-                  value={form.role}
-                  onValueChange={(v) => setForm({ ...form, role: v })}
-                >
+                <Label>Modelo</Label>
+                <Select value={form.role} onValueChange={trocarModelo} disabled={editandoASi}>
                   <SelectTrigger data-testid="user-role-select">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {roles.map(role => (
-                      <SelectItem key={role.value} value={role.value}>
-                        {role.icon} {role.label}
+                    {modelos.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {ICONE_MODELO[m]} {NOME_MODELO[m]}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                <p className="text-xs text-muted-foreground">
+                  O modelo marca as telas de partida e a tela de entrada. Ajuste abaixo só para esta pessoa.
+                  {CARGOS.includes(form.role) && ' Gerente e superadmin autorizam com PIN.'}
+                </p>
               </div>
+              <PermissoesDaConta catalogo={catalogo} form={form} onChange={setForm}
+                travado={editandoASi ? 'Você não muda as suas próprias telas: peça a quem cuida dos usuários.' : ''} />
               <div className="flex items-center gap-2">
                 <Switch
                   checked={form.is_active}
@@ -364,6 +387,28 @@ export default function UsersPage() {
                 <Label>Usuário ativo</Label>
               </div>
             </div>
+            {editingUser && (
+              <div className="space-y-2 border-t pt-3" data-testid="user-historico">
+                {historico === null ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={abrirHistorico} data-testid="abrir-historico">
+                    <History className="h-4 w-4 mr-1" /> Ver histórico de permissões
+                  </Button>
+                ) : (
+                  <>
+                    <p className="text-sm font-medium">Histórico de permissões</p>
+                    {historico.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma mudança registrada.</p>}
+                    <ul className="space-y-2">
+                      {historico.map((h) => (
+                        <li key={h.id} className="rounded border p-2 text-sm">
+                          <p className="text-xs text-muted-foreground">{quando(h.em)} · por {h.por_name}</p>
+                          {mudancas(catalogo, h.antes, h.depois).map((linha) => <p key={linha}>{linha}</p>)}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )}
             <DialogFooter>
               <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
                 Cancelar
