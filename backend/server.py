@@ -260,7 +260,7 @@ class Token(BaseModel):
     access_token: str
     token_type: str
     user: dict
-    # Só para as telas fixas (kiosk_sessions.KIOSK_ROLES): renova o acesso sem novo login.
+    # Renova o acesso sem novo login (kiosk_sessions.py). Todos os perfis recebem.
     refresh_token: Optional[str] = None
     expires_in: Optional[int] = None  # segundos até o token de acesso vencer
 
@@ -489,8 +489,8 @@ def token_version_matches(payload: dict, user: dict) -> bool:
         return False
 
 def access_token_for(user: dict) -> tuple:
-    """Token de acesso do usuário e a validade em segundos. Telas fixas: 12 h."""
-    minutes = kiosk_sessions.KIOSK_ACCESS_TOKEN_MINUTES if kiosk_sessions.is_kiosk(user) else ACCESS_TOKEN_EXPIRE_MINUTES
+    """Token de acesso do usuário e a validade em segundos: 12 h, renovado antes de vencer."""
+    minutes = kiosk_sessions.ACCESS_TOKEN_MINUTES
     token = create_access_token({"sub": user["id"], "tv": kiosk_sessions.token_version(user)}, minutes)
     return token, minutes * 60
 
@@ -536,18 +536,18 @@ async def login(login_data: UserLogin, request: Request):
         raise HTTPException(status_code=403, detail="Usuário desativado. Procure o administrador.")
 
     access_token, expires_in = access_token_for(user)
-    refresh_token = await kiosk_sessions.create(db, user) if kiosk_sessions.is_kiosk(user) else None
+    refresh_token = await kiosk_sessions.create(db, user)
     return Token(access_token=access_token, token_type="bearer", user=public_user(user),
                  refresh_token=refresh_token, expires_in=expires_in)
 
 @api_router.post("/auth/refresh", response_model=Token)
 async def refresh_session(body: RefreshRequest):
-    """Telas fixas: troca o token de renovação por um par novo (o antigo deixa de valer)."""
+    """Troca o token de renovação por um par novo (o antigo vale só mais 1 min)."""
     session, new_refresh = await kiosk_sessions.rotate(db, body.refresh_token)
     if not session:
         raise HTTPException(status_code=401, detail="Sessão expirada")
     user = await db.users.find_one({"id": session["user_id"]}, {"_id": 0})
-    if (not user or user.get("is_active", True) is False or not kiosk_sessions.is_kiosk(user)
+    if (not user or user.get("is_active", True) is False
             or session.get("token_version", 0) != kiosk_sessions.token_version(user)):
         await kiosk_sessions.revoke(db, new_refresh)
         raise HTTPException(status_code=401, detail="Sessão expirada")
@@ -557,7 +557,7 @@ async def refresh_session(body: RefreshRequest):
 
 @api_router.post("/auth/logout")
 async def logout(body: dict):
-    """Encerra a sessão da tela fixa (o token de renovação deixa de valer)."""
+    """Sair: o token de renovação deixa de valer (o de acesso some do aparelho)."""
     await kiosk_sessions.revoke(db, (body or {}).get("refresh_token"))
     return {"message": "Sessão encerrada"}
 

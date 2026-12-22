@@ -27,6 +27,10 @@ class FakeSessions:
     """Sessões das telas fixas (kiosk_sessions): aqui só a revogação em massa."""
     def __init__(self):
         self.revoked_for = []
+        self.docs = []
+
+    async def insert_one(self, doc):  # login abre a sessão que se renova (todos os perfis)
+        self.docs.append(doc)
 
     async def update_many(self, query, update):
         self.revoked_for.append(query.get("user_id"))
