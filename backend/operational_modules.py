@@ -164,9 +164,14 @@ def register_operational_routes(api_router, db, require_role, UserRole):
 
     @api_router.get('/operations/v2/assignees')
     async def task_assignees(current_user: dict = Depends(admin)):
-        users = await db.users.find({'role': {'$in': ['superadmin', 'admin', 'waiter', 'cashier', 'kitchen', 'bar']}},
-                                    {'_id': 0, 'id': 1, 'name': 1, 'role': 1}).sort('name', 1).to_list(300)
-        return {'users': users}
+        users = await db.users.find({'is_active': {'$ne': False}},
+                                    {'_id': 0, 'id': 1, 'name': 1, 'role': 1, 'liberados': 1, 'retirados': 1}
+                                    ).sort('name', 1).to_list(300)
+        # Setores das tarefas que cada pessoa tem pelos códigos (PR 3); `gerir` = todos.
+        return {'users': [{'id': u['id'], 'name': u.get('name'), 'role': u.get('role'),
+                           'setores': sorted(permissoes.setores_de_tarefa(u)),
+                           'gerir': permissoes.tem(u, 'tarefas_gerir')}
+                          for u in users if permissoes.codigos(u)]}
 
     @api_router.get('/operations/v2/tasks')
     async def list_tasks(sector: str = 'all', state: str = 'active', current_user: dict = Depends(staff)):

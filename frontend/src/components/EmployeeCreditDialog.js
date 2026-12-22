@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner';
 import api from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import { AutorizacaoDialog, useAutorizacao } from './Autorizacao';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -37,7 +38,7 @@ function StatusBox({ emp }) {
 
 export default function EmployeeCreditDialog({ open, onOpenChange }) {
   const { user } = useAuth();
-  const admin = user?.role === 'admin' || user?.role === 'superadmin';
+  const admin = tem(user, 'consumo_cadastro'); // cadastro, limite e desconto em folha
   const [tab, setTab] = useState('lancar');
   const [busy, setBusy] = useState(false);
   const [overview, setOverview] = useState(null);

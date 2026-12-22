@@ -7,6 +7,7 @@ import { Label } from '../components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
+import { telaInicial } from '../lib/permissoes';
 import { Logo } from '../components/Logo';
 import Assinatura from '../components/Assinatura';
 
@@ -20,15 +21,7 @@ export default function LoginPage() {
   // Redirect if already logged in
   React.useEffect(() => {
     if (user) {
-      const roleRoutes = {
-        admin: '/dashboard',
-        waiter: '/tables',
-        cashier: '/cashier',
-        kitchen: '/kitchen',
-        bar: '/bar',
-        grill: '/grill',
-      };
-      navigate(roleRoutes[user.role] || '/dashboard');
+      navigate(telaInicial(user));
     }
   }, [user, navigate]);
 
@@ -40,14 +33,7 @@ export default function LoginPage() {
       const userData = await login(usuario, password);
       toast.success(`Bem-vindo, ${userData.name}!`);
       
-      const roleRoutes = {
-        admin: '/dashboard',
-        waiter: '/tables',
-        cashier: '/cashier',
-        kitchen: '/kitchen',
-        bar: '/bar',
-      };
-      navigate(roleRoutes[userData.role] || '/dashboard');
+      navigate(telaInicial(userData));
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Erro ao fazer login');
     } finally {

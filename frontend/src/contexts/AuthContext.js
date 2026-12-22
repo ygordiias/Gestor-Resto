@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authAPI, devicesAPI } from '../lib/api';
+import socketService from '../lib/socket';
 import { marcarPinObrigatorio, semPin } from '../lib/autorizacao';
 import { REFRESH_KEY, clearSession, paginaDeEntrada, saveSession, startAutoRefresh } from '../lib/session';
 
@@ -39,6 +40,24 @@ export function AuthProvider({ children }) {
       setLoading(false);
     }
   }, []);
+
+  // PR 3: quando o gerente muda as telas da pessoa, o servidor derruba o tempo real dela.
+  // Ao reconectar, relê a conta: o menu e as telas passam a seguir os códigos novos.
+  const logado = !!user;
+  useEffect(() => {
+    if (!logado) return undefined;
+    let primeira = true;
+    return socketService.onConnect(() => {
+      if (primeira) { primeira = false; return; } // a primeira conexão já vem com a conta lida
+      authAPI.getMe().then(({ data }) => {
+        setUser((atual) => {
+          if (!atual || JSON.stringify(atual.codigos) === JSON.stringify(data.codigos)) return atual;
+          try { localStorage.setItem('user', JSON.stringify(data)); } catch (_) { /* sem storage */ }
+          return data;
+        });
+      }).catch(() => {});
+    });
+  }, [logado]);
 
   // Renova a sessão antes de vencer enquanto a tela estiver aberta (todos os perfis).
   useEffect(() => {
@@ -88,15 +107,9 @@ export function AuthProvider({ children }) {
     return novo;
   });
 
-  const hasRole = (roles) => {
-    if (!user) return false;
-    if (user.role === 'superadmin') return true;
-    if (typeof roles === 'string') return user.role === roles;
-    return roles.includes(user.role);
-  };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, ativarAparelho, logout, hasRole, updateUser }}>
+    <AuthContext.Provider value={{ user, loading, login, ativarAparelho, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

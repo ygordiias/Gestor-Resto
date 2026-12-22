@@ -17,6 +17,7 @@ import { Textarea } from '../components/ui/textarea';
 import { reservationsAPI, tablesAPI } from '../lib/api';
 import { WEEKDAYS, dayText } from '../lib/storeHours';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import socketService from '../lib/socket';
 import { toast } from 'sonner';
 import {
@@ -108,10 +109,10 @@ function TableSelect({ id, value, onChange, tables, area, allowEmpty }) {
 export default function ReservationsPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const role = user?.role;
-  const isManager = ['admin', 'superadmin', 'cashier'].includes(role);
-  const isAdmin = ['admin', 'superadmin'].includes(role);
-  const canOpenOrder = ['admin', 'superadmin', 'waiter'].includes(role);
+  // PR 3: pelos códigos (lib/permissoes.js), os mesmos que o servidor confere.
+  const isManager = tem(user, 'caixa'); // aprovar, recusar, forçar conflito
+  const isAdmin = tem(user, 'configuracoes'); // regras de reserva: Configurações
+  const canOpenOrder = tem(user, 'mesas');
 
   const [day, setDay] = useState(todayLocal());
   const [filter, setFilter] = useState('all');

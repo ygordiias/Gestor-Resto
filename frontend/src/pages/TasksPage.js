@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Layout from '../components/Layout';
 import api, { fetchComSessao } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import { toast } from 'sonner';
 import { ClipboardCheck, Plus, CheckCircle2, AlertTriangle, RefreshCw, History, Pencil, PauseCircle, Camera, Image as ImageIcon, ShieldCheck, XCircle } from 'lucide-react';
 
@@ -83,7 +84,7 @@ function EvidencePhoto({ taskId, photoId }) {
 
 export default function TasksPage() {
   const { user } = useAuth();
-  const admin = ['superadmin', 'admin'].includes(user?.role);
+  const admin = tem(user, 'tarefas_gerir'); // criar, revisar e ver todos os setores
   const [sector, setSector] = useState('all');
   const [view, setView] = useState('active');
   const [tasks, setTasks] = useState([]);
@@ -328,7 +329,7 @@ export default function TasksPage() {
               <label className="text-sm">Frequência<select value={form.frequency} onChange={e=>field('frequency',e.target.value)} className="w-full mt-1 border rounded p-2 bg-background">{FREQS.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
               <label className="text-sm">Vencimento<input type="date" required value={form.due_on} onChange={e=>field('due_on',e.target.value)} className="w-full mt-1 border rounded p-2 bg-background"/></label>
               <label className="text-sm">Horário<input type="time" required value={form.due_time} onChange={e=>field('due_time',e.target.value)} className="w-full mt-1 border rounded p-2 bg-background"/></label>
-              <label className="text-sm">Responsável<select value={form.assignee_id} onChange={e=>field('assignee_id',e.target.value)} className="w-full mt-1 border rounded p-2 bg-background"><option value="">Equipe do setor (sem nome específico)</option>{users.filter(u=> ['admin','superadmin'].includes(u.role) || ({ kitchen:'kitchen', bar:'bar', cashier:'cashier', service:'waiter' })[form.sector] === u.role).map(u=><option value={u.id} key={u.id}>{u.name} ({u.role})</option>)}</select></label>
+              <label className="text-sm">Responsável<select value={form.assignee_id} onChange={e=>field('assignee_id',e.target.value)} className="w-full mt-1 border rounded p-2 bg-background"><option value="">Equipe do setor (sem nome específico)</option>{users.filter(u=> u.gerir || (u.setores || []).includes(form.sector)).map(u=><option value={u.id} key={u.id}>{u.name} ({u.role})</option>)}</select></label>
             </div>
             {editingId && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.active} onChange={e=>field('active',e.target.checked)}/><PauseCircle className="w-4 h-4"/> Tarefa ativa</label>}
             <div className="flex justify-end gap-2"><button type="button" className="border rounded px-4 py-2" onClick={()=>setFormOpen(false)}>Cancelar</button><button type="submit" disabled={saving} className="bg-primary text-primary-foreground rounded px-4 py-2">{saving ? 'Salvando...' : 'Salvar tarefa'}</button></div>

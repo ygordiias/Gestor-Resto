@@ -70,7 +70,7 @@ export function getTableStatusLabel(status) {
 export function getRoleLabel(role) {
   const labels = {
     superadmin: 'Super Admin',
-    admin: 'Administrador',
+    admin: 'Gerente',
     waiter: 'Garçom',
     cashier: 'Caixa',
     kitchen: 'Cozinha',

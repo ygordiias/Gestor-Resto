@@ -5,6 +5,7 @@ import { Label } from './ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import EmployeeCreditDialog from './EmployeeCreditDialog';
 import api from '../lib/api';
 import { apiError } from '../lib/employeeCredit';
@@ -20,7 +21,7 @@ const today = () => {
 
 export default function FinancialModulesPanel() {
   const { user } = useAuth();
-  const admin = user?.role === 'admin' || user?.role === 'superadmin';
+  const admin = tem(user, 'relatorios'); // 10% da semana: relatório
   const [creditOpen, setCreditOpen] = useState(false);
   const [feesOpen, setFeesOpen] = useState(false);
   const [busy, setBusy] = useState(false);
