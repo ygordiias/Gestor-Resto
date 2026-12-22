@@ -121,11 +121,20 @@ class FakeSessions:
         return _R()
 
 
+class FakeAudit:
+    def __init__(self):
+        self.docs = []
+
+    async def insert_one(self, doc):
+        self.docs.append(doc)
+
+
 class FakeDB:
     def __init__(self, users, tables):
         self.users = FakeUsers(users)
         self.tables = FakeTables(tables)
         self.sessions = FakeSessions()
+        self.user_audit = FakeAudit()  # PR 3: troca de modelo vai para o histórico
 
 
 ROLES = ("superadmin", "admin", "cashier", "waiter", "kitchen", "bar")

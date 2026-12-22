@@ -23,6 +23,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+
+import permissoes
 from pymongo.errors import DuplicateKeyError
 
 import contas
@@ -79,8 +81,10 @@ def is_admin(user: dict) -> bool:
 
 
 def user_view(user: dict) -> dict:
-    """Usuário para a API: sem senha nem hash do PIN; admin leva `has_pin`."""
+    """Usuário para a API: sem senha nem hash do PIN; admin leva `has_pin`.
+    `codigos`: tudo o que a pessoa abre agora (modelo + liberados − retirados)."""
     view = {k: v for k, v in user.items() if k not in PRIVATE_USER_FIELDS and k != "_id"}
+    view["codigos"] = sorted(permissoes.codigos(user))
     if is_admin(user):
         view["has_pin"] = bool(user.get("pin_hash"))
     return view

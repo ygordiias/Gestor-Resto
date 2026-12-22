@@ -245,6 +245,9 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     password: str
+    # PR 3: códigos liberados e retirados à mão, em cima do modelo (o `role`).
+    liberados: List[str] = Field(default_factory=list)
+    retirados: List[str] = Field(default_factory=list)
 
 class User(UserBase):
     model_config = ConfigDict(extra="ignore")
@@ -511,7 +514,8 @@ def access_token_for(user: dict) -> tuple:
     return token, minutes * 60
 
 def public_user(user: dict) -> dict:
-    view = autorizacao.user_view({k: user.get(k) for k in ("id", "name", "email", "username", "role", "pin_hash")})
+    view = autorizacao.user_view({k: user.get(k) for k in ("id", "name", "email", "username", "role", "pin_hash",
+                                                           "liberados", "retirados", "is_device")})
     if user.get("is_device"):
         view["is_device"] = True
     return view
@@ -545,7 +549,8 @@ async def conferir_permissao(request: Request):
 
 
 # Usuários: campos que PUT /users/{id} aceita e tamanho mínimo de senha.
-USER_UPDATE_FIELDS = {"name", "email", "username", "role", "password", "is_active"}
+USER_UPDATE_FIELDS = {"name", "email", "username", "role", "password", "is_active", "liberados", "retirados"}
+PERMISSION_FIELDS = ("role", "liberados", "retirados")
 MIN_USER_PASSWORD_LENGTH = 8
 
 # ==================== AUTH ROUTES ====================
@@ -616,9 +621,10 @@ async def get_users(current_user: dict = Depends(get_current_user)):
 
 @api_router.post("/users", response_model=dict)
 async def create_user(user_data: UserCreate, current_user: dict = Depends(get_current_user)):
-    # Admin não pode criar superadmin
-    if user_data.role == UserRole.SUPERADMIN and current_user["role"] != UserRole.SUPERADMIN.value:
-        raise HTTPException(status_code=403, detail="Apenas superadmin pode criar outros superadmins")
+    # Gerente cria só contas da equipe, com códigos de Salão, Caixa e Produção (permissoes.py).
+    liberados, retirados = _ajustes_validos(user_data.role.value, user_data.liberados, user_data.retirados)
+    depois = {"role": user_data.role.value, "liberados": liberados, "retirados": retirados}
+    _conferir_mudanca(current_user, None, depois)
     if len(user_data.password or "") < MIN_USER_PASSWORD_LENGTH:
         raise HTTPException(status_code=400, detail=f"A senha deve ter pelo menos {MIN_USER_PASSWORD_LENGTH} caracteres")
     name = (user_data.name or "").strip()
@@ -634,24 +640,60 @@ async def create_user(user_data: UserCreate, current_user: dict = Depends(get_cu
         raise HTTPException(status_code=400, detail=str(exc))
 
     hashed_password = get_password_hash(user_data.password)
-    user = User(**{**user_data.model_dump(exclude={"password"}), "name": name, "email": email, "username": username})
+    user = User(**{**user_data.model_dump(exclude={"password", "liberados", "retirados"}),
+                   "name": name, "email": email, "username": username})
     user_dict = {k: v for k, v in user.model_dump().items() if v is not None}
+    user_dict["liberados"], user_dict["retirados"] = liberados, retirados
     if email:
         user_dict["email_key"] = contas.email_key(email)
     user_dict["password"] = hashed_password
     user_dict["created_at"] = user_dict["created_at"].isoformat()
     
     await db.users.insert_one(user_dict)
+    await _gravar_historico(current_user, None, user_dict, "cadastro")
     return autorizacao.user_view(user_dict)
 
+
+def _ajustes_validos(role: str, liberados, retirados) -> tuple:
+    for nome, lista in (("liberados", liberados), ("retirados", retirados)):
+        if not isinstance(lista, list) or any(not isinstance(c, str) for c in lista):
+            raise HTTPException(status_code=400, detail=f"{nome} deve ser uma lista de códigos")
+        desconhecidos = sorted(set(lista) - set(permissoes.CODIGOS))
+        if desconhecidos:
+            raise HTTPException(status_code=400, detail=f"Códigos desconhecidos: {', '.join(desconhecidos)}")
+    if role == UserRole.SUPERADMIN.value and (liberados or retirados):
+        raise HTTPException(status_code=400, detail="O superadmin tem todos os códigos; não há ajuste")
+    return permissoes.normalizar_ajustes(role, liberados, retirados)
+
+
+def _conferir_mudanca(current_user: dict, antes: Optional[dict], depois: dict) -> None:
+    motivo = permissoes.recusa_de_mudanca(current_user, antes, depois)
+    if motivo:
+        raise HTTPException(status_code=403, detail=motivo)
+
+
+async def _gravar_historico(current_user: dict, antes: Optional[dict], depois: dict, acao: str) -> None:
+    """user_audit: quem mudou, quando, a conta, e o estado de permissão antes e depois."""
+    await db.user_audit.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": depois["id"],
+        "user_name": depois.get("name"),
+        "acao": acao,
+        "por_id": current_user["id"],
+        "por_name": current_user.get("name"),
+        "em": datetime.now(timezone.utc).isoformat(),
+        "antes": permissoes.foto(antes) if antes else None,
+        "depois": permissoes.foto(depois),
+    })
+
 async def _get_user_target(user_id: str, current_user: dict) -> dict:
-    """Busca o usuário-alvo e aplica: só superadmin mexe em superadmin."""
+    """Busca o usuário-alvo e aplica as regras de permissoes.recusa_de_mudanca: o gerente
+    só mexe em contas da equipe; contas de gerente e superadmin, só o superadmin."""
     target = await db.users.find_one({"id": user_id}, {"_id": 0})
     if not target:
         raise HTTPException(status_code=404, detail="Usuário não encontrado")
-    if (target.get("role") == UserRole.SUPERADMIN.value
-            and current_user["role"] != UserRole.SUPERADMIN.value):
-        raise HTTPException(status_code=403, detail="Apenas superadmin pode alterar um superadmin")
+    if target["id"] != current_user["id"]:
+        _conferir_mudanca(current_user, target, target)
     return target
 
 
@@ -708,6 +750,24 @@ async def update_user(user_id: str, user_data: dict, current_user: dict = Depend
             raise HTTPException(status_code=403, detail="Você não pode alterar o seu próprio perfil")
         updates["role"] = role
 
+    # Modelo e códigos (PR 3): o que muda passa pelas regras de quem pode liberar.
+    mexe_permissao = any(k in user_data for k in PERMISSION_FIELDS)
+    if mexe_permissao:
+        novo_role = updates.get("role", target.get("role"))
+        ant_lib, ant_ret = permissoes.ajustes(target)
+        if "role" in updates and updates["role"] != target.get("role") and not (
+                "liberados" in user_data or "retirados" in user_data):
+            ant_lib, ant_ret = set(), set()  # trocar o modelo sem dizer os ajustes volta ao modelo
+        liberados, retirados = _ajustes_validos(
+            novo_role, user_data.get("liberados", sorted(ant_lib)), user_data.get("retirados", sorted(ant_ret)))
+        depois = {**target, "role": novo_role, "liberados": liberados, "retirados": retirados}
+        if is_self:
+            if permissoes.foto(depois) != permissoes.foto(target):
+                raise HTTPException(status_code=403, detail="Você não pode mudar as suas próprias permissões")
+        else:
+            _conferir_mudanca(current_user, target, depois)
+        updates["liberados"], updates["retirados"] = liberados, retirados
+
     if "is_active" in user_data:
         is_active = user_data["is_active"]
         if not isinstance(is_active, bool):
@@ -747,7 +807,33 @@ async def update_user(user_id: str, user_data: dict, current_user: dict = Depend
     ):
         await disconnect_user_sockets(user_id)
     updated = await db.users.find_one({"id": user_id}, {"_id": 0, "password": 0})
+    mudou_permissao = permissoes.foto(updated) != permissoes.foto(target)
+    if mudou_permissao:
+        await _gravar_historico(current_user, target, updated, "permissoes")
+        # O acesso já vale na hora (os códigos são lidos do banco a cada requisição);
+        # o tempo real reconecta para entrar nas salas novas.
+        await disconnect_user_sockets(user_id)
     return autorizacao.user_view(updated)
+
+
+@api_router.get("/users/{user_id}/historico")
+async def user_history(user_id: str, current_user: dict = Depends(get_current_user)):
+    """Últimas mudanças de permissão da conta (quem, quando, antes e depois)."""
+    target = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1})
+    if not target:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    return await db.user_audit.find({"user_id": user_id}, {"_id": 0}).sort("em", -1).to_list(30)
+
+
+@api_router.get("/permissoes/catalogo")
+async def permission_catalog(current_user: dict = Depends(get_current_user)):
+    """Áreas, códigos e modelos, para a tela de usuário montar as caixas de marcar.
+    `posso_liberar`: os códigos que quem está logado pode ligar ou desligar à mão."""
+    catalogo = permissoes.catalogo()
+    catalogo["posso_liberar"] = (sorted(permissoes.TODOS) if permissoes.cargo(current_user) == "superadmin"
+                                 else catalogo["codigos_da_equipe"])
+    catalogo["posso_dar_cargo"] = permissoes.cargo(current_user) == "superadmin"
+    return catalogo
 
 @api_router.delete("/users/{user_id}")
 async def delete_user(user_id: str, current_user: dict = Depends(get_current_user)):

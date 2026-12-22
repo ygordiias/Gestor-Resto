@@ -181,6 +181,8 @@ ROTAS = {
     "POST /api/orders/{order_id}/service-fee/restore": ("caixa",),
     "DELETE /api/orders/{order_id}/split": ("caixa",),
     "POST /api/orders/{order_id}/split": ("caixa",),
+    # permissoes
+    "GET /api/permissoes/catalogo": ("usuarios",),
     # ping
     "GET /api/ping": PUBLICO,
     # production-recipes
@@ -290,6 +292,7 @@ ROTAS = {
     "DELETE /api/users/{user_id}": ("usuarios",),
     "PUT /api/users/{user_id}": ("usuarios",),
     "DELETE /api/users/{user_id}/pin": ("aparelhos",),
+    "GET /api/users/{user_id}/historico": ("usuarios",),
     "POST /api/users/{user_id}/revoke-sessions": ("usuarios",),
     # versao
     "GET /api/versao": PUBLICO,
