@@ -92,6 +92,37 @@ api.interceptors.response.use(
   }
 );
 
+// fetch com a sessão do sistema, para envio de arquivo (multipart) e telas que
+// leem a resposta com fetch. Põe o token atual e, num 401, faz o mesmo que o
+// axios acima: usa o token que outra aba já renovou ou renova e repete uma vez;
+// se a sessão acabou de vez, limpa e volta ao login. Não muda o corpo nem os
+// cabeçalhos pedidos (o navegador monta o multipart sozinho).
+export async function fetchComSessao(url, init = {}) {
+  const comToken = (token) => fetch(url, {
+    ...init,
+    headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  const usado = localStorage.getItem('token');
+  let res = await comToken(usado);
+  if (res.status !== 401) return res;
+  const atual = localStorage.getItem('token');
+  if (atual && atual !== usado) {
+    res = await comToken(atual);
+  } else if (hasRefreshToken()) {
+    try {
+      await refreshSession({ force: true });
+      res = await comToken(localStorage.getItem('token'));
+    } catch (err) {
+      if (err?.response?.status !== 401) return res; // sem rede: mantém a tela
+    }
+  }
+  if (res.status === 401 && (window.location.pathname || '') !== '/login') {
+    clearSession();
+    window.location.href = '/login';
+  }
+  return res;
+}
+
 // Helper: Check if online
 const isOnline = () => navigator.onLine;
 
@@ -439,9 +470,8 @@ export const financeAPI = {
     const form = new FormData();
     form.append('arquivo', file);
     const base = String(api.defaults.baseURL || '').replace(/\/$/, '');
-    const res = await fetch(`${base}/finance/expenses/${encodeURIComponent(id)}/receipts`, {
+    const res = await fetchComSessao(`${base}/finance/expenses/${encodeURIComponent(id)}/receipts`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
       body: form,
       cache: 'no-store',
     });

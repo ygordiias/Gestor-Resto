@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { ArrowLeft, Pencil, Printer, Loader2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { Logo } from '../components/Logo';
+import { fetchComSessao } from '../lib/api';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -21,9 +22,8 @@ export default function TechnicalSheetViewPage() {
   const canEdit = ['superadmin', 'admin'].includes(user?.role);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
     const loads = [
-      fetch(`${API}/api/technical-sheets/${id}`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+      fetchComSessao(`${API}/api/technical-sheets/${id}`).then(r => r.json()),
       fetch(`${API}/api/public/config`).then(r => r.ok ? r.json() : null).catch(() => null),
     ];
     Promise.all(loads)

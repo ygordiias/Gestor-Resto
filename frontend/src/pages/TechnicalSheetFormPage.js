@@ -9,6 +9,7 @@ import { Textarea } from '../components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { toast } from 'sonner';
 import { ArrowLeft, Plus, Trash2, Save, Loader2, GripVertical, Upload, X } from 'lucide-react';
+import { fetchComSessao } from '../lib/api';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 const MAX_IMG_BYTES = 2 * 1024 * 1024; // 2MB
@@ -32,12 +33,11 @@ export default function TechnicalSheetFormPage() {
   });
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
     const loads = [
-      fetch(`${API}/api/products`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+      fetchComSessao(`${API}/api/products`).then(r => r.json()),
     ];
     if (isEdit) {
-      loads.push(fetch(`${API}/api/technical-sheets/${id}`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()));
+      loads.push(fetchComSessao(`${API}/api/technical-sheets/${id}`).then(r => r.json()));
     }
     Promise.all(loads)
       .then(([prods, sheet]) => {
@@ -129,11 +129,10 @@ export default function TechnicalSheetFormPage() {
 
     setSaving(true);
     try {
-      const token = localStorage.getItem('token');
       const url = isEdit ? `${API}/api/technical-sheets/${id}` : `${API}/api/technical-sheets`;
-      const res = await fetch(url, {
+      const res = await fetchComSessao(url, {
         method: isEdit ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       if (!res.ok) {

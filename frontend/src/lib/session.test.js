@@ -149,3 +149,46 @@ test('Sair em outra aba derruba esta também', () => {
   expect(onExpired).toHaveBeenCalledTimes(1);
   parar();
 });
+
+describe('fetchComSessao (envio de arquivo e telas com fetch)', () => {
+  const { fetchComSessao } = require('./api');
+  const resposta = (status) => ({ status, ok: status < 400, json: () => Promise.resolve({}) });
+  afterEach(() => { delete global.fetch; clearSession(); });
+
+  test('põe o token atual sem trocar o corpo nem os cabeçalhos pedidos', async () => {
+    saveSession({ access_token: 't1', refresh_token: 'r1', user: { id: 'u' } });
+    global.fetch = jest.fn().mockResolvedValue(resposta(200));
+    const corpo = new FormData();
+    await fetchComSessao('/x', { method: 'POST', body: corpo, headers: { 'X-A': '1' } });
+    const [, init] = global.fetch.mock.calls[0];
+    expect(init.body).toBe(corpo);
+    expect(init.headers).toEqual({ 'X-A': '1', Authorization: 'Bearer t1' });
+  });
+
+  test('401: renova e repete uma vez com o token novo', async () => {
+    saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'u' } });
+    jest.spyOn(axios, 'post').mockResolvedValue({ data: { access_token: 'novo', refresh_token: 'r2' } });
+    global.fetch = jest.fn((url, init) => Promise.resolve(resposta(init.headers.Authorization === 'Bearer novo' ? 200 : 401)));
+    const res = await fetchComSessao('/x');
+    expect(res.status).toBe(200);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test('sem rede na renovação: devolve o 401 e mantém a sessão', async () => {
+    saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'u' } });
+    jest.spyOn(axios, 'post').mockRejectedValue(new Error('Network Error'));
+    global.fetch = jest.fn().mockResolvedValue(resposta(401));
+    const res = await fetchComSessao('/x');
+    expect(res.status).toBe(401);
+    expect(localStorage.getItem('refresh_token')).toBe('r1');
+  });
+
+  test('sessão derrubada: limpa e vai para o login', async () => {
+    saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'u' } });
+    jest.spyOn(axios, 'post').mockRejectedValue({ response: { status: 401 } });
+    jest.spyOn(console, 'error').mockImplementation(() => {}); // jsdom não navega
+    global.fetch = jest.fn().mockResolvedValue(resposta(401));
+    await fetchComSessao('/x');
+    expect(localStorage.getItem('token')).toBeNull();
+  });
+});

@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { toast } from 'sonner';
 import { Eye, Pencil, Printer, Search, Plus } from 'lucide-react';
+import { fetchComSessao } from '../lib/api';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -19,8 +20,7 @@ export default function TechnicalSheetsPage() {
   const canEdit = ['superadmin', 'admin'].includes(user?.role);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    fetch(`${API}/api/technical-sheets`, { headers: { Authorization: `Bearer ${token}` } })
+    fetchComSessao(`${API}/api/technical-sheets`)
       .then(r => r.json())
       .then(setSheets)
       .catch(() => toast.error('Erro ao carregar fichas'))
