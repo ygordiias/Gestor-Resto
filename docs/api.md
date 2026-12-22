@@ -34,6 +34,8 @@ python backend/scripts/exportar_openapi.py
 
 O **superadmin passa em todas**. As regras são aplicadas no backend; o frontend só esconde telas.
 
+> **Desde o PR 3 (permissões por tela):** quem decide é o código da tela, não o perfil. A tabela que vale é `backend/rotas_permissoes.py` (rota → códigos), conferida a cada pedido. A coluna "Permissão" abaixo mostra o perfil de cada rota antes do PR 3; a diferença é que o gerente (`admin`) não tem mais Configurações, Financeiro, Exportar, Bot, cadastro de mesas e Aparelhos. Veja [arquitetura.md](arquitetura.md#permissões-códigos-por-tela-modelos-e-cargo).
+
 ## Sistema
 
 | Método | Rota | Permissão | Descrição |
@@ -74,7 +76,9 @@ O commit vem de `RENDER_GIT_COMMIT` (o Render define em cada deploy), depois de 
 | POST | `/api/security-alerts/seen` | superadmin | Marca os avisos como vistos |
 | GET | `/api/users` | admin | Lista contas (sem senha nem PIN; admins trazem `has_pin`) |
 | POST | `/api/users` | admin | Cria conta com `username` (ex.: `ana.emaus`: letras, números e pontos, 3 a 40) e/ou `email`; pelo menos um dos dois. 409 se já usado. Senha com pelo menos 8 caracteres. Só superadmin cria superadmin |
-| PUT | `/api/users/{id}` | admin | Altera só `name`, `username`, `email`, `role`, `password`, `is_active`. `username` ou `email` vazio (`null`) apaga, mas a conta fica com pelo menos um. Ninguém muda o próprio perfil nem se desativa. Só superadmin mexe em superadmin |
+| PUT | `/api/users/{id}` | `usuarios` | Altera só `name`, `username`, `email`, `role` (modelo), `liberados`, `retirados`, `password`, `is_active`. Trocar o modelo sem mandar os ajustes zera os ajustes. `username` ou `email` vazio (`null`) apaga, mas a conta fica com pelo menos um. Ninguém muda as próprias telas nem se desativa. O gerente só mexe em contas e modelos da equipe e só em códigos de Salão, Caixa e Produção (403 com o motivo). Mudança de permissão vai para o histórico e derruba o tempo real da pessoa |
+| GET | `/api/users/{id}/historico` | `usuarios` | Últimas 30 mudanças de permissão: `acao`, `por_name`, `em`, `antes` e `depois` (`role`, `liberados`, `retirados`, `codigos`) |
+| GET | `/api/permissoes/catalogo` | `usuarios` | Áreas, códigos e modelos para a tela de usuário; `posso_liberar` (o que quem está logado pode marcar) e `posso_dar_cargo` |
 | DELETE | `/api/users/{id}` | admin | **Desativa** a conta (não apaga), para preservar o histórico |
 | POST | `/api/users/{id}/revoke-sessions` | admin | "Desconectar telas": derruba todas as sessões e conexões em tempo real do usuário. Trocar a senha pelo `PUT` faz o mesmo |
 
@@ -268,6 +272,10 @@ O fechamento do caixa (`/api/cash-register/preview` e `/close`) traz `employee_r
 | POST | `/api/delivery-zones` | admin | Cria `{name, fee, is_active?}`. 409 "Esse bairro já está cadastrado" (sem acento e caixa) |
 | PUT | `/api/delivery-zones/{id}` | admin | Altera nome, taxa ou situação (campos não enviados ficam). Pedidos antigos não mudam |
 | DELETE | `/api/delivery-zones/{id}` | admin | Exclui o bairro. Pedidos antigos guardam cópia do bairro e da taxa |
+| GET | `/api/delivery-settings` | `configuracoes`, `entrega_ligar` | Entrega ligada, pedido mínimo e maior troco |
+| PUT | `/api/delivery-settings` | `configuracoes` | Salva as regras da entrega. Ligar ou desligar por aqui também vai para o registro |
+| PUT | `/api/delivery-settings/ativa` | `configuracoes`, `entrega_ligar` | Botão do Caixa: só `{enabled: true\|false}` (qualquer outro campo: 400). Grava em `delivery_audit` quem ligou ou desligou, quando e de que tela |
+| GET | `/api/delivery-settings/historico` | `configuracoes`, `entrega_ligar` | Últimas 20 vezes que a entrega foi ligada ou desligada |
 
 ## Reservas
 
