@@ -8,8 +8,9 @@ const mockLogin = jest.fn();
 const mockCriados = [];
 const mockErros = [];
 let mockUsuarios = [];
+let mockEu = null;
 jest.mock('../contexts/AuthContext', () => ({
-  useAuth: () => ({ user: null, login: mockLogin, updateUser: () => {} }),
+  useAuth: () => ({ user: mockEu, login: mockLogin, updateUser: () => {} }),
 }));
 jest.mock('react-router-dom', () => ({ useNavigate: () => () => {} }), { virtual: true });
 jest.mock('../lib/api', () => ({
@@ -108,4 +109,18 @@ test('cadastro: sem usuário e sem e-mail não salva', async () => {
   await clicar(q('save-user-btn'));
   expect(mockCriados).toEqual([]);
   expect(mockErros[0]).toContain('usuário');
+});
+
+test('"Desconectar telas" aparece para todos os perfis (menos superadmin, para admin)', async () => {
+  mockEu = { id: 'adm', role: 'admin' };
+  mockUsuarios = [
+    { id: 'cx', name: 'Caixa', username: 'caixa.emaus', role: 'cashier', is_active: true },
+    { id: 'gc', name: 'Garçom', username: 'garcom.emaus', role: 'waiter', is_active: true },
+    { id: 'sa', name: 'Dono', username: 'dono.emaus', role: 'superadmin', is_active: true },
+  ];
+  await act(async () => root.render(<UsersPage />));
+  expect(q('revoke-sessions-cx')).not.toBeNull();
+  expect(q('revoke-sessions-gc')).not.toBeNull();
+  expect(q('revoke-sessions-sa')).toBeNull();
+  mockEu = null;
 });

@@ -17,7 +17,6 @@ import { toast } from 'sonner';
 import { Plus, Pencil, Trash2, Users, Shield, MonitorX, KeyRound } from 'lucide-react';
 
 // Perfis das telas fixas: a sessão se renova sozinha (até o admin derrubar).
-const KIOSK_ROLES = ['kitchen', 'bar', 'grill'];
 
 const roles = [
   { value: 'admin', label: 'Administrador', icon: '👑' },
@@ -259,7 +258,8 @@ export default function UsersPage() {
                     <Pencil className="h-4 w-4 mr-2" />
                     Editar
                   </Button>
-                  {KIOSK_ROLES.includes(user.role) && (
+                  {/* Todos os perfis têm sessão que se renova: qualquer um pode ser desconectado. */}
+                  {(user.role !== 'superadmin' || eu?.role === 'superadmin') && (
                     <Button
                       variant="outline"
                       size="sm"

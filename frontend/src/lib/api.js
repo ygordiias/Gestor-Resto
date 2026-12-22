@@ -63,10 +63,18 @@ api.interceptors.response.use(
           window.location.href = '/login';
         }
       };
-      // Telas fixas (Cozinha, Bar, Churrasqueira): tenta renovar a sessão e
-      // repetir a requisição uma vez antes de mandar para o login.
+      // Outra aba já renovou: repete com o token novo, sem renovar de novo.
+      const usado = String(error.config?.headers?.Authorization || '').replace(/^Bearer /, '');
+      const atual = localStorage.getItem('token');
+      if (!isAuthEndpoint && error.config && !error.config._retriedAfterRefresh && atual && usado && atual !== usado) {
+        const config = { ...error.config, _retriedAfterRefresh: true };
+        config.headers = { ...(config.headers || {}), Authorization: `Bearer ${atual}` };
+        return api(config);
+      }
+      // Todos os perfis: tenta renovar a sessão e repetir a requisição uma vez
+      // antes de mandar para o login.
       if (!isAuthEndpoint && hasRefreshToken() && error.config && !error.config._retriedAfterRefresh) {
-        return refreshSession()
+        return refreshSession({ force: true })
           .then(() => {
             const config = { ...error.config, _retriedAfterRefresh: true };
             config.headers = { ...(config.headers || {}), Authorization: `Bearer ${localStorage.getItem('token')}` };

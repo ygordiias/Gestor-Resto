@@ -1,6 +1,6 @@
 import axios from 'axios';
 import api from './api';
-import { clearSession, refreshSession, saveSession, tokenExpiresAt } from './session';
+import { clearSession, refreshSession, saveSession, startAutoRefresh, tokenExpiresAt } from './session';
 
 const jwt = (payload) => `x.${btoa(JSON.stringify(payload))}.y`;
 
@@ -54,8 +54,8 @@ describe('401 na API', () => {
       : Promise.reject(Object.assign(new Error('401'), { response, config }));
   };
 
-  test('tela fixa renova e repete a requisição', async () => {
-    saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'u', role: 'bar' } });
+  test('qualquer perfil renova e repete a requisição', async () => {
+    saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'u', role: 'cashier' } });
     jest.spyOn(axios, 'post').mockResolvedValue({ data: { access_token: 'novo', refresh_token: 'r2' } });
     api.defaults.adapter = adapterQueAceita('novo');
     const res = await api.get('/orders/open');
@@ -63,7 +63,7 @@ describe('401 na API', () => {
     expect(localStorage.getItem('token')).toBe('novo');
   });
 
-  test('sem refresh_token (caixa, garçom, admin) não tenta renovar', async () => {
+  test('sessão de antes desta versão (sem refresh_token) não tenta renovar', async () => {
     saveSession({ access_token: 'velho', user: { id: 'u', role: 'cashier' } });
     const post = jest.spyOn(axios, 'post');
     jest.spyOn(console, 'error').mockImplementation(() => {}); // jsdom não navega para /login
@@ -72,4 +72,80 @@ describe('401 na API', () => {
     expect(post).not.toHaveBeenCalled();
     expect(localStorage.getItem('token')).toBeNull(); // limpou e foi para o login
   });
+
+  test('outra aba já renovou: repete com o token novo sem renovar de novo', async () => {
+    saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'u' } });
+    const post = jest.spyOn(axios, 'post');
+    api.defaults.adapter = (config) => {
+      localStorage.setItem('token', 'da-outra-aba'); // a outra aba gravou no meio da requisição
+      api.defaults.adapter = adapterQueAceita('da-outra-aba');
+      return adapterQueAceita('da-outra-aba')(config);
+    };
+    const res = await api.get('/orders/open');
+    expect(res.data).toEqual({ ok: true });
+    expect(post).not.toHaveBeenCalled();
+  });
+});
+
+const longe = () => jwt({ exp: Math.floor(Date.now() / 1000) + 10 * 3600 });
+
+test('renovação recusada porque outra aba já trocou o token: vale o par novo, não o login', async () => {
+  saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'u' } });
+  jest.spyOn(axios, 'post').mockImplementation(() => {
+    localStorage.setItem('refresh_token', 'r2'); // a outra aba trocou primeiro
+    localStorage.setItem('token', 'novo');
+    return Promise.reject({ response: { status: 401 } });
+  });
+  const data = await refreshSession();
+  expect(data.refresh_token).toBe('r2');
+  expect(localStorage.getItem('token')).toBe('novo');
+});
+
+test('esperando a trava de outra aba: usa o par que ela gravou', async () => {
+  saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'u' } });
+  localStorage.setItem('refresh_lock', `${Date.now()}|outra-aba`);
+  const post = jest.spyOn(axios, 'post');
+  setTimeout(() => {
+    localStorage.setItem('refresh_token', 'r2');
+    localStorage.setItem('token', longe());
+    localStorage.removeItem('refresh_lock');
+  }, 100);
+  const data = await refreshSession();
+  expect(post).not.toHaveBeenCalled();
+  expect(data.refresh_token).toBe('r2');
+  expect(localStorage.getItem('refresh_lock')).toBeNull();
+});
+
+test('trava esquecida por uma aba fechada vence e não impede renovar', async () => {
+  saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'u' } });
+  localStorage.setItem('refresh_lock', `${Date.now() - 60 * 1000}|aba-fechada`);
+  jest.spyOn(axios, 'post').mockResolvedValue({ data: { access_token: 'novo', refresh_token: 'r2' } });
+  await refreshSession();
+  expect(localStorage.getItem('refresh_token')).toBe('r2');
+  expect(localStorage.getItem('refresh_lock')).toBeNull();
+});
+
+test('com navigator.locks, a renovação roda dentro da trava do navegador', async () => {
+  const nomes = [];
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true, value: { request: (nome, fn) => { nomes.push(nome); return Promise.resolve().then(fn); } },
+  });
+  try {
+    saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'u' } });
+    jest.spyOn(axios, 'post').mockResolvedValue({ data: { access_token: 'novo', refresh_token: 'r2' } });
+    await refreshSession();
+    expect(nomes).toEqual(['gestor-renovar-sessao']);
+  } finally {
+    delete navigator.locks;
+  }
+});
+
+test('Sair em outra aba derruba esta também', () => {
+  saveSession({ access_token: longe(), refresh_token: 'r1', user: { id: 'u' } });
+  const onExpired = jest.fn();
+  const parar = startAutoRefresh({ onExpired });
+  localStorage.removeItem('token');
+  window.dispatchEvent(new StorageEvent('storage', { key: 'token', newValue: null }));
+  expect(onExpired).toHaveBeenCalledTimes(1);
+  parar();
 });

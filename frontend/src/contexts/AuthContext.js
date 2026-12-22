@@ -40,7 +40,7 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  // Telas fixas: renova a sessão antes de vencer enquanto a tela estiver aberta.
+  // Renova a sessão antes de vencer enquanto a tela estiver aberta (todos os perfis).
   useEffect(() => {
     if (!user) return undefined;
     return startAutoRefresh({
@@ -55,7 +55,7 @@ export function AuthProvider({ children }) {
   const login = async (usuario, password) => {
     const response = await authAPI.login({ login: usuario.trim(), password });
     const { user: userData } = response.data;
-    // refresh_token só vem para Cozinha, Bar e Churrasqueira.
+    // Todos os perfis recebem refresh_token: a sessão se renova sozinha.
     saveSession(response.data);
     // Admin sem PIN é obrigado a criar um ao entrar (components/PinAdmin.js).
     marcarPinObrigatorio(semPin(userData));
