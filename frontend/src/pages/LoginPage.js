@@ -125,8 +125,8 @@ export default function LoginPage() {
               </Button>
             </form>
             <div className="mt-4 text-center">
-              <Button type="button" variant="link" className="text-sm" onClick={() => navigate('/ativar')} data-testid="login-ativar-aparelho">
-                Tablet da cozinha, bar ou churrasqueira? Ativar aparelho
+              <Button type="button" variant="link" className="text-sm whitespace-normal h-auto" onClick={() => navigate('/ativar')} data-testid="login-ativar-aparelho">
+                Tablet fixo da cozinha? Ativar aparelho
               </Button>
             </div>
 

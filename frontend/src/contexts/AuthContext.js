@@ -45,7 +45,7 @@ export function AuthProvider({ children }) {
     if (!user) return undefined;
     return startAutoRefresh({
       onExpired: () => {
-        const destino = user?.is_device ? '/ativar' : paginaDeEntrada();
+        const destino = paginaDeEntrada();
         setUser(null);
         if (window.location.pathname !== destino) window.location.href = destino;
       },

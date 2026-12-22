@@ -17,6 +17,7 @@ const RENEW_BEFORE_MS = 60 * 60 * 1000; // renova 1 h antes de vencer
 const MIN_DELAY_MS = 30 * 1000;
 const RETRY_MS = 60 * 1000; // falha de rede: tenta de novo em 1 min
 const LOCK_NAME = 'gestor-renovar-sessao';
+const APARELHO_KEY = 'gestor-aparelho-fixo';
 const LOCK_KEY = 'refresh_lock';
 const LOCK_TTL_MS = 20 * 1000;
 
@@ -31,6 +32,12 @@ export function saveSession({ access_token, refresh_token, user }) {
   if (refresh_token) write(REFRESH_KEY, refresh_token);
   else remove(REFRESH_KEY);
   if (user) write('user', JSON.stringify(user));
+  // Marca o tablet fixo. Fica mesmo depois de clearSession: desconectado, ele
+  // volta para /ativar. Uma pessoa que entrar nele apaga a marca.
+  if (user) {
+    if (user.is_device) write(APARELHO_KEY, '1');
+    else remove(APARELHO_KEY);
+  }
 }
 
 export function clearSession() {
@@ -184,7 +191,7 @@ export function startAutoRefresh({ onExpired } = {}) {
 }
 
 // Para onde vai quem perdeu a sessão: o tablet fixo volta para /ativar (código
-// novo do superadmin); as pessoas, para /login. Ler antes de clearSession.
+// novo do superadmin); as pessoas, para /login.
 export function paginaDeEntrada() {
-  try { return JSON.parse(read('user'))?.is_device ? '/ativar' : '/login'; } catch (_) { return '/login'; }
+  return read(APARELHO_KEY) === '1' ? '/ativar' : '/login';
 }

@@ -194,9 +194,11 @@ describe('fetchComSessao (envio de arquivo e telas com fetch)', () => {
 });
 
 test('tablet fixo que perdeu a sessão volta para /ativar; pessoas para /login', () => {
-  saveSession({ access_token: 't', refresh_token: 'r', user: { id: 'device:1', role: 'kitchen', is_device: true } });
   const { paginaDeEntrada } = require('./session');
+  saveSession({ access_token: 't', refresh_token: 'r', user: { id: 'device:1', role: 'kitchen', is_device: true } });
+  clearSession(); // desconectado: a sessão some, a marca do tablet fica
   expect(paginaDeEntrada()).toBe('/ativar');
   saveSession({ access_token: 't', refresh_token: 'r', user: { id: 'u', role: 'kitchen' } });
+  clearSession();
   expect(paginaDeEntrada()).toBe('/login');
 });
