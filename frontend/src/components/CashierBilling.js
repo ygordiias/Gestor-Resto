@@ -16,6 +16,7 @@ import {
   hasPromo, isCancelled, orderSummary, paidQty, promoActive, promoLabel,
 } from '../lib/billing';
 import { itemDisplayName } from './OnlineOrderBadge';
+import { AutorizacaoDialog, useAutorizacao } from './Autorizacao';
 import { toast } from 'sonner';
 import { Plus, X } from 'lucide-react';
 
@@ -142,23 +143,12 @@ function QuantityField({ item, value, onChange, testId }) {
   );
 }
 
-function AdminFields({ email, password, onEmail, onPassword }) {
-  return (
-    <div className="space-y-2 rounded border border-destructive/30 p-2">
-      <p className="text-xs text-muted-foreground">Autorização do administrador</p>
-      <Input type="email" placeholder="E-mail do administrador" value={email} autoComplete="off"
-        onChange={(e) => onEmail(e.target.value)} data-testid="billing-admin-email" />
-      <Input type="password" placeholder="Senha do administrador" value={password} autoComplete="new-password"
-        onChange={(e) => onPassword(e.target.value)} data-testid="billing-admin-password" />
-    </div>
-  );
-}
-
 // ------------------------------------------------------------ cortesia
 export function CourtesyDialog({ order, item, onClose, onDone }) {
   const [quantity, setQuantity] = useState(1);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const autorizacao = useAutorizacao(Boolean(item));
 
   useEffect(() => {
     setQuantity(item ? freeQty(item) : 1);
@@ -170,14 +160,19 @@ export function CourtesyDialog({ order, item, onClose, onDone }) {
     const qty = parseInt(quantity, 10);
     if (!qty || qty <= 0 || qty > freeQty(item)) return toast.error('Quantidade inválida');
     if (!reason.trim()) return toast.error('Informe o motivo da cortesia');
+    const falta = autorizacao.falta();
+    if (falta) return toast.error(falta);
     setBusy(true);
     try {
-      await ordersAPI.courtesy(order.id, item.id, { is_courtesy: true, quantity: qty, reason: reason.trim() });
+      await ordersAPI.courtesy(order.id, item.id, {
+        is_courtesy: true, quantity: qty, reason: reason.trim(), ...autorizacao.corpo(),
+      });
       toast.success(`${qty}x ${itemDisplayName(item)} em cortesia`);
       onClose();
       await onDone?.();
     } catch (e) {
       toast.error(apiError(e, 'Erro ao marcar cortesia'));
+      autorizacao.limpar();
       setBusy(false);
     }
   };
@@ -200,6 +195,7 @@ export function CourtesyDialog({ order, item, onClose, onDone }) {
               <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: aniversário"
                 data-testid="courtesy-reason" />
             </div>
+            {autorizacao.campos}
           </div>
         )}
         <DialogFooter>
@@ -219,8 +215,6 @@ export function DiscountDialog({ order, item, isAdmin, onClose, onDone }) {
   const [kind, setKind] = useState('percent');
   const [value, setValue] = useState('');
   const [reason, setReason] = useState('');
-  const [adminEmail, setAdminEmail] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -228,8 +222,6 @@ export function DiscountDialog({ order, item, isAdmin, onClose, onDone }) {
     setKind('percent');
     setValue('');
     setReason('');
-    setAdminEmail('');
-    setAdminPassword('');
     setBusy(false);
   }, [item]);
 
@@ -245,6 +237,7 @@ export function DiscountDialog({ order, item, isAdmin, onClose, onDone }) {
       promoBigger: promoActive(item) && cents(item.promo_price) <= unitC };
   }, [item, value, kind, full]);
   const needsAdmin = !isAdmin && preview && !preview.invalid && preview.pct > CASHIER_MAX_DISCOUNT_PCT;
+  const autorizacao = useAutorizacao(needsAdmin);
 
   const submit = async () => {
     const qty = parseInt(quantity, 10);
@@ -252,14 +245,13 @@ export function DiscountDialog({ order, item, isAdmin, onClose, onDone }) {
     if (!qty || qty <= 0 || qty > freeQty(item)) return toast.error('Quantidade inválida');
     if (!v || v <= 0 || !preview || preview.invalid) return toast.error('Valor do desconto inválido');
     if (!reason.trim()) return toast.error('Informe o motivo do desconto');
-    if (needsAdmin && (!adminEmail.trim() || !adminPassword)) {
-      return toast.error(`Desconto acima de ${CASHIER_MAX_DISCOUNT_PCT}%: precisa do administrador`);
-    }
+    const falta = autorizacao.falta();
+    if (falta) return toast.error(falta);
     setBusy(true);
     try {
       const res = await ordersAPI.discount(order.id, item.id, {
         quantity: qty, type: kind, value: v, reason: reason.trim(),
-        ...(needsAdmin ? { admin_email: adminEmail.trim(), admin_password: adminPassword } : {}),
+        ...autorizacao.corpo(),
       });
       if (res.data?.warning) toast.warning(res.data.warning);
       toast.success(`Desconto de ${preview.pct.toLocaleString('pt-BR')}% aplicado`);
@@ -269,6 +261,7 @@ export function DiscountDialog({ order, item, isAdmin, onClose, onDone }) {
       const msg = apiError(e, 'Erro ao aplicar desconto');
       if (e?.response?.status === 409 && msg.includes('não acumula')) toast.warning(msg);
       else toast.error(msg);
+      autorizacao.limpar();
       setBusy(false);
     }
   };
@@ -280,7 +273,7 @@ export function DiscountDialog({ order, item, isAdmin, onClose, onDone }) {
           <DialogTitle>Desconto no item</DialogTitle>
           <DialogDescription>
             {item ? `${itemDisplayName(item)} · ${formatCurrency(full)}/un` : ''}. Caixa dá até{' '}
-            {CASHIER_MAX_DISCOUNT_PCT}%; acima disso só o administrador.
+            {CASHIER_MAX_DISCOUNT_PCT}%; acima disso, com o PIN do administrador.
           </DialogDescription>
         </DialogHeader>
         {item && (
@@ -326,10 +319,7 @@ export function DiscountDialog({ order, item, isAdmin, onClose, onDone }) {
               <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: demora no preparo"
                 data-testid="discount-reason" />
             </div>
-            {needsAdmin && (
-              <AdminFields email={adminEmail} password={adminPassword}
-                onEmail={setAdminEmail} onPassword={setAdminPassword} />
-            )}
+            {autorizacao.campos}
           </div>
         )}
         <DialogFooter>
@@ -532,40 +522,21 @@ export function PartialPaymentDialog({ order, open, onOpenChange, onDone }) {
 }
 
 // ------------------------------------------------------------ lista + estorno
-export function PartialPaymentsList({ order, isAdmin, onChanged }) {
-  const [target, setTarget] = useState(null);
-  const [reason, setReason] = useState('');
-  const [adminEmail, setAdminEmail] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
-  const [busy, setBusy] = useState(false);
+export function PartialPaymentsList({ order, onChanged }) {
+  const [acao, setAcao] = useState(null);
   const partials = order?.partial_payments || [];
   if (!partials.length) return null;
 
-  const open = (p) => {
-    setTarget(p);
-    setReason('');
-    setAdminEmail('');
-    setAdminPassword('');
-    setBusy(false);
-  };
-
-  const submit = async () => {
-    if (!reason.trim()) return toast.error('Informe o motivo do estorno');
-    if (!isAdmin && (!adminEmail.trim() || !adminPassword)) return toast.error('Estorno só com o administrador');
-    setBusy(true);
-    try {
-      await ordersAPI.reversePartial(order.id, target.id, {
-        reason: reason.trim(),
-        ...(isAdmin ? {} : { admin_email: adminEmail.trim(), admin_password: adminPassword }),
-      });
-      toast.success(`Pagamento de ${formatCurrency(target.amount)} estornado`);
-      setTarget(null);
-      await onChanged?.();
-    } catch (e) {
-      toast.error(apiError(e, 'Erro ao estornar'));
-      setBusy(false);
-    }
-  };
+  const estorno = (p) => ({
+    titulo: 'Estornar pagamento',
+    descricao: `${formatCurrency(p.amount)} de ${formatTime(p.created_at)}: o valor sai do caixa e volta para "Falta pagar".`,
+    botao: 'Estornar',
+    confirmar: async (reason, autorizacao) => {
+      await ordersAPI.reversePartial(order.id, p.id, { reason, ...autorizacao });
+      toast.success(`Pagamento de ${formatCurrency(p.amount)} estornado`);
+      Promise.resolve(onChanged?.()).catch(() => {});
+    },
+  });
 
   return (
     <div className="rounded border p-2 space-y-1" data-testid="partial-payments-list">
@@ -590,38 +561,14 @@ export function PartialPaymentsList({ order, isAdmin, onChanged }) {
             {!reversed && !order.is_closed && (
               <Button type="button" size="sm" variant="outline"
                 className="h-6 px-2 text-[10px] border-destructive/40 text-destructive"
-                onClick={() => open(p)} data-testid={`reverse-partial-btn-${p.id}`}>
+                onClick={() => setAcao(estorno(p))} data-testid={`reverse-partial-btn-${p.id}`}>
                 Estornar
               </Button>
             )}
           </div>
         );
       })}
-      <Dialog open={Boolean(target)} onOpenChange={(o) => !o && setTarget(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Estornar pagamento</DialogTitle>
-            <DialogDescription>
-              {target ? `${formatCurrency(target.amount)} de ${formatTime(target.created_at)}` : ''}: o valor
-              sai do caixa e volta para "Falta pagar". Só o administrador estorna.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label>Motivo</Label>
-            <Input value={reason} onChange={(e) => setReason(e.target.value)} data-testid="reverse-reason" />
-            {!isAdmin && (
-              <AdminFields email={adminEmail} password={adminPassword}
-                onEmail={setAdminEmail} onPassword={setAdminPassword} />
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTarget(null)} disabled={busy}>Voltar</Button>
-            <Button variant="destructive" onClick={submit} disabled={busy} data-testid="reverse-confirm">
-              {busy ? 'Estornando...' : 'Estornar'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <AutorizacaoDialog acao={acao} onClose={() => setAcao(null)} />
     </div>
   );
 }

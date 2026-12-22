@@ -22,6 +22,9 @@ API = f"{BASE_URL}/api"
 from _credenciais import credencial
 
 ADMIN = credencial("admin")
+# PIN do admin de teste ou, sem nenhum PIN no banco, e-mail e senha.
+_PIN = os.environ.get("TEST_ADMIN_PIN")
+AUTORIZACAO = {"pin": _PIN} if _PIN else {"admin_email": ADMIN["email"], "admin_password": ADMIN["password"]}
 WAITER = credencial("waiter")
 CASHIER = credencial("cashier")
 BAR = credencial("bar")
@@ -111,7 +114,7 @@ def _free_table(tok):
     if open_o.status_code == 200 and open_o.json():
         oid = open_o.json()["id"]
         # cancel-quick as admin
-        requests.post(f"{API}/orders/{oid}/cancel-quick", headers=_headers(tok), timeout=30)
+        requests.post(f"{API}/orders/{oid}/cancel-quick", json={"reason": "limpeza do teste"}, headers=_headers(tok), timeout=30)
     requests.put(f"{API}/tables/{t['id']}/status", json={"status": "available"},
                  headers=_headers(tok), timeout=30)
     return t
@@ -234,12 +237,12 @@ def test_cancel_missing_admin_creds(coca_product, tokens):
         headers=_headers(tokens["cashier"]),
         timeout=30,
     )
-    assert r.status_code == 400, f"Expected 400, got {r.status_code} {r.text}"
+    assert r.status_code == 403, f"Expected 403, got {r.status_code} {r.text}"
 
     # Cleanup - cancel with valid admin
     requests.patch(
         f"{API}/orders/{order_id}/cancel",
-        json={"reason": "cleanup", "admin_email": ADMIN["email"], "admin_password": ADMIN["password"]},
+        json={"reason": "cleanup", **AUTORIZACAO},
         headers=_headers(tokens["cashier"]),
         timeout=30,
     )
@@ -261,7 +264,7 @@ def test_cancel_wrong_admin_password(coca_product, tokens):
     # cleanup
     requests.patch(
         f"{API}/orders/{order_id}/cancel",
-        json={"reason": "cleanup", "admin_email": ADMIN["email"], "admin_password": ADMIN["password"]},
+        json={"reason": "cleanup", **AUTORIZACAO},
         headers=_headers(tokens["cashier"]),
         timeout=30,
     )
@@ -277,8 +280,7 @@ def test_cancel_success(coca_product, tokens):
         f"{API}/orders/{order_id}/cancel",
         json={
             "reason": "cliente desistiu",
-            "admin_email": ADMIN["email"],
-            "admin_password": ADMIN["password"],
+            **AUTORIZACAO,
         },
         headers=_headers(tokens["cashier"]),
         timeout=30,
@@ -307,7 +309,7 @@ def test_item_courtesy_recalculates(coca_product, tokens):
 
     r = requests.patch(
         f"{API}/orders/{order_id}/item/{item_id}/courtesy",
-        json={"reason": "aniversariante", "is_courtesy": True},
+        json={"reason": "aniversariante", "is_courtesy": True, **AUTORIZACAO},
         headers=_headers(tokens["cashier"]),
         timeout=30,
     )
@@ -324,7 +326,7 @@ def test_item_courtesy_recalculates(coca_product, tokens):
     # cleanup
     requests.patch(
         f"{API}/orders/{order_id}/cancel",
-        json={"reason": "cleanup", "admin_email": ADMIN["email"], "admin_password": ADMIN["password"]},
+        json={"reason": "cleanup", **AUTORIZACAO},
         headers=_headers(tokens["cashier"]),
         timeout=30,
     )

@@ -7,6 +7,7 @@ import pytest
 
 from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
+from _pin import COM_PIN, pin_hash
 
 CAIXA = {"id": "u-caixa", "name": "Caixa", "email": "c@x", "role": "cashier", "is_active": True}
 
@@ -21,7 +22,8 @@ def order_with(item):
 @pytest.fixture
 def db(monkeypatch):
     fake = FakeDB()
-    fake.users.docs.append(dict(CAIXA))
+    fake.users.docs += [dict(CAIXA), {"id": "u-admin", "name": "Admin", "role": "admin", "is_active": True,
+                                      "pin_hash": pin_hash()}]
     fake.products.docs.append({"id": "p-burger", "name": "Burger", "price": 35.0})
     monkeypatch.setattr(server, "db", fake)
     return fake
@@ -29,7 +31,7 @@ def db(monkeypatch):
 
 def courtesy(is_courtesy, reason="Aniversário"):
     return call("PATCH", "/api/orders/o-1/item/i-1/courtesy", token=token_for(CAIXA["id"]),
-                body={"is_courtesy": is_courtesy, "reason": reason})
+                body={"is_courtesy": is_courtesy, "reason": reason, **COM_PIN})
 
 
 def test_marcar_e_desmarcar_volta_ao_preco_cobrado(db):

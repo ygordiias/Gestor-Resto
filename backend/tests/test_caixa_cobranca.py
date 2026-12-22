@@ -11,9 +11,9 @@ import pytest
 import order_billing as billing
 from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
+from _pin import COM_PIN, pin_hash
 
 CAIXA = {"id": "u-caixa", "name": "Caixa Ana", "email": "caixa@x", "role": "cashier", "is_active": True}
-ADMIN_PASSWORD = "senha-do-admin-123"
 ADMIN = {"id": "u-admin", "name": "Admin Bia", "email": "admin@x", "role": "admin", "is_active": True}
 GARCOM = {"id": "u-garcom", "name": "Garçom", "email": "g@x", "role": "waiter", "is_active": True}
 
@@ -54,7 +54,7 @@ class _Client:
 def db(monkeypatch):
     fake = FakeDB()
     fake.users.docs += [dict(CAIXA), dict(GARCOM),
-                        {**ADMIN, "password": server.get_password_hash(ADMIN_PASSWORD)}]
+                        {**ADMIN, "pin_hash": pin_hash()}]
     fake.products.docs += [{"id": "p-burger", "name": "X-Burger", "price": 30.0, "category_id": "c-lanches"},
                            {"id": "p-chopp", "name": "Chopp", "price": 12.0, "category_id": "c-drinks"}]
     fake.cash_registers.docs.append({"id": "reg-1", "is_open": True, "total_sales": 0.0, "initial_amount": 100.0,
@@ -100,9 +100,6 @@ def line(db, iid, oid="o-1"):
 
 def total_sales(db):
     return round(db.cash_registers.docs[0]["total_sales"], 2)
-
-
-ADMIN_CREDS = {"admin_email": "admin@x", "admin_password": ADMIN_PASSWORD}
 
 
 # =====================================================================
@@ -224,7 +221,7 @@ def test_unidade_paga_nao_e_cancelada_nem_recebe_desconto(db):
     caixa("POST", "/api/orders/o-1/partial-payments", {
         "items": [{"item_id": "i-chopp", "quantity": 2}], "payments": [{"method": "pix", "amount": 26.4}]})
     status, body = caixa("PATCH", "/api/orders/o-1/item/i-chopp/cancel",
-                         {"quantity": 1, "reason": "erro", **ADMIN_CREDS})
+                         {"quantity": 1, "reason": "erro", **COM_PIN})
     assert status == 409 and "Estorne" in body["detail"]
     status, body = caixa("PATCH", "/api/orders/o-1/item/i-chopp/discount",
                          {"type": "percent", "value": 5, "reason": "x"})
@@ -233,7 +230,7 @@ def test_unidade_paga_nao_e_cancelada_nem_recebe_desconto(db):
 
 def test_comanda_com_parte_paga_nao_e_cancelada_nem_vira_cortesia(db):
     caixa("POST", "/api/orders/o-1/partial-payments", {"amount": 10.0, "payments": [{"method": "pix", "amount": 10.0}]})
-    status, body = caixa("PATCH", "/api/orders/o-1/cancel", {"reason": "desistiu", **ADMIN_CREDS})
+    status, body = caixa("PATCH", "/api/orders/o-1/cancel", {"reason": "desistiu", **COM_PIN})
     assert status == 409 and "Estorne" in body["detail"]
     status, body = caixa("PATCH", "/api/orders/o-1/comp", {"is_comp": True, "comp_reason": "permuta"})
     assert status == 409 and "Estorne" in body["detail"]
@@ -293,9 +290,9 @@ def test_estorno_so_admin_com_motivo(db):
     path = f"/api/orders/o-1/partial-payments/{pid}/reverse"
     status, body = caixa("POST", path, {"reason": "cobrado errado"})
     assert status == 403 and "administrador" in body["detail"]
-    status, body = caixa("POST", path, {"reason": "", **ADMIN_CREDS})
+    status, body = caixa("POST", path, {"reason": "", **COM_PIN})
     assert status == 400 and "motivo" in body["detail"]
-    status, _ = caixa("POST", path, {"reason": "cobrado errado", "admin_email": "admin@x", "admin_password": "errada"})
+    status, _ = caixa("POST", path, {"reason": "cobrado errado", "pin": "9999"})
     assert status == 403
     assert order(db)["paid_amount"] == 33.0 and total_sales(db) == 33.0
 
@@ -303,7 +300,7 @@ def test_estorno_so_admin_com_motivo(db):
 def test_estorno_desfaz_valor_itens_e_caixa(db):
     pid = _pay_one_burger(db)
     status, body = caixa("POST", f"/api/orders/o-1/partial-payments/{pid}/reverse",
-                         {"reason": "cobrado errado", **ADMIN_CREDS})
+                         {"reason": "cobrado errado", **COM_PIN})
     assert status == 200, body
     o = order(db)
     assert o["paid_amount"] == 0 and line(db, "i-burger")["paid_quantity"] == 0
@@ -334,7 +331,7 @@ def test_desconto_e_cortesia_com_10_por_cento(db):
                          {"quantity": 1, "type": "percent", "value": 10, "reason": "chopp quente"})
     assert status == 200, body
     status, body = caixa("PATCH", "/api/orders/o-1/item/i-burger/courtesy",
-                         {"is_courtesy": True, "quantity": 1, "reason": "aniversário"})
+                         {"is_courtesy": True, "quantity": 1, "reason": "aniversário", **COM_PIN})
     assert status == 200, body
     # 2 x 30 + 1 cortesia + 1 x 10,80 + 1 x 12 = 82,80; 10% sobre o cobrado = 8,28
     assert body["subtotal"] == 82.8 and body["service_fee"] == 8.28 and body["total"] == 91.08
@@ -359,7 +356,7 @@ def test_caixa_ate_10_por_cento_acima_so_admin(db):
     assert status == 403 and "administrador" in resp["detail"]
     assert line(db, "i-burger")["unit_price"] == 30.0
 
-    status, resp = caixa("PATCH", "/api/orders/o-1/item/i-burger/discount", {**body, **ADMIN_CREDS})
+    status, resp = caixa("PATCH", "/api/orders/o-1/item/i-burger/discount", {**body, **COM_PIN})
     assert status == 200, resp
     burger = line(db, "i-burger")
     assert burger["unit_price"] == 25.5 and burger["discount_by_name"] == "Caixa Ana"
@@ -399,7 +396,7 @@ def test_tirar_desconto_volta_o_preco_e_junta_a_linha(db):
 # =====================================================================
 def test_cortesia_de_1_de_3_lanches(db):
     status, body = caixa("PATCH", "/api/orders/o-1/item/i-burger/courtesy",
-                         {"is_courtesy": True, "quantity": 1, "reason": "aniversário"})
+                         {"is_courtesy": True, "quantity": 1, "reason": "aniversário", **COM_PIN})
     assert status == 200, body
     burgers = [i for i in body["items"] if i["product_id"] == "p-burger"]
     assert [(i["quantity"], i["unit_price"], i["is_courtesy"]) for i in burgers] == [(2, 30.0, False), (1, 0, True)]
@@ -415,7 +412,7 @@ def test_cortesia_de_1_de_3_lanches(db):
 
 def test_desmarcar_cortesia_devolve_o_preco_e_junta_a_linha(db):
     caixa("PATCH", "/api/orders/o-1/item/i-burger/courtesy",
-          {"is_courtesy": True, "quantity": 1, "reason": "aniversário"})
+          {"is_courtesy": True, "quantity": 1, "reason": "aniversário", **COM_PIN})
     gift = next(i for i in order(db)["items"] if i.get("is_courtesy"))
     status, body = caixa("PATCH", f"/api/orders/o-1/item/{gift['id']}/courtesy", {"is_courtesy": False})
     assert status == 200, body
@@ -427,7 +424,7 @@ def test_desmarcar_cortesia_devolve_o_preco_e_junta_a_linha(db):
 def test_cortesia_em_item_com_desconto_usa_o_preco_cheio(db):
     caixa("PATCH", "/api/orders/o-1/item/i-chopp/discount", {"type": "percent", "value": 10, "reason": "x"})
     status, body = caixa("PATCH", "/api/orders/o-1/item/i-chopp/courtesy",
-                         {"is_courtesy": True, "quantity": 1, "reason": "cliente"})
+                         {"is_courtesy": True, "quantity": 1, "reason": "cliente", **COM_PIN})
     assert status == 200
     gift = next(i for i in body["items"] if i.get("is_courtesy"))
     assert gift["courtesy_original_price"] == 12.0 and "discount_pct" not in gift
@@ -436,7 +433,7 @@ def test_cortesia_em_item_com_desconto_usa_o_preco_cheio(db):
 
 def test_cortesia_quantidade_invalida(db):
     status, body = caixa("PATCH", "/api/orders/o-1/item/i-burger/courtesy",
-                         {"is_courtesy": True, "quantity": 4, "reason": "x"})
+                         {"is_courtesy": True, "quantity": 4, "reason": "x", **COM_PIN})
     assert status == 400
 
 
@@ -445,7 +442,7 @@ def test_cortesia_quantidade_invalida(db):
 # =====================================================================
 def test_fechamento_separa_desconto_cortesia_e_promocao(db):
     caixa("PATCH", "/api/orders/o-1/item/i-chopp/discount", {"type": "percent", "value": 10, "reason": "x"})
-    caixa("PATCH", "/api/orders/o-1/item/i-burger/courtesy", {"is_courtesy": True, "quantity": 1, "reason": "y"})
+    caixa("PATCH", "/api/orders/o-1/item/i-burger/courtesy", {"is_courtesy": True, "quantity": 1, "reason": "y", **COM_PIN})
     total = order(db)["total"]
     assert caixa("POST", "/api/orders/o-1/close", {"payments": [{"method": "pix", "amount": total}]})[0] == 200
     status, report = caixa("GET", "/api/cash-register/preview")

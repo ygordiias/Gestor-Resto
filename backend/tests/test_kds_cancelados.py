@@ -163,7 +163,8 @@ def test_cancelamento_rapido_avisa_o_kds(salon):
     for item in _order(salon)["items"]:
         item["status"] = "pending"
     assert call("POST", "/api/orders/o-mesa/cancel-quick", token=T_CASHIER)[0] == 403
-    assert call("POST", "/api/orders/o-mesa/cancel-quick", token=T_ADMIN)[0] == 200
+    assert call("POST", "/api/orders/o-mesa/cancel-quick", token=T_ADMIN)[0] == 400  # sem motivo
+    assert call("POST", "/api/orders/o-mesa/cancel-quick", token=T_ADMIN, body={"reason": "lançado errado"})[0] == 200
     o = _order(salon)
     assert o["kds_ack_pending"] is True and o["cancelled_by_name"] == "Admin"
     assert all(i["status_before_cancel"] == "pending" for i in o["items"])

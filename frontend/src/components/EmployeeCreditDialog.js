@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner';
 import api from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
+import { AutorizacaoDialog, useAutorizacao } from './Autorizacao';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -50,8 +51,8 @@ export default function EmployeeCreditDialog({ open, onOpenChange }) {
   const [cart, setCart] = useState([]);
   const [blockInfo, setBlockInfo] = useState(null);
   const [exReason, setExReason] = useState('');
-  const [exEmail, setExEmail] = useState('');
-  const [exPassword, setExPassword] = useState('');
+  const excecao = useAutorizacao(Boolean(blockInfo?.canException));
+  const [estorno, setEstorno] = useState(null); // ação do AutorizacaoDialog
   const purchaseIdRef = useRef(null);
 
   // Extrato e quitação
@@ -166,22 +167,23 @@ export default function EmployeeCreditDialog({ open, onOpenChange }) {
       items: cart.map(x => ({ product_id: x.id, quantity: x.quantity })),
     };
     if (withException) {
-      body.exception = { reason: exReason.trim() };
-      if (!admin) { body.exception.admin_email = exEmail.trim(); body.exception.admin_password = exPassword; }
+      const falta = excecao.falta();
+      if (falta) { toast.error(falta); return; }
+      body.exception = { reason: exReason.trim(), ...excecao.corpo() };
     }
     setBusy(true);
     try {
       const { data } = await api.post('/employee-credit/purchases', body);
       toast.success(withException ? 'Consumo registrado com exceção liberada' : 'Consumo registrado a prazo, fora do caixa');
       if (data.grace) toast.warning(`Aviso: ${data.grace}`);
-      setCart([]); setBlockInfo(null); setExReason(''); setExPassword('');
+      setCart([]); setBlockInfo(null); setExReason('');
       purchaseIdRef.current = null;
       await loadOverview(period);
     } catch (error) {
       const info = apiError(error);
       if (['limit', 'overdue', 'exception_cap'].includes(info.code)) setBlockInfo(info);
       else toast.error(info.message);
-      if (info.status === 403) setExPassword('');
+      excecao.limpar();
     } finally { setBusy(false); }
   };
 
@@ -204,15 +206,23 @@ export default function EmployeeCreditDialog({ open, onOpenChange }) {
   });
 
   const voidPurchase = tx => {
-    const note = window.prompt(`Motivo do estorno do consumo de ${money(tx.amount)}:`, 'Correção de lançamento');
-    if (!note?.trim()) return;
-    run(async () => {
-      await api.post(`/employee-credit/employees/${encodeURIComponent(selectedId)}/void-purchase`, {
-        request_id: newRequestId(), purchase_id: tx.id, note: note.trim(),
-      });
-      toast.success('Consumo estornado (histórico mantido)');
-      await loadOverview(period);
-      await loadStatement(selectedId, stPeriod);
+    const requestId = newRequestId();
+    setEstorno({
+      titulo: 'Estornar consumo',
+      descricao: `Consumo de ${money(tx.amount)}. O histórico é mantido.`,
+      botao: 'Estornar',
+      motivo: 'Correção de lançamento',
+      minimo: 4,
+      confirmar: async (note, autorizacao) => {
+        await api.post(`/employee-credit/employees/${encodeURIComponent(selectedId)}/void-purchase`, {
+          request_id: requestId, purchase_id: tx.id, note, ...autorizacao,
+        });
+        toast.success('Consumo estornado (histórico mantido)');
+        run(async () => {
+          await loadOverview(period);
+          await loadStatement(selectedId, stPeriod);
+        });
+      },
     });
   };
 
@@ -321,14 +331,9 @@ export default function EmployeeCreditDialog({ open, onOpenChange }) {
                       do limite no mês (cabe mais {money(blockInfo.detail.exception_room)}).
                     </p>
                     <Input placeholder="Motivo da exceção (obrigatório)" value={exReason} onChange={e => setExReason(e.target.value)} />
-                    {!admin && (
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        <Input placeholder="E-mail do administrador" autoComplete="off" value={exEmail} onChange={e => setExEmail(e.target.value)} />
-                        <Input placeholder="Senha do administrador" type="password" autoComplete="new-password" value={exPassword} onChange={e => setExPassword(e.target.value)} />
-                      </div>
-                    )}
+                    {excecao.campos}
                     <Button type="button" variant="destructive" data-testid="employee-credit-exception"
-                      disabled={busy || exReason.trim().length < 4 || (!admin && (!exEmail.trim() || !exPassword))}
+                      disabled={busy || exReason.trim().length < 4}
                       onClick={() => savePurchase(true)}>
                       Liberar exceção e registrar
                     </Button>
@@ -403,7 +408,7 @@ export default function EmployeeCreditDialog({ open, onOpenChange }) {
                 <table className="w-full text-sm" data-testid="employee-credit-statement">
                   <thead><tr className="border-b text-left">
                     <th className="p-1">Data</th><th className="p-1">Lançamento</th><th className="p-1">Por</th>
-                    <th className="p-1 text-right">Valor</th><th className="p-1 text-right">Saldo</th>{admin && <th />}
+                    <th className="p-1 text-right">Valor</th><th className="p-1 text-right">Saldo</th><th />
                   </tr></thead>
                   <tbody>
                     {statement.transactions.map(tx => (
@@ -415,9 +420,9 @@ export default function EmployeeCreditDialog({ open, onOpenChange }) {
                         <td className="p-1">{tx.created_by}</td>
                         <td className={`p-1 text-right ${tx.delta < 0 ? 'text-green-700' : ''}`}>{money(tx.delta)}</td>
                         <td className="p-1 text-right">{money(tx.balance)}</td>
-                        {admin && <td className="p-1">{tx.type === 'purchase' && (
+                        <td className="p-1">{tx.type === 'purchase' && (
                           <button type="button" disabled={busy} className="text-red-600 underline" onClick={() => voidPurchase(tx)}>Estornar</button>
-                        )}</td>}
+                        )}</td>
                       </tr>
                     ))}
                     {!statement.transactions.length && <tr><td className="p-2" colSpan={6}>Nenhum lançamento no período.</td></tr>}
@@ -494,6 +499,7 @@ export default function EmployeeCreditDialog({ open, onOpenChange }) {
             </TabsContent>
           )}
         </Tabs>
+        <AutorizacaoDialog acao={estorno} onClose={() => setEstorno(null)} />
       </DialogContent>
     </Dialog>
   );

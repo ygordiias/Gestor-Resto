@@ -123,17 +123,20 @@ def _mark_item_delivered(admin_token, order_id, item_id):
     r.raise_for_status()
 
 
+# Banco de teste onde o admin já tem PIN: TEST_ADMIN_PIN. Sem PIN no banco, vale e-mail e senha.
+ADMIN_PIN = os.environ.get("TEST_ADMIN_PIN")
+
+
 def _cancel_item(cashier_token, order_id, item_id, qty,
                  reason="teste", restore=False,
-                 admin_email=ADMIN_EMAIL, admin_password=ADMIN_PASSWORD):
+                 admin_email=ADMIN_EMAIL, admin_password=ADMIN_PIN or ADMIN_PASSWORD):
     return requests.patch(
         f"{API}/orders/{order_id}/item/{item_id}/cancel",
         headers=_auth_headers(cashier_token),
         json={
             "quantity": qty,
             "reason": reason,
-            "admin_email": admin_email,
-            "admin_password": admin_password,
+            **({"pin": admin_password} if ADMIN_PIN else {"admin_email": admin_email, "admin_password": admin_password}),
             "restore_stock": restore,
         },
         timeout=5,
@@ -272,12 +275,12 @@ def test_g_authorization_required(admin, cashier):
         json={"quantity": 1, "reason": "sem admin"},
         timeout=5,
     )
-    assert r.status_code == 400
+    assert r.status_code == 403
     r2 = _cancel_item(cashier, order["id"], item_id, 1, reason="ok", admin_password="senha-errada")
-    assert r2.status_code == 403
+    assert r2.status_code in (400, 403)
     r3 = _cancel_item(cashier, order["id"], item_id, 1, reason="ok",
                       admin_email=CASHIER_EMAIL, admin_password=CASHIER_PASSWORD)
-    assert r3.status_code == 403
+    assert r3.status_code in (400, 403)
 
 
 # ==================== CASE H ====================

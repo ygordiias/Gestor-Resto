@@ -28,7 +28,7 @@ python backend/scripts/exportar_openapi.py
 | mesa | admin, garçom e caixa |
 | status | admin, cozinha, bar e garçom |
 | admin | só admin |
-| senha admin | Qualquer conta logada, mas o corpo precisa trazer e-mail e senha de um admin ou superadmin ativo |
+| PIN | Admin logado passa direto; os outros perfis indicados mandam `{pin, device_id}` no corpo, com o PIN de um admin. Só enquanto nenhum admin tem PIN, vale `{admin_email, admin_password}`. Erros: 403 (PIN errado ou faltando), 428 (admin logado sem PIN criado), 429 (bloqueado por 5 minutos) |
 
 O **superadmin passa em todas**. As regras são aplicadas no backend; o frontend só esconde telas.
 
@@ -65,7 +65,12 @@ O commit vem de `RENDER_GIT_COMMIT` (o Render define em cada deploy), depois de 
 | POST | `/api/auth/logout` | público (com `refresh_token`) | Encerra a sessão da tela fixa |
 | POST | `/api/login` | público | Mesmo que `/api/auth/login` |
 | GET | `/api/auth/me` | logado | Dados da conta logada, sem a senha |
-| GET | `/api/users` | admin | Lista contas (sem senha) |
+| GET | `/api/authorization/mode` | logado | `{mode}`: `pin` ou, só na transição, `password` |
+| PUT | `/api/auth/pin` | admin | Cria ou troca o próprio PIN `{pin, password}` (senha da conta). 409 se outro admin já usa o PIN |
+| DELETE | `/api/users/{id}/pin` | superadmin | Zera o PIN de um admin |
+| GET | `/api/security-alerts` | superadmin | Bloqueios por erro de PIN ainda não vistos |
+| POST | `/api/security-alerts/seen` | superadmin | Marca os avisos como vistos |
+| GET | `/api/users` | admin | Lista contas (sem senha nem PIN; admins trazem `has_pin`) |
 | POST | `/api/users` | admin | Cria conta. Senha com pelo menos 8 caracteres. Só superadmin cria superadmin |
 | PUT | `/api/users/{id}` | admin | Altera só `name`, `email`, `role`, `password`, `is_active`. Ninguém muda o próprio perfil nem se desativa. Só superadmin mexe em superadmin |
 | DELETE | `/api/users/{id}` | admin | **Desativa** a conta (não apaga), para preservar o histórico |
@@ -114,19 +119,19 @@ Não existe cadastro público.
 | GET | `/api/orders/{id}` | equipe | Um pedido |
 | POST | `/api/orders` | logado | Lança itens. Com `tab_number`, soma na comanda já vinculada; sem, usa o pedido sem comanda da mesa. Aplica a promoção ativa do salão e recalcula subtotal, 10% e total |
 | PUT | `/api/orders/{id}/item/{item_id}/status` | status | `{status}`. Ao virar `delivered` pela primeira vez, dá baixa no estoque |
-| PATCH | `/api/orders/{id}/item/{item_id}/courtesy` | caixa | `{is_courtesy, reason, quantity?}`. Cortesia de `quantity` unidades (divide a linha); desmarcar devolve o preço guardado |
-| PATCH | `/api/orders/{id}/item/{item_id}/discount` | caixa | `{type: percent\|value, value, reason, quantity?, admin_email?, admin_password?}`. Desconto por item; acima de 10% só admin. Pode devolver `warning` (não acumula com promoção) |
+| PATCH | `/api/orders/{id}/item/{item_id}/courtesy` | caixa + PIN | `{is_courtesy, reason, quantity?}`. Cortesia de `quantity` unidades (divide a linha); desmarcar devolve o preço guardado |
+| PATCH | `/api/orders/{id}/item/{item_id}/discount` | caixa | `{type: percent\|value, value, reason, quantity?}`. Desconto por item; acima de 10%, com PIN. Pode devolver `warning` (não acumula com promoção) |
 | DELETE | `/api/orders/{id}/item/{item_id}/discount` | caixa | Tira o desconto manual do item |
 | POST | `/api/orders/{id}/partial-payments` | caixa | `{payments, amount}`, `{payments, items: [{item_id, quantity}]}` ou `{payments, split_part}`. Recebe parte da conta; devolve `order`, `partial_payment`, `change` e `remaining` |
 | POST | `/api/orders/{id}/items` | caixa | `{items: [{product_id, quantity, notes?}]}`. Caixa lança itens numa mesa ou comanda (preço do cadastro) |
 | POST | `/api/orders/counter` | caixa | `{items: [...]}`. Venda avulsa de balcão, sem mesa, sem 10%, com Nº do pedido |
 | POST / DELETE | `/api/orders/{id}/split` | caixa | `{people}` (2 a 50). Divide o que falta pagar em partes iguais / desfaz |
 | POST | `/api/orders/{id}/merge` | caixa | `{target_order_id}`. Junta esta comanda em outra (itens e pagamentos vão junto) |
-| POST | `/api/orders/{id}/partial-payments/{pid}/reverse` | admin ou senha admin | `{reason, admin_email?, admin_password?}`. Estorna um pagamento parcial |
-| PATCH | `/api/orders/{id}/item/{item_id}/cancel` | senha admin | `{quantity, reason, admin_email, admin_password, restore_stock}`. Cancela total ou parcial |
-| PATCH | `/api/orders/{id}/cancel` | senha admin | `{reason, admin_email, admin_password}`. Cancela a comanda inteira e libera mesa e comanda |
-| POST | `/api/orders/{id}/cancel-quick` | admin | Cancela se nenhum item saiu de `pending` |
-| PATCH | `/api/orders/{id}/comp` | caixa | `{is_comp, comp_reason}`. Marca o pedido como cortesia ou permuta |
+| POST | `/api/orders/{id}/partial-payments/{pid}/reverse` | caixa + PIN | `{reason}`. Estorna um pagamento parcial |
+| PATCH | `/api/orders/{id}/item/{item_id}/cancel` | admin, caixa ou garçom + PIN | `{quantity, reason, restore_stock}`. Cancela total ou parcial |
+| PATCH | `/api/orders/{id}/cancel` | admin, caixa ou garçom + PIN | `{reason}`. Cancela a comanda inteira e libera mesa e comanda |
+| POST | `/api/orders/{id}/cancel-quick` | admin | `{reason}`. Cancela se nenhum item saiu de `pending` |
+| PATCH | `/api/orders/{id}/comp` | caixa + PIN | `{is_comp, comp_reason}`. Marca o pedido aberto como cortesia ou permuta |
 | POST | `/api/orders/{id}/close` | caixa | `{payments: [{method, amount}]}`. Fecha a comanda do salão (veja [regras-de-negocio.md](regras-de-negocio.md#fechamento-da-comanda)) |
 | POST | `/api/orders/online` | caixa | Lança pedido do iFood, 99Food ou outro: `{platform, external_order_number, delivery_type, items}` |
 | POST | `/api/orders/{id}/complete-online` | caixa | Finaliza pedido online sem pagamento no caixa (aguardando repasse) |
@@ -139,7 +144,7 @@ Formas de pagamento aceitas: `cash`, `pix`, `credit`, `debit`, `voucher` e `card
 |---|---|---|---|
 | GET | `/api/cash-register/current` | caixa | Caixa aberto (ou `null`) |
 | POST | `/api/cash-register/open` | caixa | `{initial_amount}`. Um caixa aberto por vez. O operador vem do token |
-| POST | `/api/cash-register/withdrawal` | caixa | Sangria `{amount, reason}` |
+| POST | `/api/cash-register/withdrawal` | caixa + PIN | Sangria `{amount, reason}` |
 | POST | `/api/cash-register/deposit` | caixa | Reforço `{amount, reason}` |
 | GET | `/api/cash-register/preview` | caixa | Prévia do fechamento (somente leitura) com `preview_token` válido por 10 minutos |
 | POST | `/api/cash-register/close` | caixa | `{preview_token, printed_confirmed: true}`. Fecha o caixa se nada mudou desde a prévia |
@@ -208,7 +213,7 @@ Regras em `docs/regras-de-negocio.md` (Consumo de funcionários). Datas `start`/
 | POST | `/api/employee-credit/employees/{id}/settlements` | caixa (folha: admin) | Quitação `{request_id, amount, method: cash\|pix\|card\|payroll, note}` |
 | POST | `/api/employee-credit/employees` | admin | Cadastra `{name, monthly_limit, discount_pct}` |
 | PUT | `/api/employee-credit/employees/{id}` | admin | Altera limite, desconto e ativo |
-| POST | `/api/employee-credit/employees/{id}/void-purchase` | admin | Estorna um consumo `{request_id, purchase_id, note}` |
+| POST | `/api/employee-credit/employees/{id}/void-purchase` | caixa + PIN | Estorna um consumo `{request_id, purchase_id, note}` |
 | GET | `/api/employee-credit/report?start=&end=&employee_id=` | admin | Relatório: `rows` (uma linha por item), `by_employee`, `by_item` e `totals`. Estornos vêm com `voided: true` e fora dos totais |
 | GET | `/api/employee-credit/report.xlsx?start=&end=&employee_id=` | admin | A mesma consulta em planilha, com 3 abas |
 | GET / PUT | `/api/employee-credit/settings` | caixa lê, admin altera | `{settle_day, exception_cap}` |

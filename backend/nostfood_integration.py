@@ -1510,8 +1510,8 @@ def build_router(require_role, UserRole) -> APIRouter:
         return {"deleted": removed.deleted_count}
 
     @router.post("/pedidos/{order_id}/nao-recebido")
-    async def mark_not_received(order_id: str, body: dict, current_user: dict = admin):
-        """Cliente não pagou na entrega: libera o fechamento do caixa e não entra como venda."""
+    async def mark_not_received(order_id: str, body: dict, current_user: dict = cash):
+        """Cliente não pagou na entrega: libera o fechamento do caixa e não entra como venda. Pede o PIN."""
         reason = str((body or {}).get("reason") or "").strip()
         if not reason:
             raise HTTPException(status_code=400, detail="Informe o motivo")
@@ -1520,8 +1520,10 @@ def build_router(require_role, UserRole) -> APIRouter:
             raise HTTPException(status_code=404, detail="Pedido não encontrado")
         if not is_to_collect(order) or order.get("is_closed") or order.get("status") == "cancelled":
             raise HTTPException(status_code=409, detail="Só vale para pedido da NostFood a cobrar na entrega, ainda aberto")
+        approver = await S._authorize_admin(current_user, body, "Não recebido")
         now_iso = _now_iso()
-        info = {"reason": reason, "by_id": current_user.get("id"), "by_name": current_user.get("name"), "at": now_iso}
+        info = {"reason": reason, "by_id": current_user.get("id"), "by_name": current_user.get("name"), "at": now_iso,
+                "authorized_by_id": approver.get("id"), "authorized_by_name": approver.get("name")}
         claim = await S.db.orders.update_one(
             {"id": order_id, "is_closed": False, "payment_status": "to_collect"},
             {"$set": {"is_closed": True, "closed_at": now_iso, "payment_status": "not_received",

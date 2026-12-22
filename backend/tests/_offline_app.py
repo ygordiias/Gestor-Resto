@@ -23,6 +23,9 @@ if len(os.environ["SECRET_KEY"]) < 32:
     os.environ["SECRET_KEY"] = secrets.token_urlsafe(48)
 import server  # noqa: E402
 
+# bcrypt com o custo mínimo: os testes criam muitas senhas. A produção não muda.
+server.pwd_context.update(bcrypt__rounds=4)
+
 for _k, _v in _saved_env.items():
     if _v is None:
         os.environ.pop(_k, None)

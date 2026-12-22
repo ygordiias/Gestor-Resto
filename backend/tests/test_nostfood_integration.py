@@ -697,7 +697,7 @@ def test_not_received(env):
     send_event("order.created", remote_order(payment="dinheiro"), event_id="e1")
     o = orders(env)[0]
     url = f"{N}/pedidos/{o['id']}/nao-recebido"
-    assert call("POST", url, token=T_CASHIER, body={"reason": "cliente sumiu"})[0] == 403
+    assert call("POST", url, token=T_CASHIER, body={"reason": "cliente sumiu"})[0] == 403  # caixa: só com PIN
     assert call("POST", url, token=T_ADMIN, body={"reason": "  "})[0] == 400
     status, updated = call("POST", url, token=T_ADMIN, body={"reason": "Cliente não estava em casa"})
     assert status == 200

@@ -7,6 +7,7 @@ import pytest
 
 from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
+from _pin import COM_PIN, pin_hash
 
 ADMIN = {"id": "u-admin", "name": "Admin", "email": "admin@x", "role": "admin", "is_active": True}
 CASHIER = {"id": "u-caixa", "name": "Caixa", "email": "c@x", "role": "cashier", "is_active": True}
@@ -15,7 +16,7 @@ CASHIER = {"id": "u-caixa", "name": "Caixa", "email": "c@x", "role": "cashier", 
 @pytest.fixture
 def db(monkeypatch):
     fake = FakeDB()
-    fake.users.docs += [dict(ADMIN, password=server.get_password_hash("senha-admin-1")), dict(CASHIER)]
+    fake.users.docs += [dict(ADMIN, pin_hash=pin_hash()), dict(CASHIER)]
     fake.orders.docs.append({
         "id": "o1", "is_closed": False, "status": "pending", "service_fee_percentage": 0,
         "subtotal": 47.0, "service_fee": 0, "delivery_fee": 5.0, "total": 52.0,
@@ -41,21 +42,21 @@ def _order(db):
 
 def test_cancel_item_keeps_delivery_fee(db):
     status, _ = call("PATCH", "/api/orders/o1/item/i2/cancel", token=token_for(CASHIER["id"]), body={
-        "quantity": 1, "reason": "sem coca", "admin_email": "admin@x", "admin_password": "senha-admin-1"})
+        "quantity": 1, "reason": "sem coca", **COM_PIN})
     assert status == 200
     assert _order(db)["subtotal"] == 41.0 and _order(db)["total"] == 46.0  # 41 + 5 de entrega
 
 
 def test_courtesy_keeps_delivery_fee(db):
     status, _ = call("PATCH", "/api/orders/o1/item/i1/courtesy", token=token_for(CASHIER["id"]),
-                     body={"reason": "aniversário"})
+                     body={"reason": "aniversário", **COM_PIN})
     assert status == 200
     assert _order(db)["subtotal"] == 12.0 and _order(db)["total"] == 17.0
 
 
 def test_salon_order_without_delivery_fee_unchanged(db):
     _order(db).update({"delivery_fee": None, "service_fee_percentage": 10, "subtotal": 47.0})
-    call("PATCH", "/api/orders/o1/item/i1/courtesy", token=token_for(CASHIER["id"]), body={"reason": "x"})
+    call("PATCH", "/api/orders/o1/item/i1/courtesy", token=token_for(CASHIER["id"]), body={"reason": "x", **COM_PIN})
     assert _order(db)["total"] == pytest.approx(12.0 + 1.2)
 
 

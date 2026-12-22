@@ -27,6 +27,7 @@ from passlib.context import CryptContext
 from jose import JWTError, jwt
 from enum import Enum
 from bootstrap import ensure_initial_superadmin, require_cors_origins, require_secret_key
+import autorizacao
 import nostfood_integration as nostfood
 import kds_batches
 import kds_cancel
@@ -487,7 +488,7 @@ def access_token_for(user: dict) -> tuple:
     return token, minutes * 60
 
 def public_user(user: dict) -> dict:
-    return {"id": user["id"], "name": user["name"], "email": user["email"], "role": user["role"]}
+    return autorizacao.user_view({k: user.get(k) for k in ("id", "name", "email", "role", "pin_hash")})
 
 def require_role(allowed_roles: List[UserRole]):
     async def role_checker(current_user: dict = Depends(get_current_user)):
@@ -551,7 +552,7 @@ async def logout(body: dict):
 
 @api_router.get("/auth/me")
 async def get_me(current_user: dict = Depends(get_current_user)):
-    return {k: v for k, v in current_user.items() if k != "password"}
+    return autorizacao.user_view(current_user)
 
 # Alias direto: POST /api/login
 @api_router.post("/login", response_model=Token)
@@ -562,7 +563,7 @@ async def login_alias(login_data: UserLogin):
 @api_router.get("/users", response_model=List[dict])
 async def get_users(current_user: dict = Depends(require_role([UserRole.ADMIN]))):
     users = await db.users.find({}, {"_id": 0, "password": 0}).to_list(100)
-    return users
+    return [autorizacao.user_view(u) for u in users]
 
 @api_router.post("/users", response_model=dict)
 async def create_user(user_data: UserCreate, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
@@ -583,7 +584,7 @@ async def create_user(user_data: UserCreate, current_user: dict = Depends(requir
     user_dict["created_at"] = user_dict["created_at"].isoformat()
     
     await db.users.insert_one(user_dict)
-    return {k: v for k, v in user_dict.items() if k not in ["password", "_id"]}
+    return autorizacao.user_view(user_dict)
 
 async def _get_user_target(user_id: str, current_user: dict) -> dict:
     """Busca o usuário-alvo e aplica: só superadmin mexe em superadmin."""
@@ -655,6 +656,10 @@ async def update_user(user_id: str, user_data: dict, current_user: dict = Depend
     # Reativação: apaga as marcas da desativação anterior.
     if updates.get("is_active") is True and target.get("is_active", True) is False:
         change["$unset"] = {"deactivated_at": "", "deactivated_by_id": ""}
+    # Deixou de ser admin ativo, ou voltou a ser: o PIN antigo não vale mais.
+    if ("is_active" in updates and updates["is_active"] != target.get("is_active", True)) or (
+            "role" in updates and updates["role"] not in autorizacao.ADMIN_ROLES):
+        change["$unset"] = {**change.get("$unset", {}), **{f: "" for f in autorizacao.PIN_FIELDS}}
     await db.users.update_one({"id": user_id}, change)
     # Perfil trocado ou conta desativada: derruba o tempo real aberto; ao
     # reconectar ele entra nas salas do perfil novo (ou é recusado).
@@ -665,7 +670,7 @@ async def update_user(user_id: str, user_data: dict, current_user: dict = Depend
     ):
         await disconnect_user_sockets(user_id)
     updated = await db.users.find_one({"id": user_id}, {"_id": 0, "password": 0})
-    return updated
+    return autorizacao.user_view(updated)
 
 @api_router.delete("/users/{user_id}")
 async def delete_user(user_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
@@ -681,7 +686,7 @@ async def delete_user(user_id: str, current_user: dict = Depends(require_role([U
                 "is_active": False,
                 "deactivated_at": datetime.now(timezone.utc).isoformat(),
                 "deactivated_by_id": current_user["id"],
-            }},
+            }, "$unset": {f: "" for f in autorizacao.PIN_FIELDS}},
         )
     await kiosk_sessions.revoke_user(db, user_id)
     await disconnect_user_sockets(user_id)
@@ -1689,22 +1694,19 @@ async def _change_back_on_cancel(order: dict, user: dict, now_iso: str) -> tuple
     return {"delivery_cash": back}, movement
 
 
-@api_router.patch("/orders/{order_id}/cancel")
-async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(get_current_user)):
-    """Cancela uma comanda aberta. Exige credenciais de admin/superadmin no payload."""
-    admin_email = (data.get("admin_email") or "").strip().lower()
-    admin_password = data.get("admin_password") or ""
-    reason = (data.get("reason") or "").strip()
+def _cancel_reason(data: dict) -> str:
+    reason = data.get("reason")
+    reason = reason.strip() if isinstance(reason, str) else ""
     if not reason:
         raise HTTPException(status_code=400, detail="Informe o motivo do cancelamento")
-    if not admin_email or not admin_password:
-        raise HTTPException(status_code=400, detail="Credenciais do administrador são obrigatórias")
+    return reason
 
-    admin = await db.users.find_one({"email": admin_email})
-    if not admin or admin.get("role") not in ("admin", "superadmin") or not admin.get("is_active", True):
-        raise HTTPException(status_code=403, detail="Administrador inválido")
-    if not verify_password(admin_password, admin.get("password", "")):
-        raise HTTPException(status_code=403, detail="Senha do administrador inválida")
+
+@api_router.patch("/orders/{order_id}/cancel")
+async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(require_role(TABLE_ROLES))):
+    """Cancela uma comanda aberta. Body: {reason, pin, device_id}; admin logado só o motivo."""
+    reason = _cancel_reason(data)
+    admin = await _authorize_admin(current_user, data, "Cancelar comanda")
 
     order = await db.orders.find_one({"id": order_id})
     if not order:
@@ -1777,19 +1779,8 @@ def _billing_http(exc: billing.BillingError) -> HTTPException:
 
 
 async def _authorize_admin(current_user: dict, data: dict, what: str) -> dict:
-    """Admin logado passa direto; senão exige e-mail e senha de um admin (como no cancelamento)."""
-    if current_user.get("role") in ("admin", "superadmin"):
-        return current_user
-    admin_email = (data.get("admin_email") or "").strip().lower() if isinstance(data.get("admin_email"), str) else ""
-    admin_password = data.get("admin_password") or ""
-    if not admin_email or not admin_password:
-        raise HTTPException(status_code=403, detail=f"{what}: só com autorização do administrador")
-    admin = await db.users.find_one({"email": admin_email})
-    if not admin or admin.get("role") not in ("admin", "superadmin") or not admin.get("is_active", True):
-        raise HTTPException(status_code=403, detail="Administrador inválido")
-    if not verify_password(admin_password, admin.get("password", "")):
-        raise HTTPException(status_code=403, detail="Senha do administrador inválida")
-    return admin
+    """Quem autorizou a ação protegida: o admin logado ou o dono do PIN (autorizacao.py)."""
+    return await autorizacao.autorizar(current_user, data, what)
 
 
 async def _load_open_order(order_id: str) -> dict:
@@ -1827,14 +1818,21 @@ async def _save_billing(order: dict, session=None) -> dict:
 async def mark_item_courtesy(order_id: str, item_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
     """Cortesia por item, por quantidade (ex.: 1 de 3 lanches: a linha vira 2 + 1 cortesia).
 
-    Body: {is_courtesy, reason, quantity?}. Preço zero, continua baixando estoque.
+    Body: {is_courtesy, reason, quantity?, pin, device_id}. Marcar pede o PIN; desmarcar não. Preço zero, continua baixando estoque.
     Desmarcar devolve o preço guardado (regra do PR #8) e junta a linha de volta.
     """
     order = await _load_open_order(order_id)
     now_iso = datetime.now(timezone.utc).isoformat()
+    marking = bool(data.get("is_courtesy", True))
+    approver = None
+    if marking:
+        if not isinstance(data.get("reason"), str) or not data["reason"].strip():
+            raise HTTPException(status_code=400, detail="Informe o motivo da cortesia")
+        approver = await _authorize_admin(current_user, data, "Cortesia")
     try:
-        if bool(data.get("is_courtesy", True)):
-            billing.mark_courtesy(order, item_id, data.get("quantity"), data.get("reason"), current_user, now_iso)
+        if marking:
+            billing.mark_courtesy(order, item_id, data.get("quantity"), data.get("reason"), current_user, now_iso,
+                                  approver)
         else:
             item = order["items"][billing.find_index(order, item_id)]
             fallback = None
@@ -1848,13 +1846,16 @@ async def mark_item_courtesy(order_id: str, item_id: str, data: dict, current_us
         raise _billing_http(exc)
     updated = await _save_billing(order)
     await emit_orders('order_updated', updated)
+    if approver:
+        logger.info(f"[CORTESIA] pedido={order_id} item={item_id} por={current_user.get('name')} "
+                    f"autorizado_por={approver.get('name')} — {data['reason'].strip()}")
     return updated
 
 
 @api_router.patch("/orders/{order_id}/item/{item_id}/discount")
 async def apply_item_discount(order_id: str, item_id: str, data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
     """Desconto manual por item. Body: {quantity?, type: value|percent, value, reason,
-    admin_email?, admin_password?}. Caixa dá até 10%; acima disso só admin.
+    pin?, device_id?}. Caixa dá até 10%; acima disso, com o PIN de um administrador.
     `value` em R$ é por unidade. Não acumula com promoção (vale o maior)."""
     order = await _load_open_order(order_id)
     try:
@@ -2213,7 +2214,7 @@ async def cancel_split(order_id: str, current_user: dict = Depends(require_role(
 
 @api_router.post("/orders/{order_id}/partial-payments/{partial_id}/reverse")
 async def reverse_partial_payment(order_id: str, partial_id: str, data: dict, current_user: dict = Depends(require_role(CASH_ROLES))):
-    """Estorno de pagamento parcial: só admin (logado ou com credenciais), com motivo,
+    """Estorno de pagamento parcial: só admin (logado ou com o PIN dele), com motivo,
     só com a comanda aberta. Os pagamentos saem de db.payments para db.payment_reversals."""
     reason = (data.get("reason") or "").strip() if isinstance(data.get("reason"), str) else ""
     if not reason:
@@ -2412,10 +2413,10 @@ async def merge_table(table_id: str, data: TableMove, current_user: dict = Depen
 
 
 @api_router.patch("/orders/{order_id}/item/{item_id}/cancel")
-async def cancel_order_item(order_id: str, item_id: str, data: dict, current_user: dict = Depends(get_current_user)):
+async def cancel_order_item(order_id: str, item_id: str, data: dict, current_user: dict = Depends(require_role(TABLE_ROLES))):
     """Cancela um item individual (total ou parcial) de uma comanda ABERTA.
 
-    Exige credenciais de admin/superadmin no payload (mesmo padrao de /orders/{id}/cancel).
+    Exige motivo e o PIN de um administrador (mesmo padrao de /orders/{id}/cancel).
     Comportamento de estoque:
       - Se item.stock_deducted = False: apenas marca cancelado; nao sera deduzido.
       - Se item.stock_deducted = True: usa data.restore_stock (bool). Se True, devolve; se False, mantem baixa.
@@ -2423,19 +2424,8 @@ async def cancel_order_item(order_id: str, item_id: str, data: dict, current_use
     Cancelamento parcial: cria uma linha adicional com quantity=cancel_qty e status='cancelled'
     contendo toda a metadata; a linha original permanece com quantidade reduzida.
     """
-    # --- Validacao de credenciais admin (mesmo padrao existente) ---
-    admin_email = (data.get("admin_email") or "").strip().lower()
-    admin_password = data.get("admin_password") or ""
-    reason = (data.get("reason") or "").strip()
-    if not reason:
-        raise HTTPException(status_code=400, detail="Informe o motivo do cancelamento")
-    if not admin_email or not admin_password:
-        raise HTTPException(status_code=400, detail="Credenciais do administrador são obrigatórias")
-    admin = await db.users.find_one({"email": admin_email})
-    if not admin or admin.get("role") not in ("admin", "superadmin") or not admin.get("is_active", True):
-        raise HTTPException(status_code=403, detail="Administrador inválido")
-    if not verify_password(admin_password, admin.get("password", "")):
-        raise HTTPException(status_code=403, detail="Senha do administrador inválida")
+    reason = _cancel_reason(data)
+    admin = await _authorize_admin(current_user, data, "Cancelar item")
 
     # --- Quantidade a cancelar ---
     try:
@@ -2867,24 +2857,36 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
 
 @api_router.patch("/orders/{order_id}/comp")
 async def mark_order_comp(order_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
-    """Marca pedido como cortesia/permuta. Nao entra no faturamento."""
-    reason = (data.get("comp_reason") or "").strip()
+    """Marca pedido como cortesia/permuta (com PIN). Nao entra no faturamento."""
+    reason = data.get("comp_reason")
+    reason = reason.strip() if isinstance(reason, str) else ""
     is_comp = bool(data.get("is_comp", True))
     if is_comp and not reason:
         raise HTTPException(status_code=400, detail="Informe o motivo da cortesia/permuta")
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    if order.get("is_closed"):
+        raise HTTPException(status_code=409, detail="Comanda fechada: não dá para mudar a cortesia")
     _refuse_if_change_is_out(order)
+    audit = {"comp_by_id": None, "comp_by_name": None, "comp_approved_by_id": None,
+             "comp_approved_by_name": None, "comp_at": None}
     if is_comp:
         _refuse_if_partially_paid(order, "marcar a comanda inteira como cortesia/permuta")
+        admin = await _authorize_admin(current_user, data, "Cortesia da comanda")
+        audit = {"comp_by_id": current_user.get("id"), "comp_by_name": current_user.get("name"),
+                 "comp_approved_by_id": admin.get("id"), "comp_approved_by_name": admin.get("name"),
+                 "comp_at": datetime.now(timezone.utc).isoformat()}
     result = await db.orders.update_one(
-        {"id": order_id, "billing_version": order.get("billing_version")},
-        {"$set": {"is_comp": is_comp, "comp_reason": reason if is_comp else None},
+        {"id": order_id, "is_closed": False, "billing_version": order.get("billing_version")},
+        {"$set": {"is_comp": is_comp, "comp_reason": reason if is_comp else None, **audit},
          "$inc": {"billing_version": 1}}
     )
     if result.matched_count == 0:
         raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
+    if is_comp:
+        logger.info(f"[CORTESIA] comanda={order_id} por={current_user.get('name')} "
+                    f"autorizado_por={admin.get('name')} — {reason}")
     return await db.orders.find_one({"id": order_id}, {"_id": 0})
 
 @api_router.get("/reports/sales-by-table")
@@ -2928,7 +2930,10 @@ async def sales_by_table(period: str = "daily", current_user: dict = Depends(req
     return {"period": period, "start": start_iso, "rows": rows}
 
 @api_router.post("/orders/{order_id}/cancel-quick")
-async def quick_cancel_order(order_id: str, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+async def quick_cancel_order(order_id: str, data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN]))):
+    """Admin cancela o pedido que ainda não entrou em preparo. Body: {reason}."""
+    reason = _cancel_reason(data)
+    await _authorize_admin(current_user, data, "Cancelar pedido")
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
@@ -2964,7 +2969,7 @@ async def quick_cancel_order(order_id: str, current_user: dict = Depends(require
             "cancelled_at": now_iso,
             "cancelled_by_id": current_user.get("id"),
             "cancelled_by_name": current_user.get("name"),
-            "cancellation_reason": "Cancelado antes do preparo",
+            "cancellation_reason": reason,
             # Aviso de cancelado no KDS até cada tela dar "Ciente".
             **kds_cancel.order_cancel_fields({"items": cancelled_items}),
         }}
@@ -4047,26 +4052,39 @@ def _serialize_employee_receipts(receipts: dict) -> dict:
 
 @api_router.post("/cash-register/withdrawal")
 async def register_withdrawal(movement_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
+    """Sangria. Body: {amount, reason, pin, device_id}; admin logado não digita PIN."""
+    amount = movement_data.get("amount")
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not math.isfinite(amount) or amount <= 0:
+        raise HTTPException(status_code=400, detail="Informe um valor de sangria maior que zero")
+    reason = movement_data.get("reason")
+    reason = reason.strip() if isinstance(reason, str) else ""
+    if not reason:
+        raise HTTPException(status_code=400, detail="Informe o motivo da sangria")
     register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0})
     if not register:
-        raise HTTPException(status_code=400, detail="No open register")
+        raise HTTPException(status_code=400, detail="Abra o caixa antes de registrar a sangria")
+    admin = await _authorize_admin(current_user, movement_data, "Sangria")
     
     movement = CashMovement(
         register_id=register["id"],
         type="withdrawal",
-        amount=movement_data["amount"],
-        reason=movement_data["reason"],
+        amount=amount,
+        reason=reason,
         created_by=current_user["id"]
     )
     mov_dict = movement.model_dump()
+    mov_dict.update({"created_by_name": current_user.get("name"),
+                     "authorized_by_id": admin.get("id"), "authorized_by_name": admin.get("name")})
     mov_dict["created_at"] = mov_dict["created_at"].isoformat()
     
     await db.cash_movements.insert_one(mov_dict)
     await db.cash_registers.update_one(
         {"id": register["id"]},
-        {"$inc": {"withdrawals": movement_data["amount"]}}
+        {"$inc": {"withdrawals": amount}}
     )
-    return {"message": "Withdrawal registered"}
+    logger.info(f"[SANGRIA] valor={amount} por={current_user.get('name')} "
+                f"autorizado_por={admin.get('name')} — {reason}")
+    return {"message": "Sangria registrada", "authorized_by": admin.get("name")}
 
 @api_router.post("/cash-register/deposit")
 async def register_deposit(movement_data: dict, current_user: dict = Depends(require_role([UserRole.ADMIN, UserRole.CASHIER]))):
@@ -6275,6 +6293,9 @@ register_bot_routes(api_router, lambda: db, require_role, UserRole)
 # WhatsApp oficial (5B): webhook da Meta (desligado por padrão), simulação e atendimento humano
 from whatsapp import atendimento as whatsapp_atendimento
 whatsapp_atendimento.register(api_router, app, sys.modules[__name__])
+
+# PIN de autorização e avisos de bloqueio (autorizacao.py)
+autorizacao.register(api_router, sys.modules[__name__])
 
 # Integração NostFood (iFood/99): rotas em /api/integrations/nostfood
 nostfood.register(api_router, app, sys.modules[__name__])

@@ -67,7 +67,7 @@ Fonte: `server.py` (`close_order`, `_validate_close_payments`).
 Fonte: `server.py` (`open_register`, `preview_cash_register`, `close_register`, `register_withdrawal`, `register_deposit`).
 
 - **Um caixa aberto por vez.** O operador gravado é o usuário logado, não um nome digitado.
-- Sangria (`withdrawal`) e reforço (`deposit`) exigem caixa aberto e motivo.
+- Sangria (`withdrawal`) e reforço (`deposit`) exigem caixa aberto e motivo. A sangria pede também o [PIN de um administrador](#autorização-com-pin) e valor maior que zero; o movimento grava quem pediu e quem autorizou.
 - **Dinheiro esperado na gaveta** = valor inicial + dinheiro recebido (já descontado o troco) + reforços − sangrias − troco que saiu com o motoboy e ainda não voltou.
 - **Contagem da gaveta** obrigatória no fechamento; diferença pede justificativa (`backend/gaveta.py`).
 - **Prévia** (`GET /api/cash-register/preview`): só leitura. Considera os pedidos fechados desde a abertura. Cancelados e cortesias ficam fora; pedidos online vão para um bloco separado por plataforma. Pagamento inconsistente vira aviso. Devolve um `preview_token` válido por 10 minutos, preso ao caixa, ao operador e ao conteúdo da prévia.
@@ -101,15 +101,27 @@ O dinheiro do pedido online **não entra na gaveta**: vem depois, por repasse da
 - Não existe rota para registrar o repasse recebido (`settlement_net` fica sempre `null`) nem conciliação com o extrato das plataformas.
 - No cardápio público o cliente escolhe Pix, cartão ou dinheiro "na entrega", mas o pedido sempre é finalizado como repasse pendente. Se o motoboy recebe em dinheiro, esse valor não passa pelo caixa. A branch `feat/integracao-nostfood` trata isso para a NostFood ("cobrar na entrega" entra pelo fechamento normal e "Não recebido" vira perda).
 
+## Autorização com PIN
+
+Fonte: `backend/autorizacao.py`. Tela: `components/Autorizacao.js` e `components/PinAdmin.js`.
+
+- **Pedem motivo e PIN:** cancelar item, cancelar comanda, estornar pagamento parcial, cortesia (item ou comanda inteira), desconto acima de 10%, sangria, exceção de limite de funcionário, estorno de consumo de funcionário e "Não recebido". Desfazer cortesia e tirar os 10% não pedem.
+- **Admin ou superadmin logado não digita PIN:** só o motivo. Mas precisa já ter criado o dele (senão a rota devolve 428 e a tela abre a criação).
+- **PIN:** 4 a 6 números, sem repetição (0000) nem sequência (1234), único entre os admins ativos. Cada um cria o seu com a senha da própria conta. É obrigatório criar ao entrar; quem já estava logado vê o aviso "Crie seu PIN de autorização".
+- **5 erros bloqueiam o aparelho por 5 minutos** e avisam o superadmin na tela. Trocar de aparelho não resolve: 10 erros na mesma conta também bloqueiam por 5 minutos. Acertar zera a contagem.
+- **Só o superadmin zera o PIN** de um admin (Usuários › PIN › Zerar). Rebaixar, desativar ou reativar a conta também apaga o PIN.
+- **Transição:** enquanto nenhum admin ativo tem PIN, a autorização aceita e-mail e senha de um admin. O primeiro PIN criado desliga isso de vez (`settings`, `_id: authorization`), mesmo que ele seja zerado depois.
+- Trocar a `SECRET_KEY` do servidor invalida todos os PINs: cada admin precisa trocar o seu em Usuários.
+
 ## Cancelamento
 
 Fonte: `server.py` (`cancel_order_item`, `cancel_order`, `quick_cancel_order`).
 
 | Tipo | Rota | Quem autoriza | Regra de estoque |
 |---|---|---|---|
-| Item (total ou parcial) | `PATCH /api/orders/{id}/item/{item}/cancel` | E-mail e senha de admin/superadmin ativo no próprio pedido, mais motivo | Se o item ainda não teve baixa, nada a devolver. Se já teve, o operador escolhe: `restore_stock = true` devolve só a quantidade cancelada; `false` mantém a baixa (perda) |
-| Comanda inteira | `PATCH /api/orders/{id}/cancel` | E-mail e senha de admin/superadmin, mais motivo | Itens sem baixa nunca terão baixa. Itens já entregues **não** são devolvidos |
-| Rápido | `POST /api/orders/{id}/cancel-quick` | Perfil admin | Só se todos os itens ainda estão `pending` (nenhum entrou em preparo), então não há baixa |
+| Item (total ou parcial) | `PATCH /api/orders/{id}/item/{item}/cancel` | PIN de um admin, mais motivo (admin, caixa ou garçom pede) | Se o item ainda não teve baixa, nada a devolver. Se já teve, o operador escolhe: `restore_stock = true` devolve só a quantidade cancelada; `false` mantém a baixa (perda) |
+| Comanda inteira | `PATCH /api/orders/{id}/cancel` | PIN de um admin, mais motivo (admin, caixa ou garçom pede) | Itens sem baixa nunca terão baixa. Itens já entregues **não** são devolvidos |
+| Rápido | `POST /api/orders/{id}/cancel-quick` | Perfil admin, com motivo | Só se todos os itens ainda estão `pending` (nenhum entrou em preparo), então não há baixa |
 
 - Só pedido **aberto** pode ser cancelado: comanda fechada é somente leitura.
 - Unidade já paga (pagamento parcial por itens) não é cancelada, e a comanda com qualquer valor pago não é cancelada nem vira cortesia/permuta inteira: estorne o pagamento antes (409). O total nunca fica abaixo do que já foi pago.
@@ -125,7 +137,7 @@ Fonte: `server.py` (`cancel_order_item`, `cancel_order`, `quick_cancel_order`).
 
 Fonte: `order_billing.py` (`mark_courtesy`, `unmark_courtesy`, `merge_back`), `server.py` (`mark_item_courtesy`).
 
-- **Cortesia de item:** admin ou caixa, com motivo obrigatório, em comanda aberta. O preço vai a zero e os totais são recalculados (os 10% caem junto). O item **continua consumindo estoque**.
+- **Cortesia de item:** admin, ou caixa com o PIN de um admin, com motivo obrigatório, em comanda aberta. Grava quem marcou (`courtesy_by_*`) e quem autorizou (`courtesy_approved_by_*`). Desfazer não pede PIN. O preço vai a zero e os totais são recalculados (os 10% caem junto). O item **continua consumindo estoque**.
 - **Por quantidade:** `quantity` escolhe quantas unidades. Em 3 lanches, marcar 1 divide a linha em 2 cobrados + 1 cortesia (a linha nova guarda `split_from`). Sem `quantity`, vale a linha inteira.
 - Grava `courtesy_original_price` (o preço que seria cobrado), `courtesy_reason`, `courtesy_by_id/name` e `courtesy_at`.
 - **Desmarcar** devolve o preço guardado (regra do PR #8; sem preço guardado, usa o cadastro) e junta a linha de volta na de origem quando as duas ficaram iguais (2 + 1 volta a 3).
@@ -138,7 +150,7 @@ Fonte: `order_billing.py` (`mark_courtesy`, `unmark_courtesy`, `merge_back`), `s
 Fonte: `order_billing.py` (`apply_discount`, `remove_discount`), `server.py` (`apply_item_discount`, `remove_item_discount`).
 
 - `PATCH /api/orders/{id}/item/{item}/discount` com `type` (`percent` ou `value`, que é R$ por unidade), `value`, `reason` (obrigatório) e `quantity` opcional (divide a linha como na cortesia). Só comanda/mesa do salão aberta.
-- **Caixa dá até 10%.** Acima disso, só admin: admin logado, ou e-mail e senha de um admin no próprio pedido (`admin_email`, `admin_password`). O item grava quem deu (`discount_by_*`), quando (`discount_at`), o % equivalente e quem autorizou (`discount_approved_by_*`).
+- **Caixa dá até 10%.** Acima disso, só admin: admin logado, ou o PIN de um admin. O item grava quem deu (`discount_by_*`), quando (`discount_at`), o % equivalente e quem autorizou (`discount_approved_by_*`).
 - 100% ou mais é recusado: isso é cortesia.
 - `DELETE` na mesma rota tira o desconto (volta ao preço cheio, ou ao da promoção) e junta a linha de volta. Linha com unidade paga não perde o desconto sem estorno.
 - `unit_price` é sempre o preço **cobrado**; o preço cheio fica em `discount_original_price`. Total próprio no pedido: `item_discount_total`.
@@ -150,7 +162,7 @@ Fonte: `order_billing.py` (`items_share_cents`, `settle_change`), `server.py` (`
 - `POST /api/orders/{id}/partial-payments`: recebe **parte** da conta, por valor (`amount`) ou por itens (`items: [{item_id, quantity}]`, valor dos itens + 10%), em uma ou várias formas (`payments`). Só salão, com caixa aberto, valor maior que zero e no máximo o que falta pagar. As formas seguem a regra do fechamento (troco só do dinheiro); o troco sai da linha em dinheiro, então os pagamentos gravados somam exatamente o valor recebido.
 - A comanda fica aberta com `paid_amount` ("Pago") e "Falta pagar" (`total − paid_amount`) até zerar. Cada pagamento entra em `partial_payments` do pedido e em `db.payments` (`kind = "partial"`, forma, valor, autor, horário e `register_id`) e soma no `total_sales` do caixa **na hora**, tudo numa transação.
 - Por itens: a unidade paga fica em `paid_quantity` e não pode ser paga de novo, cancelada, nem receber desconto ou cortesia. Os últimos itens levam o resto exato (sem sobrar centavo do arredondamento dos 10%).
-- **Estorno** (`POST .../partial-payments/{pid}/reverse`): só admin (logado ou com credenciais), motivo obrigatório, só com a comanda aberta. Os pagamentos saem de `db.payments` para `db.payment_reversals` (com motivo, autor e horário), o valor sai do `total_sales` e do `paid_amount`, e as unidades pagas voltam a ficar livres. A entrada no pedido fica marcada `reversed` (histórico).
+- **Estorno** (`POST .../partial-payments/{pid}/reverse`): só admin (logado ou com o PIN), motivo obrigatório, só com a comanda aberta. Os pagamentos saem de `db.payments` para `db.payment_reversals` (com motivo, autor e horário), o valor sai do `total_sales` e do `paid_amount`, e as unidades pagas voltam a ficar livres. A entrada no pedido fica marcada `reversed` (histórico).
 - Mesa com várias comandas: cada comanda tem seu próprio pago e falta pagar.
 - Toda mudança de cobrança (item novo, cortesia, desconto, cancelamento de item, parcial, estorno, fechamento) grava condicionada à `billing_version` do pedido: se outra pessoa mudou a comanda no meio, devolve 409 e nada é gravado.
 
@@ -205,13 +217,13 @@ Fonte: `reservations.py`, `server.py` (`/api/reservations`, `/api/public/reserva
 
 Fonte: `server.py` (`mark_order_comp`).
 
-- `PATCH /api/orders/{id}/comp` com `is_comp` e `comp_reason` (obrigatório). Admin ou caixa.
+- `PATCH /api/orders/{id}/comp` com `is_comp` e `comp_reason` (obrigatório). Admin, ou caixa com o PIN de um admin. Grava `comp_by_*` e `comp_approved_by_*`.
 - **Cortesia** e **permuta** usam a mesma marca (`is_comp`). A diferença fica só no texto do motivo (ex.: "Permuta: fotos do evento").
 - Pedido `is_comp` não entra no faturamento: fica fora de `total_sales`, das vendas do relatório, da taxa semanal e do relatório avançado. No fechamento do caixa aparece em `courtesy_orders` e `courtesy_amount`.
 - Não exige pagamento no fechamento, mas o estoque é baixado normalmente.
 - Comanda com pagamento parcial não vira cortesia/permuta inteira: estorne antes.
 
-**Ponto de atenção:** a rota não confere se o pedido está aberto. Marcar como cortesia um pedido já fechado muda relatórios do passado.
+- Só com a comanda aberta: pedido fechado é recusado (409), para não mudar relatórios do passado.
 
 ## Estoque
 
@@ -303,9 +315,9 @@ Fonte: `employee_credit.py`. Tela: Caixa › "Consumo de funcionários".
 - Cada funcionário tem limite mensal e desconto percentual. O mês é o do **dia de operação** (virada às 05:00, igual ao Nº do pedido): um consumo à 01:00 do dia 1º conta no mês anterior.
 - **Saldo do mês anterior:** há prazo até o dia 10 do mês seguinte (configurável na aba Cadastro, de 1 a 28). Dentro do prazo a tela só avisa: "saldo de novembro/2026 em aberto: R$ X, quitar até dia 10". A partir do dia seguinte ao prazo, com saldo em aberto, consumo novo é bloqueado. Saldo de dois meses atrás está sempre vencido.
 - **Bloqueio por limite:** a mensagem mostra limite, usado, disponível e o valor do consumo.
-- **Exceção:** consumo acima do limite ou com saldo vencido passa com liberação de um admin: o admin logado libera direto; o caixa digita na hora e-mail e senha de um admin, sem trocar de usuário. Motivo obrigatório. Teto: R$ 50,00 acima do limite no mês, por funcionário (configurável). Acima disso, só aumentando o limite no cadastro. O extrato mostra quem liberou e o motivo.
+- **Exceção:** consumo acima do limite ou com saldo vencido passa com liberação de um admin: o admin logado libera direto; o caixa chama um admin, que digita o PIN na hora, sem trocar de usuário. Motivo obrigatório. Teto: R$ 50,00 acima do limite no mês, por funcionário (configurável). Acima disso, só aumentando o limite no cadastro. O extrato mostra quem liberou e o motivo.
 - **Quitação:** dinheiro, Pix e cartão (caixa ou admin, com caixa aberto) e desconto em folha (só admin). Quita os meses mais antigos primeiro; parcial vale. Dinheiro, Pix e cartão aparecem no fechamento do caixa em "Recebimentos de funcionários", separados por forma; só o dinheiro entra no esperado da gaveta. Desconto em folha não entra no caixa. O sistema **não** desconta do salário: o registro só anota o que foi descontado.
-- **Consulta:** caixa e admin veem a visão geral de todos e o extrato de cada um, por período, com saldo corrido, impressão e CSV. Cadastro, limite, desconto, estorno e regras só o admin altera.
+- **Consulta:** caixa e admin veem a visão geral de todos e o extrato de cada um, por período, com saldo corrido, impressão e CSV. Cadastro, limite, desconto e regras só o admin altera; o caixa estorna consumo com o PIN de um admin.
 - **Relatório** (Relatórios › Consumo de funcionários, só admin; `employee_credit_report.py`): por período e funcionário, com uma linha por item, resumo por funcionário, itens mais consumidos e planilha `.xlsx`. Consumido e pago são do período; o saldo devedor é o de hoje, somando todos os meses. Consumo estornado aparece marcado e fica fora dos totais, mesmo que o estorno seja de outro dia (na visão geral do Caixa, o estorno é descontado no dia em que foi feito).
 - Estorno de consumo preserva o histórico. Consumo e quitação são idempotentes pelo `request_id` (duplo clique não lança duas vezes).
 

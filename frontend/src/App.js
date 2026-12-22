@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from './components/ui/sonner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import ErrorBoundary from './components/ErrorBoundary';
+import { CriarPinDialog } from './components/PinAdmin';
 
 // Pages
 import LoginPage from './pages/LoginPage';
@@ -332,6 +333,7 @@ function App() {
       <AuthProvider>
         <BrowserRouter>
           <AppRoutes />
+          <CriarPinDialog />
           <Toaster position="top-right" richColors />
         </BrowserRouter>
       </AuthProvider>

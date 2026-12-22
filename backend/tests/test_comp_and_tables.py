@@ -22,6 +22,9 @@ WAITER = credencial("waiter")
 _CASHIER = credencial("cashier")
 CASHIER_EMAIL = _CASHIER["email"]
 CASHIER_PWD = _CASHIER["password"]
+# Cortesia pede autorização: PIN do admin de teste ou, sem nenhum PIN no banco, e-mail e senha.
+_PIN = os.environ.get("TEST_ADMIN_PIN")
+AUTORIZACAO = {"pin": _PIN} if _PIN else {"admin_email": ADMIN["email"], "admin_password": ADMIN["password"]}
 
 
 def _login(cred):
@@ -125,7 +128,7 @@ class TestOrderComp:
 
     def test_cashier_can_comp(self, cashier_token):
         r = requests.patch(f"{API}/orders/{TestOrderComp.order_id}/comp",
-                           json={"is_comp": True, "comp_reason": "Cortesia da casa"},
+                           json={"is_comp": True, "comp_reason": "Cortesia da casa", **AUTORIZACAO},
                            headers=_h(cashier_token), timeout=15)
         assert r.status_code == 200, r.text
         data = r.json()

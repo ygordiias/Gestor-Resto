@@ -38,7 +38,7 @@ inválido, a resposta é 401. Nos dois casos o corpo tem só `detail`.
 | GET | `/status` | admin | Estado da integração (ligada, tem chave, último polling). Nunca mostra a chave nem o segredo. |
 | POST | `/simular` | admin | Cria pedido de teste só no Gestor. Não chama a NostFood. |
 | DELETE | `/testes` | admin | Apaga os pedidos de teste. |
-| POST | `/pedidos/{order_id}/nao-recebido` | admin | Marca "Não recebido" num pedido a cobrar na entrega. |
+| POST | `/pedidos/{order_id}/nao-recebido` | caixa + PIN | Marca "Não recebido" num pedido a cobrar na entrega. |
 | GET | `/produtos-sem-ligacao` | admin | Itens da NostFood sem produto do Gestor. |
 | GET | `/ligacoes` | admin | Ligações item da NostFood → produto do Gestor. |
 | POST | `/ligar-produto` | admin | Cria ou refaz uma ligação. |
@@ -254,7 +254,7 @@ O código também aceita os nomes alternativos em português (`itens`, `cliente.
 - `pix_online`, `cartao_credito_online`, `cartao_debito_online`, `mercadopago_online`, `pago_online` ou qualquer método terminado em `_online` → `payment_status = "pending_platform"`: repasse da plataforma, **fora da gaveta**.
 - Qualquer outro método, ou nenhum → `payment_status = "to_collect"` (cobrar na entrega): o pedido fica aberto e entra no caixa pelo **fechamento normal**, e bloqueia o fechamento do caixa enquanto estiver aberto.
 - Pedido entregue e pago online é fechado como repasse pendente (`settlement_status = "pending_platform"`).
-- **Não recebido:** se o cliente não pagou na entrega, um admin marca `POST /pedidos/{id}/nao-recebido` com motivo. O pedido fecha fora das vendas e do caixa, e o custo vira **perda** em `stock_losses`.
+- **Não recebido:** se o cliente não pagou na entrega, o caixa marca `POST /pedidos/{id}/nao-recebido` com motivo e o PIN de um admin. O pedido fecha fora das vendas e do caixa, e o custo vira **perda** em `stock_losses`.
 
 ### Produtos sem ligação
 
