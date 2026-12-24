@@ -36,3 +36,14 @@ Registro, por funcionalidade, dos dados pessoais que o Gestor guarda: o quê, on
 
 - Atender pedido de acesso ou exclusão do titular pela tela, sem mexer no banco.
 - Revisão jurídica da política e da base legal.
+
+## Cartas aos de EMAÚS (`backend/cartas_emaus.py`)
+
+| Item | Detalhe |
+|---|---|
+| Titular | Cliente que retira o drink da carta ou registra o bônus do post |
+| Dados pessoais | CPF, pedido na loja. **O número completo não é gravado, logado nem devolvido**: ficam o HMAC-SHA256 (`cpf_hash`) e a máscara `***.456.789-**`, em `cartas_resgates` e `cartas_bonus`; em `cartas_estornos`, só a máscara |
+| Finalidade | Garantir 1 drink da carta e 1 bônus por CPF |
+| Quem acessa | superadmin, admin, caixa, garçom e bar veem só a máscara. A rota pública não devolve nada sobre CPF |
+| Cuidado | A chave do HMAC fica em `cartas_config`, no mesmo banco: quem tiver cópia do banco inteiro consegue testar CPFs. Não apagar essa coleção durante a promoção |
+| Retenção | Sem limpeza automática. **Pendente:** definir quando apagar depois de 15/01/2027 |

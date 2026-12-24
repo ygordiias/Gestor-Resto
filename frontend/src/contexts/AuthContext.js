@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authAPI, devicesAPI } from '../lib/api';
 import { marcarPinObrigatorio, semPin } from '../lib/autorizacao';
-import { REFRESH_KEY, clearSession, paginaDeEntrada, saveSession, startAutoRefresh } from '../lib/session';
+import { REFRESH_KEY, clearSession, naCartaPublica, paginaDeEntrada, saveSession, startAutoRefresh } from '../lib/session';
 
 const AuthContext = createContext(null);
 
@@ -47,7 +47,7 @@ export function AuthProvider({ children }) {
       onExpired: () => {
         const destino = paginaDeEntrada();
         setUser(null);
-        if (window.location.pathname !== destino) window.location.href = destino;
+        if (window.location.pathname !== destino && !naCartaPublica()) window.location.href = destino;
       },
     });
   }, [user]);

@@ -4,6 +4,10 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (Cartas aos de EMAÚS)
+- Tela "Cartas EMAÚS" (`/cartas`) para superadmin, admin, caixa, garçom e bar: lê o QR com a câmera ou o código digitado e registra 1 drink por carta e por CPF, de 01/01 a 15/01/2027. Bônus do post de 25/12 com retirada de 28/12 a 03/01. Admin desfaz resgate e anula ou reativa faixas.
+- Página pública `/carta/:codigo`, aberta pelo QR da carta sem login. Sessão vencida no aparelho não manda o cliente para o login.
+
 ### Mudado (autorização com PIN)
 - Cancelar item ou comanda, estorno, cortesia, desconto acima de 10%, sangria, exceção de limite, estorno de consumo e "Não recebido" pedem só motivo e o PIN de um administrador. Admin logado informa só o motivo. Cortesia e sangria antes não pediam autorização.
 - Cada admin cria o próprio PIN ao entrar (4 a 6 números, único). 5 erros bloqueiam o aparelho por 5 minutos e avisam o superadmin, que pode zerar o PIN em Usuários.

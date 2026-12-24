@@ -5,6 +5,8 @@ import { paginaDeEntrada } from './lib/session';
 import { Toaster } from './components/ui/sonner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import ErrorBoundary from './components/ErrorBoundary';
+import Layout from './components/Layout';
+import api from './lib/api';
 import { CriarPinDialog } from './components/PinAdmin';
 
 // Pages
@@ -39,6 +41,8 @@ import AtivarAparelhoPage from './pages/AtivarAparelhoPage';
 import TasksPage from './pages/TasksPage';
 import ReservationsPage from './pages/ReservationsPage';
 import InvoiceHistoryPage from './pages/InvoiceHistoryPage';
+import CartasPage from './pages/CartasPage';
+import CartaPublicaPage from './pages/CartaPublicaPage';
 
 // Protected Route Component
 function ProtectedRoute({ children, allowedRoles }) {
@@ -108,6 +112,8 @@ function AppRoutes() {
       {/* Página pública de reservas (link da bio) e política de privacidade: sem login */}
       <Route path="/reservar" element={<ReservarPage />} />
       <Route path="/privacidade" element={<PrivacidadePage />} />
+      {/* Carta aos de EMAÚS: o cliente abre pelo QR, sem login */}
+      <Route path="/carta/:codigo" element={<CartaPublicaPage api={api} />} />
 
       <Route path="/login" element={<LoginPage />} />
       {/* Tablet fixo entra com o código de Aparelhos (sem senha). */}
@@ -327,6 +333,18 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedRoles={['admin', 'cashier', 'waiter', 'kitchen', 'bar']}>
             <TasksPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Carta aos de EMAÚS: resgate do drink e bônus do post */}
+      <Route
+        path="/cartas"
+        element={
+          <ProtectedRoute allowedRoles={['admin', 'cashier', 'waiter', 'bar']}>
+            <Layout title="Cartas EMAÚS">
+              <CartasPage api={api} usuario={user} />
+            </Layout>
           </ProtectedRoute>
         }
       />
