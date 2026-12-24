@@ -288,6 +288,22 @@ Fonte: `reservations.py`, `server.py` (`/api/reservations`, `/api/public/reserva
 | GET | `/api/public/reservas/config` | público | Só `{enabled, message, tolerance_minutes, max_people, areas[{key, label}], days[{date, times}], whatsapp, privacy_policy_version, form_token}`. **Nenhuma** reserva, mesa, contagem, capacidade ou ocupação. `whatsapp` só se estiver salvo em `public_config` |
 | POST | `/api/public/reservas` | público | `{customer_name, customer_phone, people, area, date (noite), time, note?, consent: true, form_token, website: ""}` → 201 `{ok: true}` (pendente, `origin: online`). 400 validação/token; 409 ambiente lotado ("Não temos lugar na <ambiente> nesse horário…" ou "Para um grupo maior, escolha o salão.", sem números); 429 mais de 5 pedidos por hora no mesmo IP ou 2 pendentes no mesmo telefone. `website` preenchido (campo isca): 201 falso, nada gravado |
 
+## Cartas aos de EMAÚS
+
+Fonte: `cartas_emaus.py`. 300 cartas, 1 drink por carta e por CPF, retirada de 01/01 a 15/01/2027. Bônus do post de 25/12: +1 drink por CPF, retirada de 28/12/2026 a 03/01/2027.
+Equipe: superadmin, admin, caixa, garçom e bar. Erros: `detail = {codigo, mensagem}`. Tablet fixo do Bar não acessa (só a tela do setor).
+
+| Método | Rota | Permissão | Descrição |
+|---|---|---|---|
+| GET | `/api/public/cartas/{codigo}` | público | `{numero, status, inicio, fim}`. `status`: `aguardando`, `valida`, `usada`, `anulada`, `encerrada`. 404 `CARTA_NAO_EXISTE`. Nada sobre CPF |
+| POST | `/api/cartas/resgatar` | equipe das cartas | `{codigo, cpf, drink?}`. 409 `CARTA_USADA`, `CPF_JA_USOU`, `CARTA_ANULADA`, `FORA_DO_PERIODO`; 422 `CPF_INVALIDO` |
+| GET | `/api/cartas/resumo` | equipe das cartas | Totais, bônus e os 20 últimos resgates (CPF mascarado) |
+| POST | `/api/cartas/bonus/registrar` | equipe das cartas | `{cpf}`. Só em 25/12; depois, só admin, até o fim da retirada. 409 `BONUS_JA_REGISTRADO` |
+| POST | `/api/cartas/bonus/retirar` | equipe das cartas | `{cpf, drink?}`. 404 `BONUS_NAO_EXISTE`; 409 `BONUS_JA_USADO` |
+| POST | `/api/cartas/bonus/estornar` | admin | `{cpf, motivo}`. Desfaz a retirada do bônus |
+| POST | `/api/cartas/estornar` | admin | `{numero, motivo}`. Desfaz o resgate; carta e CPF voltam a valer |
+| POST | `/api/cartas/anular`, `/api/cartas/reativar` | admin | `{de, ate, motivo}`. Faixa de cartas; não toca nas já usadas |
+
 ## Promoções
 
 | Método | Rota | Permissão | Descrição |

@@ -37,6 +37,7 @@ import {
   Bot,
   MessageCircle,
   MonitorSmartphone,
+  Mail,
 } from 'lucide-react';
 
 import { Logo } from './Logo';
@@ -59,6 +60,7 @@ const adminNavigation = [
   { name: 'Notas Fiscais', href: '/invoices', icon: FileText },
   { name: 'Histórico de Notas', href: '/invoices/history', icon: FileText },
   { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
+  { name: 'Cartas EMAÚS', href: '/cartas', icon: Mail },
   { name: 'Atendimento WhatsApp', href: '/atendimento', icon: MessageCircle },
   { name: 'Bot EMAÚS', href: '/bot', icon: Bot },
   {
@@ -77,6 +79,7 @@ const navigation = {
     { name: 'Mesas', href: '/tables', icon: UtensilsCrossed },
     { name: 'Reservas', href: '/reservations', icon: CalendarDays },
     { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
+    { name: 'Cartas EMAÚS', href: '/cartas', icon: Mail },
     {
       name: 'Fichas Tecnicas',
       href: '/technical-sheets',
@@ -88,6 +91,7 @@ const navigation = {
     { name: 'Caixa', href: '/cashier', icon: CreditCard },
     { name: 'Atendimento WhatsApp', href: '/atendimento', icon: MessageCircle },
     { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
+    { name: 'Cartas EMAÚS', href: '/cartas', icon: Mail },
     { name: 'Histórico de Notas', href: '/invoices/history', icon: FileText },
     { name: 'Mesas', href: '/tables', icon: UtensilsCrossed },
     { name: 'Reservas', href: '/reservations', icon: CalendarDays },
@@ -112,6 +116,7 @@ const navigation = {
   bar: [
     { name: 'Bar', href: '/bar', icon: Wine },
     { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
+    { name: 'Cartas EMAÚS', href: '/cartas', icon: Mail },
     {
       name: 'Fichas Tecnicas',
       href: '/technical-sheets',

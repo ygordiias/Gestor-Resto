@@ -190,6 +190,10 @@ export function startAutoRefresh({ onExpired } = {}) {
   };
 }
 
+// Página que o cliente abre pelo QR da carta. Sessão vencida neste celular não
+// pode levar o cliente para o login.
+export const naCartaPublica = () => /^\/carta(\/|$)/i.test(window.location.pathname || '');
+
 // Para onde vai quem perdeu a sessão: o tablet fixo volta para /ativar (código
 // novo do superadmin); as pessoas, para /login.
 export function paginaDeEntrada() {

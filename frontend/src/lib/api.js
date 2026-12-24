@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { abrirCriarPin } from './autorizacao';
-import { clearSession, hasRefreshToken, paginaDeEntrada, refreshSession } from './session';
+import { clearSession, hasRefreshToken, naCartaPublica, paginaDeEntrada, refreshSession } from './session';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API_URL = `${BACKEND_URL}/api`;
@@ -58,7 +58,7 @@ api.interceptors.response.use(
       const url = error.config?.url || '';
       const isAuthEndpoint = url.includes('/auth/login') || url.includes('/auth/refresh');
       const goLogin = () => {
-        if (!isAuthEndpoint && path !== '/login' && path !== '/ativar') {
+        if (!isAuthEndpoint && path !== '/login' && path !== '/ativar' && !naCartaPublica()) {
           const destino = paginaDeEntrada();
           clearSession();
           window.location.href = destino;

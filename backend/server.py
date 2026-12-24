@@ -55,6 +55,7 @@ import delivery_zones
 import product_options
 import sobre
 import cmv
+from cartas_emaus import criar_router_cartas, preparar_cartas
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -142,6 +143,10 @@ async def startup_validate_db():
         # Índices de vendas, pagamentos, notas e caixa (db_indexes.py).
         # Uma falha só fica no log: não derruba o servidor.
         await db_indexes.ensure_indexes(db, logger)
+
+        # Cartas aos de EMAÚS (cartas_emaus.py): índices, chave e as 300 cartas. Não levanta
+        # erro: se falhar, fica no log e o módulo tenta de novo no primeiro uso.
+        await preparar_cartas(db)
 
         # Telefone e endereço vencidos (90 dias, retencao.py). Roda em segundo plano.
         _background_tasks["retencao"] = asyncio.create_task(retencao.rodar_sempre(lambda: db, logger))
@@ -6361,6 +6366,8 @@ nostfood.register(api_router, app, sys.modules[__name__])
 
 # Registrar todas as rotas na aplicação
 app.include_router(api_router)
+# Cartas aos de EMAÚS: /api/public/cartas/* (sem login) e /api/cartas/* (equipe)
+app.include_router(criar_router_cartas(db, get_current_user), prefix="/api")
 app.add_middleware(
     CORSMiddleware,
     # Token vai no cabeçalho Authorization (não em cookie): sem credentials.
