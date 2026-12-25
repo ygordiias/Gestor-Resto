@@ -33,13 +33,13 @@ const ESTADOS = {
   aguardando: {
     icone: "ampulheta",
     palavra: "Aguardando",
-    texto: "Guarde sua carta: retire de 1 a 15 de janeiro.",
+    texto: "Guarde sua carta: retire de 25 de dezembro a 15 de janeiro.",
     podeUsar: true,
   },
   valida: {
     icone: "certo",
     palavra: "Válida",
-    texto: "Traga esta carta à loja até 15 de janeiro e retire seu drink.",
+    texto: "Traga esta carta à loja até 15 de janeiro e retire seu drink. Já está valendo!",
     podeUsar: true,
   },
   usada: {
@@ -326,8 +326,12 @@ export default function CartaPublicaPage({ api }) {
           {info.podeUsar && (
             <section className="cem-lista mt-6 pl-4">
               <h2 className="text-xl font-bold leading-snug">Vale 1 drink sem álcool</h2>
+              {/* As cartas foram impressas com "1 a 15 de janeiro"; o prazo foi antecipado depois. */}
+              <p className="mt-2 text-lg font-bold leading-snug">
+                O papel diz janeiro, mas adiantamos o presente: sua carta vale desde 25 de dezembro!
+              </p>
               <ul className="mt-2 space-y-2 text-lg leading-snug">
-                <li>Retire na loja, de 1 a 15 de janeiro de 2027.</li>
+                <li>Retire na loja, de 25 de dezembro de 2026 a 15 de janeiro de 2027.</li>
                 <li>Traga a carta original, em papel. Foto ou cópia não vale.</li>
                 <li>É 1 drink por CPF, mesmo com mais de uma carta.</li>
                 <li>O CPF é pedido só na loja. Esta página não pede nenhum dado seu.</li>
@@ -360,7 +364,13 @@ export default function CartaPublicaPage({ api }) {
         </div>
       </main>
 
-      <footer className="mx-auto mt-5 w-full max-w-md px-1 pb-4">
+      <footer className="mx-auto mt-5 w-full max-w-md space-y-3 px-1 pb-4">
+        <a className="cem-botao cem-botao--claro" href="/pedir">
+          <span>
+            Peça pelo site
+            <span className="block text-base font-normal">Escolha seu lanche no cardápio do EMAÚS.</span>
+          </span>
+        </a>
         <a
           className="cem-botao cem-botao--claro"
           href={linkWhatsApp(numero)}

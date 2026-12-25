@@ -12,7 +12,7 @@ const INTENCOES = {
   origem_nome: 'origem do nome', ingredientes: 'ingredientes', preco: 'preço', cardapio: 'cardápio',
   horario: 'horário', recomendacao: 'recomendação', bebidas: 'bebidas', batata: 'batata', pedido: 'pedido',
   humano: 'atendente humano', reserva: 'reserva', pagamento: 'pagamento', confirmacao: 'confirmação', status_pedido: 'status do pedido', cartao: 'cartão', acolhimento: 'acolhimento', despedida: 'despedida',
-  saudacao: 'saudação', lanche_nao_encontrado: 'lanche não encontrado', fora_do_escopo: 'fora do escopo',
+  saudacao: 'saudação', lanche_nao_encontrado: 'lanche não encontrado', promocao: 'promoção', fora_do_escopo: 'fora do escopo',
 };
 
 const errorText = e => {

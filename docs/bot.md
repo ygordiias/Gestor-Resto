@@ -37,6 +37,11 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
 - **Cartão:** nunca pede nem aceita dados de cartão.
 - **Bebidas:** 0% álcool, apresentadas como diferencial. Bebida alcoólica cadastrada por engano não entra na lista.
 - **Batata de bonificação:** só em pedidos diretos (site/WhatsApp).
+- **Promoção de Natal** (carta dourada, voucher, QR da carta, drink grátis, foto na loja): responde as regras só de 25/12/2026 a 15/01/2027, no relógio de São Paulo.
+  - Em 25/12 cita também os 50% nos drinks. Antes, diz quando começa; depois, diz que terminou.
+  - O horário vem do Gestor; sem horário configurado, usa o da promoção.
+  - O bot não valida carta, não registra foto e não pede CPF: isso é com a equipe, na loja. Problema com a carta ("não aceitaram", "veio sem") vai para humano.
+  - "Quais drinks tem?" continua sendo pergunta de bebida. "Tem promoção?" só cai aqui durante o período.
 - **Links:** configuráveis na tela, num campo só. Com `https://site/pedir`, o bot manda esse link para pedidos e `https://site/reservar` para reservas. Só `https://site` também funciona (vira `/pedir`). Vazio, o bot diz "Pode pedir pelo nosso site." sem link.
 - **Não confirma nada sozinho:** pedido, pagamento e reserva nunca são confirmados pelo bot. Ele manda o link e diz que quem confirma é o site ou a equipe.
 - **Falar com uma pessoa:** em várias respostas o bot lembra que basta escrever *atendente*.

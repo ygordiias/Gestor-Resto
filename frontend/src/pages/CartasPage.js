@@ -2,11 +2,12 @@
 // Props: api (instância axios, baseURL já com /api) e usuario (objeto com `role`).
 // Dependência extra: jsqr.
 //
-// Privacidade: o CPF fica só na memória desta tela, durante o atendimento.
+// Privacidade: CPF, telefone e nome ficam só na memória desta tela, durante o atendimento.
 // Não vai para localStorage, URL nem console.
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import jsQR from "jsqr";
+import { MSG_INVALIDO, formatarTelefone, telefoneValido } from "../lib/telefone";
 
 const PERFIS_EQUIPE = ["superadmin", "admin", "cashier", "waiter", "bar"];
 const PERFIS_GERENTE = ["superadmin", "admin"];
@@ -72,7 +73,7 @@ function cpfValido(digitos) {
 // Mesmo formato que o servidor devolve: ***.456.789-**
 const mascararCpf = (d) => `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
 
-function formatarQuando(valor) {
+function formatarQuando(valor, planilha = false) {
   if (!valor) return "";
   let texto = String(valor);
   // O servidor grava em UTC; sem fuso no texto, o navegador leria como hora local.
@@ -84,11 +85,46 @@ function formatarQuando(valor) {
       timeZone: "America/Sao_Paulo",
       day: "2-digit",
       month: "2-digit",
+      ...(planilha ? { year: "numeric" } : {}),
       hour: "2-digit",
       minute: "2-digit",
     })
-    .replace(",", " às");
+    .replace(",", planilha ? "" : " às");
 }
+
+// Contato opcional do cliente. Só sai do celular se ele aceitar receber promoções.
+const CONTATO_VAZIO = { telefone: "", nome: "", aceita: false };
+const contatoAceito = (contato) => contato.aceita && contato.telefone !== "";
+const contatoInvalido = (contato) =>
+  contatoAceito(contato) && !telefoneValido(contato.telefone) ? MSG_INVALIDO : "";
+const corpoContato = (contato) => {
+  if (!contatoAceito(contato)) return {};
+  const nome = contato.nome.trim();
+  return { telefone: contato.telefone, aceita_contato: true, ...(nome ? { nome } : {}) };
+};
+const notaContato = (contato, data) => {
+  if (data?.contato_salvo === true) return { icone: "certo", texto: "Contato salvo" };
+  return contatoAceito(contato) ? { icone: "espera", texto: "O contato não foi salvo" } : null;
+};
+
+const com55 = (telefone) => {
+  const d = soDigitos(telefone);
+  return d.length > 11 ? d : `55${d}`;
+};
+
+// Planilha: texto que começa com = + - @ viraria fórmula; separador no nome criaria outra célula.
+const celulaCsv = (valor) => {
+  const texto = String(valor ?? "").replace(/[\s,;]+/g, " ").trim();
+  return `"${(/^[=+\-@＝＋－＠]/.test(texto) ? `'${texto}` : texto).replace(/"/g, '""')}"`;
+};
+const montarCsv = (contatos) =>
+  "\uFEFF" +
+  [
+    ["nome", "telefone", "origem", "data"],
+    ...contatos.map((c) => [c.nome, com55(c.telefone), c.origem, formatarQuando(c.aceito_em, true)]),
+  ]
+    .map((linha) => linha.map(celulaCsv).join(";"))
+    .join("\r\n");
 
 const diaMes = (iso) => {
   const partes = String(iso || "").match(/^\d{4}-(\d{2})-(\d{2})/);
@@ -349,7 +385,7 @@ const VISUAL = {
   },
 };
 
-function TelaCheia({ tipo, titulo, motivo, detalhe, ocupado, acoes }) {
+function TelaCheia({ tipo, titulo, motivo, detalhe, nota, ocupado, acoes }) {
   const visual = VISUAL[tipo];
   const caixa = useRef(null);
   // Um toque duplo no botão anterior não pode fechar o resultado sem ninguém ler.
@@ -397,6 +433,12 @@ function TelaCheia({ tipo, titulo, motivo, detalhe, ocupado, acoes }) {
             {motivo}
           </p>
           {detalhe && <p className="mt-3 text-lg leading-snug">{detalhe}</p>}
+          {nota && (
+            <p className="mt-4 flex items-center gap-2 text-base">
+              <Icone nome={nota.icone} className="h-4 w-4 shrink-0" />
+              {nota.texto}
+            </p>
+          )}
         </div>
         <div className="mt-8 space-y-3">
           {acoes.map((acao, indice) => (
@@ -420,16 +462,12 @@ function TelaCheia({ tipo, titulo, motivo, detalhe, ocupado, acoes }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Campo de CPF com máscara (mantém o cursor ao corrigir no meio)      */
+/* Campos com máscara (mantêm o cursor ao corrigir no meio)            */
 /* ------------------------------------------------------------------ */
 
-function CampoCpf({ valor, onMudar, desativado, invalido }) {
-  const campo = useRef(null);
+// Devolve a função que anota, no onChange, quantos dígitos há antes do cursor.
+function useCursorDaMascara(campo) {
   const cursor = useRef(null);
-
-  useEffect(() => {
-    campo.current?.focus();
-  }, []);
 
   useLayoutEffect(() => {
     if (cursor.current === null || !campo.current) return;
@@ -443,6 +481,19 @@ function CampoCpf({ valor, onMudar, desativado, invalido }) {
     campo.current.setSelectionRange(posicao, posicao);
     cursor.current = null;
   });
+
+  return ({ value, selectionStart }) => {
+    cursor.current = soDigitos(value.slice(0, selectionStart ?? value.length)).length;
+  };
+}
+
+function CampoCpf({ valor, onMudar, desativado, invalido }) {
+  const campo = useRef(null);
+  const anotarCursor = useCursorDaMascara(campo);
+
+  useEffect(() => {
+    campo.current?.focus();
+  }, []);
 
   return (
     <input
@@ -458,12 +509,88 @@ function CampoCpf({ valor, onMudar, desativado, invalido }) {
       aria-invalid={invalido}
       aria-describedby="carta-cpf-ajuda"
       onChange={(evento) => {
-        const { value, selectionStart } = evento.target;
-        cursor.current = soDigitos(value.slice(0, selectionStart ?? value.length)).length;
-        onMudar(soDigitos(value).slice(0, 11));
+        anotarCursor(evento.target);
+        onMudar(soDigitos(evento.target.value).slice(0, 11));
       }}
       className={`${CAMPO} text-center text-3xl font-bold tabular-nums`}
     />
+  );
+}
+
+// Nome e aceite só aparecem depois que o telefone começa a ser digitado:
+// quem não vai dar o número segue direto para o botão de registrar.
+function CamposContato({ contato, onMudar, erro, desativado }) {
+  const campo = useRef(null);
+  const anotarCursor = useCursorDaMascara(campo);
+
+  // Telefone recusado: volta para o campo assim que ele for liberado.
+  useEffect(() => {
+    if (erro && !desativado) campo.current?.focus();
+  }, [erro, desativado]);
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <label htmlFor="carta-telefone" className={ROTULO}>
+          WhatsApp do cliente (opcional)
+        </label>
+        <input
+          ref={campo}
+          id="carta-telefone"
+          type="text"
+          inputMode="tel"
+          autoComplete="off"
+          enterKeyHint="done"
+          placeholder="(16) 99999-9999"
+          value={contato.telefone}
+          disabled={desativado}
+          aria-invalid={Boolean(erro)}
+          onChange={(evento) => {
+            anotarCursor(evento.target);
+            const telefone = formatarTelefone(evento.target.value);
+            onMudar(telefone ? { ...contato, telefone } : CONTATO_VAZIO);
+          }}
+          className={`${CAMPO} text-xl font-bold tabular-nums`}
+        />
+      </div>
+      <Aviso>{erro && `${erro}. Se preferir, apague o número e siga sem ele.`}</Aviso>
+      {contato.telefone && (
+        <>
+          <label className="flex min-h-[56px] items-center gap-3 rounded-xl border-2 border-stone-900 bg-white p-3 text-base font-bold leading-snug">
+            <input
+              id="carta-aceita-contato"
+              type="checkbox"
+              checked={contato.aceita}
+              disabled={desativado}
+              onChange={(evento) => onMudar({ ...contato, aceita: evento.target.checked })}
+              className="h-7 w-7 shrink-0"
+            />
+            O cliente aceita receber promoções do EMAÚS no WhatsApp
+          </label>
+          {!contato.aceita && (
+            <p role="status" className="flex items-start gap-2 text-base font-semibold text-stone-800">
+              <Icone nome="espera" className="mt-0.5 h-5 w-5 shrink-0" />
+              Sem marcar a caixa, o número não será guardado. O drink sai do mesmo jeito.
+            </p>
+          )}
+          <div>
+            <label htmlFor="carta-nome" className={ROTULO}>
+              Nome do cliente (opcional)
+            </label>
+            <input
+              id="carta-nome"
+              type="text"
+              autoComplete="off"
+              maxLength={60}
+              value={contato.nome}
+              disabled={desativado}
+              onChange={(evento) => onMudar({ ...contato, nome: evento.target.value })}
+              className={`${CAMPO} text-lg`}
+            />
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -497,6 +624,8 @@ function Atendimento({ api, onEtapa, onRegistrou }) {
   const [cpf, setCpf] = useState("");
   const [drink, setDrink] = useState("");
   const [erroCpf, setErroCpf] = useState("");
+  const [contato, setContato] = useState(CONTATO_VAZIO);
+  const [erroTelefone, setErroTelefone] = useState("");
   const [resultado, setResultado] = useState(null);
 
   const trava = useRef(false);
@@ -524,16 +653,18 @@ function Atendimento({ api, onEtapa, onRegistrou }) {
   }, []);
 
   const mostrarPode = useCallback(
-    (codigo, numero, detalhe) => {
+    (codigo, numero, detalhe, nota) => {
       delete pendentes.current[codigo];
       ultimaRegistrada.current = codigo;
       setCpf("");
       setDrink("");
+      setContato(CONTATO_VAZIO);
       setResultado({
         tipo: "pode",
         titulo: "Pode entregar",
         motivo: `1 drink da carta ${tresCasas(numero)}`,
         detalhe,
+        nota,
       });
       onRegistrou();
     },
@@ -608,7 +739,7 @@ function Atendimento({ api, onEtapa, onRegistrou }) {
         if (minhaVez !== vez.current) return;
         const numero = data?.numero;
         const nome = `Carta ${tresCasas(numero)}`;
-        const inicio = diaMes(data?.inicio) || "01/01";
+        const inicio = diaMes(data?.inicio) || "25/12";
         const fim = diaMes(data?.fim) || "15/01";
         setTexto(formatarCodigo(codigo));
         if (data?.status === "valida") {
@@ -758,6 +889,9 @@ function Atendimento({ api, onEtapa, onRegistrou }) {
       );
       return;
     }
+    const problema = contatoInvalido(contato);
+    setErroTelefone(problema);
+    if (problema) return;
     trava.current = true;
     const minhaVez = vez.current;
     const { codigo, numero } = carta;
@@ -766,12 +900,17 @@ function Atendimento({ api, onEtapa, onRegistrou }) {
     setErroCpf("");
     document.activeElement?.blur?.();
     try {
-      const corpo = { codigo, cpf };
+      const corpo = { codigo, cpf, ...corpoContato(contato) };
       if (drink.trim()) corpo.drink = drink.trim();
       const { data } = await api.post("/cartas/resgatar", corpo, { timeout: ESPERA_MS });
       if (minhaVez !== vez.current) return;
       if (data?.ok !== true) throw new Error("resposta inesperada");
-      mostrarPode(codigo, data.numero ?? numero, `CPF ${data.cpf_mascarado || mascarado} registrado`);
+      mostrarPode(
+        codigo,
+        data.numero ?? numero,
+        `CPF ${data.cpf_mascarado || mascarado} registrado`,
+        notaContato(contato, data)
+      );
     } catch (erro) {
       if (minhaVez !== vez.current) return;
       const falha = lerErro(erro);
@@ -781,6 +920,8 @@ function Atendimento({ api, onEtapa, onRegistrou }) {
         mostrarEspere(codigo);
       } else if (falha.codigo === "CPF_INVALIDO") {
         setErroCpf(falha.mensagem || "CPF inválido. Confira os números com o cliente.");
+      } else if (falha.codigo === "TELEFONE_INVALIDO") {
+        setErroTelefone(MSG_INVALIDO);
       } else if (falha.codigo === "CARTA_USADA") {
         await resolverUsada(codigo, numero, minhaVez, "Esta carta já foi usada");
       } else if (falha.codigo === "CPF_JA_USOU") {
@@ -814,7 +955,9 @@ function Atendimento({ api, onEtapa, onRegistrou }) {
     setCarta(null);
     setCpf("");
     setDrink("");
+    setContato(CONTATO_VAZIO);
     setErroCpf("");
+    setErroTelefone("");
     setTexto("");
     setAviso("");
     setEtapa("ler");
@@ -945,10 +1088,19 @@ function Atendimento({ api, onEtapa, onRegistrou }) {
               }}
             />
             <p id="carta-cpf-ajuda" className="mt-1 text-base text-stone-700">
-              Vale 1 drink da carta por CPF. O bônus do post é à parte.
+              Vale 1 drink da carta por CPF. O drink do post é à parte.
             </p>
           </div>
           <Aviso>{erroCpf}</Aviso>
+          <CamposContato
+            contato={contato}
+            erro={erroTelefone}
+            desativado={ocupado}
+            onMudar={(novo) => {
+              setContato(novo);
+              setErroTelefone("");
+            }}
+          />
           <button type="submit" disabled={ocupado || !cpfValido(cpf)} className={BOTAO_ESCURO}>
             {ocupado ? "Registrando, aguarde..." : "Registrar drink"}
           </button>
@@ -984,6 +1136,7 @@ function Atendimento({ api, onEtapa, onRegistrou }) {
           titulo={resultado.titulo}
           motivo={resultado.motivo}
           detalhe={resultado.detalhe}
+          nota={resultado.nota}
           ocupado={ocupado}
           acoes={acoes}
         />
@@ -1022,7 +1175,12 @@ function Resumo({ resumo, erro, carregando, onAtualizar }) {
             </dl>
             {resumo.bonus && (
               <p className="mt-4 border-t border-stone-300 pt-4 text-base font-semibold text-stone-900">
-                Bônus do post: {resumo.bonus.registrados} registrados, {resumo.bonus.retirados} retirados
+                Drinks do post entregues: {resumo.bonus.entregues}
+              </p>
+            )}
+            {typeof resumo.contatos === "number" && (
+              <p className="mt-4 border-t border-stone-300 pt-4 text-base font-semibold text-stone-900">
+                Contatos de WhatsApp salvos: {resumo.contatos}
               </p>
             )}
           </section>
@@ -1336,78 +1494,70 @@ function Gerente({ api, resumo, onFeito }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Bônus: postou foto com a localização no dia 25/12 = +1 drink        */
+/* Bônus: postou foto na loja, com a localização e marcando = 1 drink  */
 /* ------------------------------------------------------------------ */
 
-const BONUS = {
-  registrar: {
-    aba: "Registrar post",
-    explicacao: "Veja o post do cliente com a localização do EMAÚS. Depois registre o CPF.",
-    botao: "Salvar bônus",
-  },
-  retirar: {
-    aba: "Entregar bônus",
-    explicacao: "Retirada de 28/12 a 03/01, só com o CPF. Não precisa da carta.",
-    botao: "Liberar drink do bônus",
-  },
-};
-
 function Bonus({ api, gerente, onFeito }) {
-  const [acao, setAcao] = useState("registrar");
   const [cpf, setCpf] = useState("");
   const [viu, setViu] = useState(false);
   const [erroCpf, setErroCpf] = useState("");
+  const [contato, setContato] = useState(CONTATO_VAZIO);
+  const [erroTelefone, setErroTelefone] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [resultado, setResultado] = useState(null);
   const [cpfEstorno, setCpfEstorno] = useState("");
   const [motivo, setMotivo] = useState("");
   const trava = useRef(false);
-  const semResposta = useRef(new Set()); // retiradas sem resposta; só em memória
-  const t = BONUS[acao];
+  const semResposta = useRef(new Set()); // registros sem resposta; só em memória
 
   const limpar = () => {
     setCpf("");
     setViu(false);
+    setContato(CONTATO_VAZIO);
     setErroCpf("");
+    setErroTelefone("");
     setResultado(null);
   };
 
   const enviar = async (evento) => {
     evento?.preventDefault();
-    if (trava.current || !cpfValido(cpf)) return;
+    if (trava.current || !viu || !cpfValido(cpf)) return;
+    const problema = contatoInvalido(contato);
+    setErroTelefone(problema);
+    if (problema) return;
     trava.current = true;
     setOcupado(true);
     setErroCpf("");
     document.activeElement?.blur?.();
     const mascarado = mascararCpf(cpf);
-    const retirar = acao === "retirar";
     try {
-      const { data } = await api.post(`/cartas/bonus/${acao}`, { cpf }, { timeout: ESPERA_MS });
+      const corpo = { cpf, ...corpoContato(contato) };
+      const { data } = await api.post("/cartas/bonus/registrar", corpo, { timeout: ESPERA_MS });
       if (data?.ok !== true) throw new Error("resposta inesperada");
       semResposta.current.delete(cpf);
-      setResultado(
-        retirar
-          ? { tipo: "pode", titulo: "Pode entregar", motivo: "1 drink do bônus do post", detalhe: `CPF ${mascarado}` }
-          : {
-              tipo: "pode",
-              titulo: "Bônus salvo",
-              motivo: "Volte de 28/12 a 03/01 e informe o CPF",
-              detalhe: `Não entregue o drink do bônus hoje. CPF ${mascarado}`,
-            }
-      );
+      setResultado({
+        tipo: "pode",
+        titulo: "Pode entregar",
+        motivo: "1 drink do post",
+        detalhe: `CPF ${mascarado}`,
+        nota: notaContato(contato, data),
+      });
       onFeito();
     } catch (erro) {
       const falha = lerErro(erro);
       if (falha.incerto) {
-        if (retirar) semResposta.current.add(cpf);
+        semResposta.current.add(cpf);
         setResultado({
           tipo: "espere",
           titulo: "Espere",
           motivo: "A conexão falhou. Não sabemos se foi gravado.",
-          detalhe: retirar ? "Tente de novo antes de entregar o drink." : "Tente de novo.",
+          detalhe: "Tente de novo antes de entregar o drink.",
         });
       } else if (falha.codigo === "CPF_INVALIDO") {
         setErroCpf(falha.mensagem);
+        setResultado(null);
+      } else if (falha.codigo === "TELEFONE_INVALIDO") {
+        setErroTelefone(MSG_INVALIDO);
         setResultado(null);
       } else if (falha.codigo === "BONUS_JA_USADO" && semResposta.current.has(cpf)) {
         setResultado({
@@ -1424,11 +1574,7 @@ function Bonus({ api, gerente, onFeito }) {
             : falha.mensagem || "O sistema recusou. Chame o gerente.";
         setResultado({
           tipo: "nao",
-          titulo: retirar
-            ? "Não entregar"
-            : falha.codigo === "BONUS_JA_REGISTRADO"
-              ? "Já tem bônus"
-              : "Não salvou",
+          titulo: "Não entregar",
           motivo: mensagem,
         });
       }
@@ -1440,33 +1586,15 @@ function Bonus({ api, gerente, onFeito }) {
 
   return (
     <div className="space-y-6">
-      <div role="group" aria-label="O que fazer" className="flex gap-2">
-        {Object.entries(BONUS).map(([chave, item]) => (
-          <button
-            key={chave}
-            type="button"
-            disabled={ocupado}
-            aria-pressed={acao === chave}
-            onClick={() => {
-              limpar();
-              setAcao(chave);
-            }}
-            className={`min-h-[56px] flex-1 rounded-xl border-2 border-stone-900 px-2 text-lg font-bold ${
-              acao === chave ? "bg-stone-900 text-white underline underline-offset-4" : "bg-white"
-            }`}
-          >
-            {item.aba}
-          </button>
-        ))}
-      </div>
       <form onSubmit={enviar} className="space-y-4" noValidate>
-        <p className="text-lg font-semibold text-stone-900">{t.explicacao}</p>
+        <p className="text-lg font-semibold text-stone-900">
+          O cliente postou foto aqui na loja, com a localização, e marcou o EMAÚS? Ganha 1 drink na hora.
+        </p>
         <div>
           <label htmlFor="carta-cpf" className={ROTULO}>
             CPF do cliente
           </label>
           <CampoCpf
-            key={acao}
             valor={cpf}
             desativado={ocupado}
             invalido={Boolean(erroCpf)}
@@ -1480,34 +1608,41 @@ function Bonus({ api, gerente, onFeito }) {
             }}
           />
           <p id="carta-cpf-ajuda" className="mt-1 text-base text-stone-700">
-            Vale 1 bônus por CPF, além do drink da carta.
+            Vale 1 drink do post por CPF, de 25/12 a 15/01, além do drink da carta.
           </p>
         </div>
         <Aviso>{erroCpf}</Aviso>
-        {acao === "registrar" && (
-          <label className="flex min-h-[56px] items-center gap-3 rounded-xl border-2 border-stone-900 bg-white p-3 text-lg font-bold">
-            <input
-              type="checkbox"
-              checked={viu}
-              disabled={ocupado}
-              onChange={(evento) => setViu(evento.target.checked)}
-              className="h-7 w-7 shrink-0"
-            />
-            Vi o post com a localização
-          </label>
-        )}
+        <CamposContato
+          contato={contato}
+          erro={erroTelefone}
+          desativado={ocupado}
+          onMudar={(novo) => {
+            setContato(novo);
+            setErroTelefone("");
+          }}
+        />
+        <label className="flex min-h-[56px] items-center gap-3 rounded-xl border-2 border-stone-900 bg-white p-3 text-lg font-bold">
+          <input
+            type="checkbox"
+            checked={viu}
+            disabled={ocupado}
+            onChange={(evento) => setViu(evento.target.checked)}
+            className="h-7 w-7 shrink-0"
+          />
+          Vi o post com localização e marcação
+        </label>
         <button
           type="submit"
-          disabled={ocupado || !cpfValido(cpf) || (acao === "registrar" && !viu)}
+          disabled={ocupado || !cpfValido(cpf) || !viu}
           className={BOTAO_ESCURO}
         >
-          {ocupado ? "Enviando, aguarde..." : t.botao}
+          {ocupado ? "Registrando, aguarde..." : "Registrar drink do post"}
         </button>
       </form>
-      {gerente && acao === "retirar" && (
+      {gerente && (
         <AcaoGerente
-          titulo="Desfazer retirada do bônus"
-          explicacao="Use quando o bônus foi registrado como retirado e o drink não foi entregue."
+          titulo="Desfazer drink do post"
+          explicacao="Use quando o drink do post foi registrado e não foi entregue."
           botao="Conferir antes de desfazer"
           onFeito={onFeito}
           limpar={() => {
@@ -1519,15 +1654,15 @@ function Bonus({ api, gerente, onFeito }) {
             if (motivo.trim().length < 3) return { erro: "Escreva o motivo." };
             return {
               dados: { cpf: cpfEstorno, motivo: motivo.trim() },
-              pergunta: `Desfazer a retirada do CPF ${mascararCpf(cpfEstorno)}?`,
-              efeito: "O bônus deste CPF volta a valer um drink.",
-              confirmar: "Sim, desfazer retirada",
+              pergunta: `Desfazer o drink do post do CPF ${mascararCpf(cpfEstorno)}?`,
+              efeito: "Este CPF volta a poder ganhar o drink do post.",
+              confirmar: "Sim, desfazer",
             };
           }}
           enviar={async (dados) => {
             const { data } = await api.post("/cartas/bonus/estornar", dados, { timeout: ESPERA_MS });
             if (data?.ok !== true) throw new Error("resposta inesperada");
-            return "Retirada desfeita. O bônus voltou a valer.";
+            return "Desfeito. Este CPF pode ganhar de novo.";
           }}
           campos={
             <>
@@ -1557,6 +1692,7 @@ function Bonus({ api, gerente, onFeito }) {
           titulo={resultado.titulo}
           motivo={resultado.motivo}
           detalhe={resultado.detalhe}
+          nota={resultado.nota}
           ocupado={ocupado}
           acoes={
             resultado.tipo === "espere" && !resultado.final
@@ -1573,6 +1709,234 @@ function Bonus({ api, gerente, onFeito }) {
           }
         />
       )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Contatos: quem aceitou receber promoções no WhatsApp                */
+/* ------------------------------------------------------------------ */
+
+function Contatos({ api, onFeito }) {
+  const [contatos, setContatos] = useState(null);
+  const [aviso, setAviso] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [remover, setRemover] = useState(null); // telefone aguardando confirmação
+  const [copiaManual, setCopiaManual] = useState("");
+  const vivo = useRef(true);
+  const trava = useRef(false);
+  const confirmacao = useRef(null);
+
+  const carregar = useCallback(async () => {
+    setOcupado(true);
+    try {
+      const { data } = await api.get("/cartas/contatos", { timeout: ESPERA_MS });
+      if (!Array.isArray(data?.contatos)) throw new Error("resposta inesperada");
+      if (vivo.current) setContatos(data.contatos);
+      return true;
+    } catch (erro) {
+      if (vivo.current) {
+        setAviso({
+          tipo: "errado",
+          texto: lerErro(erro).mensagem || "Não consegui carregar os contatos. Veja a internet e tente de novo.",
+        });
+      }
+      return false;
+    } finally {
+      if (vivo.current) setOcupado(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    vivo.current = true;
+    carregar();
+    return () => {
+      vivo.current = false;
+    };
+  }, [carregar]);
+
+  useEffect(() => {
+    if (remover) confirmacao.current?.focus();
+  }, [remover]);
+
+  const baixar = () => {
+    const endereco = URL.createObjectURL(
+      new Blob([montarCsv(contatos)], { type: "text/csv;charset=utf-8" })
+    );
+    const link = document.createElement("a");
+    link.href = endereco;
+    link.download = "contatos-emaus.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(endereco), 10000);
+  };
+
+  const copiar = async () => {
+    const numeros = contatos.map((c) => com55(c.telefone)).join("\n");
+    try {
+      await navigator.clipboard.writeText(numeros);
+      if (!vivo.current) return;
+      setCopiaManual("");
+      setAviso({
+        tipo: "certo",
+        texto: contatos.length === 1 ? "1 número copiado." : `${contatos.length} números copiados.`,
+      });
+    } catch {
+      if (!vivo.current) return;
+      setCopiaManual(numeros);
+      setAviso({ tipo: "errado", texto: "O navegador não deixou copiar. Selecione os números abaixo e copie." });
+    }
+  };
+
+  const confirmarRemocao = async () => {
+    if (trava.current) return;
+    trava.current = true;
+    setOcupado(true);
+    setCopiaManual("");
+    let novo;
+    try {
+      const { data } = await api.post(
+        "/cartas/contatos/remover",
+        { telefone: remover },
+        { timeout: ESPERA_MS }
+      );
+      if (data?.ok !== true) throw new Error("resposta inesperada");
+      novo = { tipo: "certo", texto: "Contato removido." };
+    } catch (erro) {
+      const falha = lerErro(erro);
+      if (falha.codigo === "CONTATO_NAO_EXISTE") {
+        novo = { tipo: "certo", texto: "Este contato já tinha sido removido." };
+      } else if (falha.incerto) {
+        novo = {
+          tipo: "errado",
+          texto: "A conexão falhou e não sabemos se foi removido. Atualize a lista e confira.",
+        };
+      } else {
+        novo = { tipo: "errado", texto: falha.mensagem || "O sistema recusou. Nada foi removido." };
+      }
+    }
+    trava.current = false;
+    if (!vivo.current) return;
+    setRemover(null);
+    setAviso(novo);
+    if (novo.tipo === "certo") {
+      setContatos((lista) => lista.filter((c) => c.telefone !== remover));
+      onFeito();
+    }
+    setOcupado(false);
+  };
+
+  return (
+    <div className="space-y-5">
+      {contatos && (
+        <section className="space-y-3 rounded-2xl border-2 border-stone-900 bg-white p-5">
+          <div>
+            <p className="text-base font-bold text-stone-700">Contatos salvos</p>
+            <p className="text-6xl font-black tabular-nums text-stone-900">{contatos.length}</p>
+            <p className="mt-1 text-base text-stone-700">
+              Só quem aceitou receber promoções. Se alguém pedir para sair, remova aqui.
+            </p>
+          </div>
+          <button type="button" disabled={!contatos.length} onClick={baixar} className={BOTAO_ESCURO}>
+            Baixar planilha (CSV)
+          </button>
+          <button type="button" disabled={!contatos.length} onClick={copiar} className={BOTAO_CLARO}>
+            Copiar números
+          </button>
+        </section>
+      )}
+      <Aviso tipo={aviso?.tipo}>{aviso?.texto}</Aviso>
+      {copiaManual && (
+        <textarea
+          readOnly
+          rows={5}
+          aria-label="Números para copiar"
+          value={copiaManual}
+          onFocus={(evento) => evento.target.select()}
+          className={`${CAMPO} text-base tabular-nums`}
+        />
+      )}
+      {contatos?.length === 0 && (
+        <p className="text-base text-stone-700">Nenhum contato salvo ainda.</p>
+      )}
+      {contatos?.length > 0 && (
+        <ul className="divide-y divide-stone-300 rounded-2xl border border-stone-400 bg-white">
+          {contatos.map((c) => (
+            <li key={c.telefone} className="p-4">
+              <div className="flex items-center gap-3">
+                <span className="min-w-0 flex-1 text-base text-stone-800">
+                  <span className="block text-lg font-bold tabular-nums text-stone-900">
+                    {formatarTelefone(c.telefone)}
+                  </span>
+                  {c.nome && <span className="block break-words">{c.nome}</span>}
+                  <span className="block text-sm text-stone-600">
+                    {[c.origem === "post" ? "Post" : "Carta", formatarQuando(c.aceito_em)]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </span>
+                </span>
+                {remover !== c.telefone && (
+                  <button
+                    type="button"
+                    disabled={ocupado}
+                    aria-label={`Remover ${formatarTelefone(c.telefone)}`}
+                    onClick={() => {
+                      setAviso(null);
+                      setRemover(c.telefone);
+                    }}
+                    className="min-h-[48px] shrink-0 rounded-xl border-2 border-stone-900 bg-white px-3 text-base font-bold focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-500"
+                  >
+                    Remover
+                  </button>
+                )}
+              </div>
+              {remover === c.telefone && (
+                <div
+                  ref={confirmacao}
+                  tabIndex={-1}
+                  role="group"
+                  aria-label="Confirmação"
+                  className="mt-3 space-y-3 rounded-xl border-4 border-stone-900 bg-amber-100 p-4 focus:outline-none"
+                >
+                  <p className="text-xl font-black text-stone-900">Remover este contato?</p>
+                  <p className="text-base text-stone-900">
+                    O número sai da lista. Não dá para desfazer. O drink registrado não muda.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={ocupado}
+                    onClick={() => setRemover(null)}
+                    className={BOTAO_CLARO}
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={ocupado}
+                    onClick={confirmarRemocao}
+                    className={BOTAO_ESCURO}
+                  >
+                    {ocupado ? "Removendo..." : "Sim, remover"}
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        disabled={ocupado}
+        onClick={async () => {
+          setRemover(null);
+          setCopiaManual("");
+          if (await carregar()) setAviso(null);
+        }}
+        className={BOTAO_CLARO}
+      >
+        {ocupado ? "Aguarde..." : "Atualizar lista"}
+      </button>
     </div>
   );
 }
@@ -1632,7 +1996,12 @@ export default function CartasPage({ api, usuario }) {
     ["ler", "Ler carta"],
     ["bonus", "Bônus"],
     ["resumo", "Resumo"],
-    ...(gerente ? [["gerente", "Gerente"]] : []),
+    ...(gerente
+      ? [
+          ["gerente", "Gerente"],
+          ["contatos", "Contatos"],
+        ]
+      : []),
   ];
 
   return (
@@ -1641,7 +2010,7 @@ export default function CartasPage({ api, usuario }) {
         <h1 className="text-2xl font-black">Carta aos de EMAÚS</h1>
         {/* No meio de um atendimento as abas somem, para ninguém perder o CPF digitado. */}
         {(aba !== "ler" || etapa === "ler") && (
-          <nav aria-label="Seções" className="mt-3 flex gap-2">
+          <nav aria-label="Seções" className="mt-3 flex flex-wrap gap-2">
             {abas.map(([chave, nome]) => (
               <button
                 key={chave}
@@ -1651,7 +2020,7 @@ export default function CartasPage({ api, usuario }) {
                   setAba(chave);
                   if (chave !== "ler") atualizarResumo();
                 }}
-                className={`min-h-[48px] flex-1 rounded-xl border-2 border-stone-900 px-2 text-base font-bold focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-500 ${
+                className={`min-h-[48px] flex-1 basis-[30%] rounded-xl border-2 border-stone-900 px-2 text-base font-bold focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-500 ${
                   aba === chave ? "bg-stone-900 text-white underline underline-offset-4" : "bg-white"
                 }`}
               >
@@ -1676,6 +2045,7 @@ export default function CartasPage({ api, usuario }) {
           {aba === "gerente" && gerente && (
             <Gerente api={api} resumo={resumo} onFeito={atualizarResumo} />
           )}
+          {aba === "contatos" && gerente && <Contatos api={api} onFeito={atualizarResumo} />}
         </div>
       </div>
     </main>

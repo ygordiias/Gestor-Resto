@@ -17,7 +17,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from mongomock_motor import AsyncMongoMockClient
-from pymongo.errors import OperationFailure
+from pymongo.errors import DuplicateKeyError, OperationFailure
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cartas_emaus as ce  # noqa: E402
@@ -132,7 +132,7 @@ async def test_cpf_com_e_sem_pontuacao_sao_o_mesmo(amb):
     r = await amb.resgatar(cpf=CPF_PONTUADO, drink="Soda")
     assert r.status_code == 200
     assert r.json() == {"ok": True, "numero": 1, "cpf_mascarado": "***.982.247-**",
-                        "em": "2027-01-02T23:00:00Z"}
+                        "em": "2027-01-02T23:00:00Z", "contato_salvo": False}
     assert_erro(await amb.resgatar(CODIGOS[1], CPF), 409, "CPF_JA_USOU")
 
 
@@ -164,17 +164,17 @@ async def test_cpf_completo_ausente_do_banco_das_respostas_e_do_log(amb, caplog)
 # ------------------------------------------------------------ período
 
 @pytest.mark.parametrize("agora, status", [
-    ("2026-12-31T23:59:59.999-03:00", "aguardando"),
-    ("2027-01-01T00:00:00-03:00", "valida"),
+    ("2026-12-24T23:59:59.999-03:00", "aguardando"),
+    ("2026-12-25T02:59:59+00:00", "aguardando"),
+    ("2026-12-25T03:00:00+00:00", "valida"),
+    ("2026-12-28T20:00:00-03:00", "valida"),
     ("2027-01-16T01:59:59.999-03:00", "valida"),
-    ("2027-01-16T02:00:00-03:00", "encerrada"),
-    ("2027-01-01T02:59:59+00:00", "aguardando"),
-    ("2027-01-01T03:00:00+00:00", "valida")])
+    ("2027-01-16T02:00:00-03:00", "encerrada")])
 async def test_limites_do_periodo(amb, agora, status):
     amb.agora = datetime.fromisoformat(agora)
     r = await amb.status()
     assert r.json() == {"numero": 1, "status": status,
-                        "inicio": "2027-01-01", "fim": "2027-01-15"}
+                        "inicio": "2026-12-25", "fim": "2027-01-15"}
     r = await amb.resgatar()
     if status == "valida":
         assert r.status_code == 200
@@ -466,7 +466,7 @@ async def test_resposta_publica_sem_cpf(amb):
     await amb.resgatar()
     r = await amb.status()
     assert r.json() == {"numero": 1, "status": "usada",
-                        "inicio": "2027-01-01", "fim": "2027-01-15"}
+                        "inicio": "2026-12-25", "fim": "2027-01-15"}
     assert "982" not in r.text and "cpf" not in r.text.lower()
     assert r.headers["cache-control"] == "no-store"
 
@@ -529,75 +529,228 @@ async def test_seed_por_arquivo(tmp_path):
 # ---------------------------------------------------------------- bônus do post
 
 NATAL = datetime(2026, 12, 25, 21, 0, tzinfo=ce.BRASILIA)
-SEMANA = datetime(2026, 12, 29, 20, 0, tzinfo=ce.BRASILIA)
 
 
-def bonus(a, acao, cpf=CPF, **extra):
+def bonus(a, acao="registrar", cpf=CPF, **extra):
     return a.http.post(f"/cartas/bonus/{acao}", json={"cpf": cpf, **extra})
 
 
-async def test_bonus_nao_gasta_a_carta_e_e_um_por_cpf(amb):
+async def test_bonus_e_na_hora_um_por_cpf_e_nao_gasta_a_carta(amb):
     amb.agora = NATAL
-    assert (await bonus(amb, "registrar")).status_code == 200
-    assert_erro(await bonus(amb, "registrar", CPF_PONTUADO), 409, "BONUS_JA_REGISTRADO")
-    assert_erro(await bonus(amb, "retirar"), 409, "FORA_DO_PERIODO")
-    amb.agora = SEMANA
-    assert (await bonus(amb, "retirar")).status_code == 200
-    assert_erro(await bonus(amb, "retirar"), 409, "BONUS_JA_USADO")
-    assert_erro(await bonus(amb, "retirar", CPFS[1]), 404, "BONUS_NAO_EXISTE")
+    r = await bonus(amb)
+    assert r.status_code == 200 and r.json() == {
+        "ok": True, "cpf_mascarado": "***.982.247-**", "contato_salvo": False}
     amb.agora = DENTRO
+    r = await bonus(amb, cpf=CPF_PONTUADO)
+    assert_erro(r, 409, "BONUS_JA_USADO")
+    assert "25/12 às 21:00, por Ana" in r.json()["detail"]["mensagem"]
     assert (await amb.resgatar()).status_code == 200  # o drink da carta continua valendo
     resumo = (await amb.http.get("/cartas/resumo")).json()
-    assert resumo["bonus"] == {"registrados": 1, "retirados": 1} and resumo["usadas"] == 1
-    assert CPF not in json.dumps(await despejo(amb.real), default=str)
+    assert resumo["bonus"] == {"entregues": 1} and resumo["usadas"] == 1
+    assert CPF not in await despejo(amb.real)
 
 
 async def test_bonus_limites_do_periodo(amb):
-    amb.usuario = {"id": "g", "name": "Bia", "role": "waiter"}
     um = timedelta(seconds=1)
-    for quando, ok in [(ce.BONUS_POST_INICIO - um, 0), (ce.BONUS_POST_INICIO, 1),
-                       (ce.BONUS_POST_FIM - um, 1), (ce.BONUS_POST_FIM, 0)]:
+    for n, (quando, ok) in enumerate([(ce.INICIO - um, 0), (ce.INICIO, 1), (ce.FIM - um, 1), (ce.FIM, 0)]):
         amb.agora = quando
-        cpf = CPFS[5 + ok * int(quando == ce.BONUS_POST_INICIO)]
-        assert ((await bonus(amb, "registrar", cpf)).status_code == 200) == bool(ok), quando
-    amb.usuario = {"id": "a", "name": "Ana", "role": "admin"}
-    amb.agora = SEMANA
-    assert (await bonus(amb, "registrar", CPFS[9])).status_code == 200  # gestão registra depois
-    for quando, ok in [(ce.BONUS_INICIO - um, 0), (ce.BONUS_FIM, 0), (ce.BONUS_FIM - um, 1)]:
-        amb.agora = quando
-        assert ((await bonus(amb, "retirar", CPFS[9])).status_code == 200) == bool(ok), quando
-    amb.agora = ce.BONUS_FIM
-    assert_erro(await bonus(amb, "registrar", CPFS[8]), 409, "FORA_DO_PERIODO")
+        r = await bonus(amb, cpf=CPFS[n])
+        if ok:
+            assert r.status_code == 200
+        else:
+            assert_erro(r, 409, "FORA_DO_PERIODO")
 
 
-async def test_bonus_simultaneo_libera_um(amb):
-    amb.agora = NATAL
-    r = await asyncio.gather(*[bonus(amb, "registrar") for _ in range(20)])
-    assert sorted(x.status_code for x in r) == [200] + [409] * 19
-    amb.agora = SEMANA
-    r = await asyncio.gather(*[bonus(amb, "retirar") for _ in range(20)])
-    assert sorted(x.status_code for x in r) == [200] + [409] * 19
+async def test_bonus_simultaneo_libera_um_inclusive_depois_do_estorno(amb):
+    for _ in range(2):
+        r = await asyncio.gather(*[bonus(amb) for _ in range(20)])
+        assert sorted(x.status_code for x in r) == [200] + [409] * 19
+        assert (await bonus(amb, "estornar", motivo="engano")).status_code == 200
 
 
 async def test_bonus_perfis_cpf_e_estorno(amb):
-    amb.agora = NATAL
     amb.usuario = {"id": "k", "name": "Leo", "role": "kitchen"}
-    assert_erro(await bonus(amb, "registrar"), 403, "SEM_PERMISSAO")
+    assert_erro(await bonus(amb), 403, "SEM_PERMISSAO")
     amb.usuario = {"id": "g", "name": "Bia", "role": "waiter"}
-    assert_erro(await bonus(amb, "registrar", "11111111111"), 422, "CPF_INVALIDO")
-    assert (await bonus(amb, "registrar")).status_code == 200
-    amb.agora = SEMANA
-    assert (await bonus(amb, "retirar")).status_code == 200
+    assert_erro(await bonus(amb, cpf="11111111111"), 422, "CPF_INVALIDO")
+    assert (await bonus(amb)).status_code == 200
     assert_erro(await bonus(amb, "estornar", motivo="engano"), 403, "SEM_PERMISSAO")
     amb.usuario = {"id": "a", "name": "Ana", "role": "admin"}
     assert_erro(await bonus(amb, "estornar"), 422, "DADOS_INVALIDOS")
     assert (await bonus(amb, "estornar", motivo="engano")).status_code == 200
     assert_erro(await bonus(amb, "estornar", motivo="engano"), 409, "BONUS_NAO_USADO")
-    assert (await bonus(amb, "retirar")).status_code == 200
+    assert (await bonus(amb)).status_code == 200
 
 
 async def test_bonus_protege_a_chave_do_cpf(amb):
-    amb.agora = NATAL
-    assert (await bonus(amb, "registrar")).status_code == 200
+    assert (await bonus(amb)).status_code == 200
     await amb.real["cartas_config"].delete_many({})
     assert await ce.preparar_cartas(amb.real, SEED) is False
+
+
+# ---------------------------------------------------------------- contato (telefone)
+
+FONE = "16976048683"
+ACEITE = {"telefone": "(16) 97604-8683", "nome": "Lia", "aceita_contato": True}
+ORIGENS = pytest.mark.parametrize("origem", ["carta", "post"])
+
+
+def pedir(a, origem, n=0, **extra):
+    return (a.resgatar(CODIGOS[n], CPFS[n], **extra) if origem == "carta"
+            else bonus(a, cpf=CPFS[n], **extra))
+
+
+async def gastos(a):
+    return (await a.real.cartas_resgates.count_documents({})
+            + await a.real.cartas_bonus.count_documents({}))
+
+
+@ORIGENS
+@pytest.mark.parametrize("extra", [
+    {}, {"aceita_contato": True}, {"aceita_contato": True, "telefone": "  "},
+    {"telefone": FONE, "nome": "Lia"}, {"telefone": FONE, "aceita_contato": False},
+    {"telefone": FONE, "aceita_contato": "true"}, {"telefone": FONE, "aceita_contato": 1},
+    {"telefone": "123", "aceita_contato": False}])
+async def test_sem_telefone_ou_sem_aceite_libera_e_nao_guarda(amb, origem, extra):
+    r = await pedir(amb, origem, **extra)
+    assert r.status_code == 200 and r.json()["contato_salvo"] is False
+    assert await amb.real.cartas_contatos.count_documents({}) == 0
+    assert FONE not in await despejo(amb.real)
+
+
+@ORIGENS
+@pytest.mark.parametrize("telefone", ["123", "(00) 97604-8683", "abc", 16976048683, {"$ne": 1}])
+async def test_aceite_com_telefone_invalido_nao_gasta_nada(amb, origem, telefone):
+    r = await pedir(amb, origem, telefone=telefone, aceita_contato=True)
+    assert_erro(r, 422, "TELEFONE_INVALIDO")
+    assert await gastos(amb) == 0
+    assert await amb.real.cartas_contatos.count_documents({}) == 0
+    r = await pedir(amb, origem, **ACEITE)  # corrigiu: mesma carta e mesmo CPF valem
+    assert r.status_code == 200 and r.json()["contato_salvo"] is True
+
+
+@ORIGENS
+async def test_contato_guardado_sem_nada_do_cpf_nem_da_carta(amb, origem):
+    r = await pedir(amb, origem, **{**ACEITE, "nome": f"  Lia  {CPFS[0]} " + "x" * 80})
+    assert r.status_code == 200 and r.json()["contato_salvo"] is True
+    doc = await amb.real.cartas_contatos.find_one({})
+    assert set(doc) == {"_id", "telefone", "nome", "origem", "aceito_em", "por_id", "por_nome"}
+    assert (doc["telefone"], doc["origem"], doc["por_id"], doc["por_nome"]) == (
+        FONE, origem, "u1", "Ana")
+    assert doc["nome"].startswith("Lia [CPF removido] x") and len(doc["nome"]) == 60
+    assert ce._iso(doc["aceito_em"]) == "2027-01-02T23:00:00Z"
+    gasto = await amb.real[
+        "cartas_resgates" if origem == "carta" else "cartas_bonus"].find_one({})
+    texto = json.dumps(doc, default=str)
+    for proibido in (CPFS[0], gasto["cpf_hash"], gasto["cpf_mascarado"], SEED[0]["codigo_hash"]):
+        assert proibido not in texto
+    assert FONE not in json.dumps(gasto, default=str)
+
+
+async def test_mesmo_telefone_em_formatos_diferentes_atualiza_sem_duplicar(amb):
+    formatos = ["(16) 97604-8683", "+55 16 97604-8683", "5516976048683", FONE]
+    for i, (telefone, nome) in enumerate(zip(formatos, ["Lia", "Lia Souza", "", None])):
+        amb.agora = DENTRO + timedelta(hours=i)
+        r = await pedir(amb, "post" if i else "carta", i,
+                        telefone=telefone, nome=nome, aceita_contato=True)
+        assert r.json()["contato_salvo"] is True
+    lista = (await amb.http.get("/cartas/contatos")).json()
+    assert lista == {"total": 1, "contatos": [{
+        "telefone": FONE, "nome": "Lia Souza", "origem": "carta",
+        "aceito_em": "2027-01-03T02:00:00Z"}]}
+
+
+async def test_mesmo_telefone_ao_mesmo_tempo_nao_duplica(amb):
+    rs = await asyncio.gather(*(pedir(amb, "carta", n, **ACEITE) for n in range(20)))
+    assert all(r.status_code == 200 and r.json()["contato_salvo"] for r in rs)
+    assert await amb.real.cartas_contatos.count_documents({}) == 1
+    indices = await amb.real.cartas_contatos.index_information()
+    assert indices["telefone_1"]["unique"] is True
+
+
+async def test_disputa_no_contato_tenta_de_novo(amb):
+    async def repetida():
+        amb.db.antes.clear()
+        raise DuplicateKeyError("dup key")
+    amb.db.antes[("cartas_contatos", "update_one")] = repetida
+    assert (await pedir(amb, "carta", **ACEITE)).json()["contato_salvo"] is True
+
+
+async def test_drink_recusado_nao_guarda_contato(amb):
+    assert (await amb.resgatar()).status_code == 200
+    assert_erro(await amb.resgatar(**ACEITE), 409, "CARTA_USADA")
+    assert (await bonus(amb)).status_code == 200
+    assert_erro(await bonus(amb, **ACEITE), 409, "BONUS_JA_USADO")
+    assert await amb.real.cartas_contatos.count_documents({}) == 0
+
+
+@ORIGENS
+@pytest.mark.parametrize("erro", [
+    OperationFailure(f"falha {FONE}"), DuplicateKeyError(f"dup key {FONE}"),
+    RuntimeError(f"queda {FONE}")])
+async def test_falha_ao_guardar_contato_mantem_o_drink(amb, caplog, origem, erro):
+    caplog.set_level(logging.DEBUG)
+
+    async def falha():
+        raise erro
+    amb.db.antes[("cartas_contatos", "update_one")] = falha
+    r = await pedir(amb, origem, **ACEITE)
+    assert r.status_code == 200 and r.json()["contato_salvo"] is False
+    assert await gastos(amb) == 1
+    assert "contato não guardado" in caplog.text and FONE not in caplog.text
+
+
+async def test_indice_de_contatos_falhou_e_o_drink_sai(amb, caplog):
+    async def falha():
+        raise OperationFailure(f"E11000 dup key: {FONE}")
+    amb.db.antes[("cartas_contatos", "create_index")] = falha
+    r = await pedir(amb, "carta", **ACEITE)
+    assert r.status_code == 200 and r.json()["contato_salvo"] is True
+    assert "índice de contatos não criado" in caplog.text and FONE not in caplog.text
+
+
+@pytest.mark.parametrize("perfil, pode", [
+    ("superadmin", True), ("admin", True), ("cashier", False), ("waiter", False),
+    ("bar", False), ("kitchen", False), (None, False)])
+async def test_contatos_perfis(amb, perfil, pode):
+    assert (await pedir(amb, "carta", **ACEITE)).status_code == 200
+    amb.usuario = {"id": "x", "name": "X", "role": perfil}
+    lista = await amb.http.get("/cartas/contatos")
+    remocao = await amb.http.post("/cartas/contatos/remover", json={"telefone": FONE})
+    if pode:
+        assert lista.json()["total"] == 1 and lista.headers["cache-control"] == "no-store"
+        assert remocao.json() == {"ok": True}
+    else:
+        assert_erro(lista, 403, "SEM_PERMISSAO")
+        assert_erro(remocao, 403, "SEM_PERMISSAO")
+    assert await amb.real.cartas_contatos.count_documents({}) == (0 if pode else 1)
+
+
+async def test_contatos_ordem_resumo_e_remocao(amb):
+    for n, telefone in enumerate(["16976048683", "16976048684", "1633720000"]):
+        amb.agora = DENTRO + timedelta(minutes=n)
+        await pedir(amb, "carta", n, telefone=telefone, aceita_contato=True)
+    lista = (await amb.http.get("/cartas/contatos")).json()["contatos"]
+    assert [c["telefone"] for c in lista] == ["1633720000", "16976048684", "16976048683"]
+    assert (await amb.http.get("/cartas/resumo")).json()["contatos"] == 3
+
+    def remover(telefone):
+        return amb.http.post("/cartas/contatos/remover", json={"telefone": telefone})
+    assert (await remover("+55 (16) 97604-8683")).json() == {"ok": True}
+    assert_erro(await remover(FONE), 404, "CONTATO_NAO_EXISTE")
+    assert_erro(await remover("12"), 422, "TELEFONE_INVALIDO")
+    assert_erro(await remover(None), 422, "TELEFONE_INVALIDO")
+    assert (await amb.http.get("/cartas/resumo")).json()["contatos"] == 2
+    assert await gastos(amb) == 3  # sair da lista não mexe no drink
+
+
+async def test_telefone_fora_do_log(amb, caplog):
+    caplog.set_level(logging.DEBUG)
+    await pedir(amb, "carta", **ACEITE)
+    await pedir(amb, "post", **ACEITE)
+    await pedir(amb, "carta", 1, telefone=FONE + "99", aceita_contato=True)
+    await amb.http.get("/cartas/contatos")
+    await amb.http.post("/cartas/contatos/remover", json={"telefone": FONE})
+    assert "cartas/contatos" in caplog.text  # o log está sendo capturado
+    for trecho in (FONE, "97604-8683", "976048683"):
+        assert trecho not in caplog.text

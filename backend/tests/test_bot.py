@@ -12,6 +12,7 @@ Rodar: cd backend && python -m pytest tests/test_bot.py
 import json
 import logging
 import re
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -458,3 +459,79 @@ def test_pedir_uma_pessoa_nao_e_tratado_como_reclamacao():
         r = perguntar(mensagem)
         assert r["encaminhar_humano"] is True and "Sinto muito" not in r["texto"]
     assert "Sinto muito" in perguntar("meu pedido veio errado, quero um atendente")["texto"]
+
+
+# ------------------------------------------------------------------ promoção de Natal (carta e foto)
+SP = timezone(timedelta(hours=-3))
+NATAL = datetime(2026, 12, 25, 20, 0, tzinfo=SP)
+JANEIRO = datetime(2027, 1, 5, 20, 0, tzinfo=SP)
+FEVEREIRO = datetime(2027, 2, 1, 20, 0, tzinfo=SP)
+
+PERGUNTAS_PROMO = [
+    "como funciona a carta?", "ganhei uma carta dourada", "recebi um cartão dourado, o que é?", "tenho um voucher",
+    "o QR da carta abre um site, tá certo?", "li o qr code e agora?", "como ganho o drink grátis?",
+    "é verdade que ganha um drink?", "drink com 50% de desconto?", "tirei uma foto na loja, e agora?",
+    "se eu postar marcando vocês e marcar o emaus ganho o que?", "tem que marcar a localização?",
+    "que horas posso retirar o drink da carta?", "sou o Pedro e recebi uma carta", "posso dar a carta de presente?",
+    "qual a validade da carta?",
+]
+
+
+@pytest.mark.parametrize("mensagem", PERGUNTAS_PROMO)
+def test_promocao_responde_com_as_regras(mensagem):
+    r = perguntar(mensagem, ctx=contexto(agora=JANEIRO))
+    assert r["intencao"] == "promocao" and r["encaminhar_humano"] is False
+    for trecho in ("25/12/2026 a 15/01/2027", "1 drink sem álcool à sua escolha", "carta original", "1 por CPF",
+                   "presente", "não troca por dinheiro", "localização", "marque o EMAÚS", "mostre à equipe", "na hora",
+                   "além do da carta", "https://emaus.exemplo/cardapio"):
+        assert trecho in r["texto"], trecho
+    assert "50%" not in r["texto"]
+
+
+def test_promocao_50_por_cento_so_em_25_12_no_relogio_de_sao_paulo():
+    def texto(agora):
+        return perguntar("como funciona a carta?", ctx=contexto(agora=agora))["texto"]
+    assert "50% de desconto" in texto(NATAL) and "com ou sem carta" in texto(NATAL)
+    # 25/12 às 23:30 em São Paulo já é 26/12 em UTC.
+    assert "50%" in texto(datetime(2026, 12, 26, 2, 30, tzinfo=timezone.utc))
+    assert "50%" not in texto(datetime(2026, 12, 26, 3, 0, tzinfo=timezone.utc))
+
+
+def test_promocao_so_no_periodo():
+    antes = perguntar("como funciona a carta?", ctx=contexto(agora=datetime(2026, 12, 24, 23, 59, tzinfo=SP)))
+    assert "começa em 25/12/2026" in antes["texto"] and "50%" not in antes["texto"]
+    ultima_noite = perguntar("como funciona a carta?", ctx=contexto(agora=datetime(2027, 1, 16, 0, 30, tzinfo=SP)))
+    assert "Traga a carta original" in ultima_noite["texto"]
+    depois = perguntar("como funciona a carta?", ctx=contexto(agora=FEVEREIRO))
+    assert "terminou em 15/01/2027" in depois["texto"] and "Traga" not in depois["texto"]
+
+
+def test_promocao_mesmo_periodo_do_modulo_das_cartas():
+    import cartas_emaus
+    assert (cerebro.PROMO_INICIO, cerebro.PROMO_FIM) == (cartas_emaus.INICIO, cartas_emaus.FIM)
+
+
+def test_promocao_horario_do_gestor_e_sem_link_configurado():
+    assert "Horário: 18:00 - 23:00." in perguntar("carta", ctx=contexto(agora=JANEIRO))["texto"]
+    texto = perguntar("carta", ctx=contexto(agora=JANEIRO, horario=None, link_loja=None))["texto"]
+    assert "terça a quinta, das 19h à 0h; sexta a domingo, das 19h à 1h; segunda só delivery, das 19h à 0h" in texto and "http" not in texto
+
+
+def test_tem_promocao_sem_dizer_qual_so_no_periodo():
+    assert perguntar("tem promoção hoje?", ctx=contexto(agora=JANEIRO))["intencao"] == "promocao"
+    assert perguntar("tem alguma promoção?", ctx=contexto(agora=FEVEREIRO))["intencao"] == "fora_do_escopo"
+
+
+@pytest.mark.parametrize("agora", [NATAL, JANEIRO, FEVEREIRO])
+@pytest.mark.parametrize("mensagem,intencao", [
+    ("quais drinks vocês têm?", "bebidas"), ("tem carta de drinks?", "bebidas"), ("me manda o cardápio", "cardapio"),
+    ("vocês abrem dia 25?", "horario"), ("que horas abre?", "horario"), ("cadê meu pedido?", "status_pedido"),
+    ("quero falar com um atendente sobre a carta", "humano"), ("tenho uma reclamação da carta", "humano"),
+    ("não aceitaram minha carta", "humano"), ("meu pedido veio sem a carta", "humano"),
+    ("não recebi a carta", "humano"), ("quero marcar uma mesa pra 4", "reserva"),
+    ("qual a localização de vocês?", "fora_do_escopo"), ("me manda foto do lanche Jonas", "ingredientes"),
+    ("aceita cartão?", "pagamento"), ("manda o qr code do pix", "pagamento"), ("quem foi Pedro?", "origem_nome"),
+    ("tem batata na promoção?", "batata"), ("quero fazer um pedido", "pedido"),
+])
+def test_promocao_nao_atrapalha_o_que_ja_funcionava(mensagem, intencao, agora):
+    assert perguntar(mensagem, ctx=contexto(agora=agora))["intencao"] == intencao

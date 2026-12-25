@@ -47,3 +47,16 @@ Registro, por funcionalidade, dos dados pessoais que o Gestor guarda: o quê, on
 | Quem acessa | superadmin, admin, caixa, garçom e bar veem só a máscara. A rota pública não devolve nada sobre CPF |
 | Cuidado | A chave do HMAC fica em `cartas_config`, no mesmo banco: quem tiver cópia do banco inteiro consegue testar CPFs. Não apagar essa coleção durante a promoção |
 | Retenção | Sem limpeza automática. **Pendente:** definir quando apagar depois de 15/01/2027 |
+
+### Contatos para divulgação (`cartas_contatos`)
+
+| Item | Detalhe |
+|---|---|
+| Titular | Cliente que retirou o drink (carta ou post) e aceitou receber divulgação |
+| Dados pessoais | Telefone (só dígitos, único) e nome (opcional, até 60). Também `origem` (`carta` ou `post`), `aceito_em` e quem da equipe registrou |
+| Separação do CPF | Sem CPF, hash de CPF ou número de carta. Mas o horário e o atendente são parecidos com os do resgate: quem tiver acesso direto ao banco pode cruzar os dois registros |
+| Finalidade | **Enviar divulgação de pedidos de delivery do EMAÚS** |
+| Base legal sugerida | Consentimento (LGPD art. 7º, I) **[confirmar]**. Opcional, não é condição para o drink. Sem o sim do cliente, nada é guardado |
+| Quem acessa | Lista e remoção: superadmin e admin. A equipe das cartas vê só a quantidade. O telefone não vai para o log |
+| Como sair | A pedido do cliente, um admin remove pela rota `POST /api/cartas/contatos/remover`; o registro é apagado |
+| Retenção | Até o cliente pedir para sair. Sem limpeza automática. **Pendente:** definir prazo |

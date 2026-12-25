@@ -4,8 +4,12 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Mudado (Cartas aos de EMAÚS)
+- Prazo único de 25/12/2026 a 15/01/2027 para as cartas e para o bônus do post. O bônus sai na hora do registro, 1 por CPF; a rota `/cartas/bonus/retirar` deixou de existir.
+
 ### Adicionado (Cartas aos de EMAÚS)
-- Tela "Cartas EMAÚS" (`/cartas`) para superadmin, admin, caixa, garçom e bar: lê o QR com a câmera ou o código digitado e registra 1 drink por carta e por CPF, de 01/01 a 15/01/2027. Bônus do post de 25/12 com retirada de 28/12 a 03/01. Admin desfaz resgate e anula ou reativa faixas.
+- API: telefone e nome opcionais no registro da carta e do post, guardados só com o aceite do cliente, em `cartas_contatos` (sem CPF), para divulgação do delivery. Não impede o drink. Admin lista e remove contatos; o resumo mostra a quantidade.
+- Tela "Cartas EMAÚS" (`/cartas`) para superadmin, admin, caixa, garçom e bar: lê o QR com a câmera ou o código digitado e registra 1 drink por carta e por CPF. Admin desfaz resgate e anula ou reativa faixas.
 - Página pública `/carta/:codigo`, aberta pelo QR da carta sem login. Sessão vencida no aparelho não manda o cliente para o login.
 
 ### Mudado (autorização com PIN)
