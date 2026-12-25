@@ -32,10 +32,17 @@ Anulação feita na faixa errada se desfaz com /cartas/reativar. Cada carta guar
 
 Bônus do post
 -------------
-Quem vem à loja em 25/12 e posta foto com a localização ganha +1 drink, retirado de 28/12 a
-03/01. É à parte da carta: não gasta a carta nem o CPF dela. `cartas_bonus` tem um documento
-por CPF (índice único); a retirada é uma única escrita condicional (`retirado: False`).
-A equipe registra só em 25/12; a gestão pode registrar depois, até o fim da retirada.
+Quem vem à loja, posta foto com a localização e marca o EMAÚS ganha 1 drink na hora, no mesmo
+prazo das cartas (25/12 a 15/01). É à parte da carta: não gasta a carta nem o CPF dela.
+`cartas_bonus` tem um documento por CPF (índice único); registrar já é entregar. O estorno
+marca `retirado: False`, e o próximo registro reaproveita o documento com escrita condicional.
+
+Contato para divulgação
+-----------------------
+Telefone é opcional e só é guardado com `aceita_contato: true`. Fica em `cartas_contatos`, sem
+CPF, sem hash e sem número de carta. É gravado depois do drink liberado: se falhar, o drink
+continua valendo e a resposta traz `contato_salvo: false`. O telefone nunca vai para o log
+(nem a mensagem do erro do banco, que pode trazê-lo).
 
 CPF
 ---
@@ -59,20 +66,17 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pymongo import DESCENDING
 from pymongo.errors import BulkWriteError, DuplicateKeyError, PyMongoError
 
+from telefone import normalizar as normalizar_telefone
+
 log = logging.getLogger("cartas_emaus")
 
 BRASILIA = timezone(timedelta(hours=-3))
-INICIO = datetime(2027, 1, 1, 0, 0, tzinfo=BRASILIA)
+# Prazo único: retirada das cartas e bônus do post.
+INICIO = datetime(2026, 12, 25, 0, 0, tzinfo=BRASILIA)
 # Exclusivo: cobre a madrugada do último dia de funcionamento (15/01).
 FIM = datetime(2027, 1, 16, 2, 0, tzinfo=BRASILIA)
-INICIO_TEXTO = "2027-01-01"
+INICIO_TEXTO = "2026-12-25"
 FIM_TEXTO = "2027-01-15"
-
-# Bônus do post com localização (fins exclusivos, cobrindo a madrugada).
-BONUS_POST_INICIO = datetime(2026, 12, 25, 0, 0, tzinfo=BRASILIA)
-BONUS_POST_FIM = datetime(2026, 12, 26, 3, 0, tzinfo=BRASILIA)
-BONUS_INICIO = datetime(2026, 12, 28, 0, 0, tzinfo=BRASILIA)
-BONUS_FIM = datetime(2027, 1, 4, 2, 0, tzinfo=BRASILIA)
 
 PERFIS_EQUIPE = frozenset({"superadmin", "admin", "cashier", "waiter", "bar"})
 PERFIS_GESTAO = frozenset({"superadmin", "admin"})
@@ -98,6 +102,13 @@ def _carta_nao_existe():
 
 def _carta_anulada():
     return _erro(409, "CARTA_ANULADA", "Esta carta foi anulada e não vale mais o drink.")
+
+
+def _telefone(valor):
+    try:
+        return normalizar_telefone(valor)
+    except ValueError as exc:  # a mensagem é fixa: não repete o que foi digitado
+        raise _erro(422, "TELEFONE_INVALIDO", str(exc)) from None
 
 
 def _dados_invalidos(mensagem):
@@ -273,6 +284,49 @@ async def _ler_chave(db):
     return bytes.fromhex(doc["chave"])
 
 
+async def _indice_contatos(db):
+    """Contato é acessório: sem este índice o drink continua sendo liberado."""
+    try:
+        await db["cartas_contatos"].create_index("telefone", unique=True)
+    except Exception as exc:
+        # Só o tipo: a mensagem de chave repetida traz o telefone.
+        log.error("cartas: índice de contatos não criado (%s)", type(exc).__name__)
+
+
+def _ler_contato(dados):
+    """{telefone, nome} se o cliente aceitou e informou; None se não há o que guardar."""
+    telefone = dados.get("telefone")
+    if dados.get("aceita_contato") is not True or telefone is None:
+        return None
+    if isinstance(telefone, str) and not telefone.strip():
+        return None
+    return {"telefone": _telefone(telefone), "nome": _texto(dados.get("nome"), 60) or None}
+
+
+async def _salvar_contato(db, contato, origem, usuario, momento):
+    """Chamar só depois do drink liberado. Nunca levanta erro: devolve se guardou."""
+    if not contato:
+        return False
+    por_id, por_nome = _autor(usuario)
+    muda = {"aceito_em": _utc(momento), "por_id": por_id, "por_nome": por_nome}
+    so_novo = {"origem": origem}
+    # Sem nome desta vez, mantém o que já estava guardado.
+    (muda if contato["nome"] else so_novo)["nome"] = contato["nome"]
+    for _ in range(TENTATIVAS):
+        try:
+            await db["cartas_contatos"].update_one(
+                {"telefone": contato["telefone"]},
+                {"$set": muda, "$setOnInsert": so_novo}, upsert=True)
+            return True
+        except DuplicateKeyError:
+            continue  # outro pedido criou o mesmo telefone agora: a próxima volta atualiza
+        except Exception as exc:
+            log.error("cartas: contato não guardado (%s)", type(exc).__name__)
+            return False
+    log.error("cartas: contato não guardado (disputa repetida)")
+    return False
+
+
 async def _preparar(db, seed):
     cartas = db["cartas"]
     await cartas.create_index("numero", unique=True)
@@ -282,6 +336,7 @@ async def _preparar(db, seed):
     await db["cartas_bonus"].create_index("cpf_hash", unique=True)
     await _conferir_indices(db)
     await _garantir_chave(db)
+    await _indice_contatos(db)
 
     lidas = _ler_seed(seed)
     if not lidas:
@@ -420,13 +475,14 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
             momento = relogio()
             if momento < INICIO:
                 raise _erro(409, "FORA_DO_PERIODO",
-                            "Ainda não começou: a retirada do drink é de 01/01/2027 a 15/01/2027.")
+                            "Ainda não começou: a retirada do drink é de 25/12/2026 a 15/01/2027.")
             if momento >= FIM:
                 raise _erro(409, "FORA_DO_PERIODO",
-                            "O prazo acabou: a retirada do drink foi de 01/01/2027 a 15/01/2027.")
+                            "O prazo acabou: a retirada do drink foi de 25/12/2026 a 15/01/2027.")
             cpf = limpar_cpf(dados.get("cpf"))
             if not cpf:
                 raise _erro(422, "CPF_INVALIDO", "CPF inválido. Confira os 11 números.")
+            contato = _ler_contato(dados)
 
             await _conferir_indices(db)
             cpf_hash = _hash_cpf(await _ler_chave(db), cpf)
@@ -464,8 +520,10 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
             if marcada.matched_count == 0:
                 await resgates.delete_one({"_id": resgate["_id"]})
                 raise _carta_anulada()
+        contato_salvo = await _salvar_contato(db, contato, "carta", usuario, momento)
         return {"ok": True, "numero": carta["numero"],
-                "cpf_mascarado": resgate["cpf_mascarado"], "em": _iso(em)}
+                "cpf_mascarado": resgate["cpf_mascarado"], "em": _iso(em),
+                "contato_salvo": contato_salvo}
 
     @router.get("/cartas/resumo")
     async def resumo_cartas(usuario=Depends(get_current_user)):
@@ -475,14 +533,15 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
             total = await db["cartas"].count_documents({})
             usadas = await db["cartas_resgates"].count_documents({})
             anuladas = await db["cartas"].count_documents({"anulada": True})
-            bonus = await db["cartas_bonus"].count_documents({})
-            bonus_retirados = await db["cartas_bonus"].count_documents({"retirado": True})
+            bonus_entregues = await db["cartas_bonus"].count_documents({"retirado": True})
+            contatos = await db["cartas_contatos"].count_documents({})
             ultimos = await db["cartas_resgates"].find({}).sort(
                 [("em", DESCENDING), ("_id", DESCENDING)]).limit(20).to_list(20)
         return {
             "total": total, "usadas": usadas, "anuladas": anuladas,
             "disponiveis": max(0, total - usadas - anuladas),
-            "bonus": {"registrados": bonus, "retirados": bonus_retirados},
+            "bonus": {"entregues": bonus_entregues},
+            "contatos": contatos,
             "ultimos": [{
                 "numero": r["numero"], "cpf_mascarado": r["cpf_mascarado"],
                 "drink": r.get("drink"), "por_nome": r.get("por_nome"), "em": _iso(r["em"]),
@@ -595,58 +654,33 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
         with _banco_protegido():
             await garantir_preparo()
             momento = relogio()
-            if momento < BONUS_POST_INICIO:
-                raise _erro(409, "FORA_DO_PERIODO", "O bônus do post só vale no dia 25/12.")
-            if momento >= BONUS_FIM:
-                raise _erro(409, "FORA_DO_PERIODO", "A promoção do bônus já terminou.")
-            if momento >= BONUS_POST_FIM:
-                papel = _campo(usuario, "role")
-                if getattr(papel, "value", papel) not in PERFIS_GESTAO:
-                    raise _erro(409, "FORA_DO_PERIODO",
-                                "O bônus era para posts do dia 25/12. Se o cliente postou nesse "
-                                "dia e ficou sem registro, chame o gerente.")
+            if not INICIO <= momento < FIM:
+                raise _erro(409, "FORA_DO_PERIODO",
+                            "O bônus do post vale de 25/12/2026 a 15/01/2027.")
             cpf, cpf_hash = await cpf_do_bonus(dados)
+            contato = _ler_contato(dados)
             por_id, por_nome = _autor(usuario)
+            entrega = {"retirado": True, "retirado_em": _utc(momento), "retirado_por_id": por_id,
+                       "retirado_por_nome": por_nome,
+                       "drink": _texto(dados.get("drink"), 80) or None}
             try:
                 await db["cartas_bonus"].insert_one({
-                    "cpf_hash": cpf_hash, "cpf_mascarado": mascarar_cpf(cpf),
-                    "registrado_em": _utc(momento), "registrado_por_id": por_id,
-                    "registrado_por_nome": por_nome, "retirado": False,
-                })
+                    "cpf_hash": cpf_hash, "cpf_mascarado": mascarar_cpf(cpf), **entrega})
             except DuplicateKeyError:
-                raise _erro(409, "BONUS_JA_REGISTRADO",
-                            "Este CPF já tem o bônus do post. É 1 bônus por CPF.") from None
-        return {"ok": True, "cpf_mascarado": mascarar_cpf(cpf)}
-
-    @router.post("/cartas/bonus/retirar")
-    async def retirar_bonus(request: Request, usuario=Depends(get_current_user)):
-        _exigir_perfil(usuario, PERFIS_EQUIPE)
-        dados = await corpo(request)
-        with _banco_protegido():
-            await garantir_preparo()
-            momento = relogio()
-            if not BONUS_INICIO <= momento < BONUS_FIM:
-                raise _erro(409, "FORA_DO_PERIODO",
-                            "A retirada do bônus do post é de 28/12/2026 a 03/01/2027.")
-            cpf, cpf_hash = await cpf_do_bonus(dados)
-            por_id, por_nome = _autor(usuario)
-            feito = await db["cartas_bonus"].update_one(
-                {"cpf_hash": cpf_hash, "retirado": False},
-                {"$set": {"retirado": True, "retirado_em": _utc(momento),
-                          "retirado_por_id": por_id, "retirado_por_nome": por_nome,
-                          "drink": _texto(dados.get("drink"), 80) or None}})
-            if feito.matched_count == 0:
-                bonus = await db["cartas_bonus"].find_one({"cpf_hash": cpf_hash})
-                if not bonus:
-                    raise _erro(404, "BONUS_NAO_EXISTE",
-                                "Este CPF não tem bônus do post registrado.")
-                if not bonus.get("retirado"):
-                    raise PreparoInvalido("disputa no bônus")
-                quando = _utc(bonus["retirado_em"]).astimezone(BRASILIA).strftime("%d/%m às %H:%M")
-                raise _erro(409, "BONUS_JA_USADO",
-                            f"O bônus deste CPF já foi retirado em {quando}, "
-                            f"por {bonus['retirado_por_nome']}.")
-        return {"ok": True, "cpf_mascarado": mascarar_cpf(cpf)}
+                # Só volta a valer se um gerente estornou; a condição garante um único vencedor.
+                feito = await db["cartas_bonus"].update_one(
+                    {"cpf_hash": cpf_hash, "retirado": False}, {"$set": entrega})
+                if feito.matched_count == 0:
+                    bonus = await db["cartas_bonus"].find_one({"cpf_hash": cpf_hash})
+                    if not bonus:
+                        raise PreparoInvalido("disputa no bônus") from None
+                    quando = (_utc(bonus["retirado_em"]).astimezone(BRASILIA)
+                              .strftime("%d/%m às %H:%M"))
+                    raise _erro(409, "BONUS_JA_USADO",
+                                f"Este CPF já ganhou o drink do post em {quando}, por "
+                                f"{bonus['retirado_por_nome']}. É 1 por CPF.") from None
+        contato_salvo = await _salvar_contato(db, contato, "post", usuario, momento)
+        return {"ok": True, "cpf_mascarado": mascarar_cpf(cpf), "contato_salvo": contato_salvo}
 
     @router.post("/cartas/bonus/estornar")
     async def estornar_bonus(request: Request, usuario=Depends(get_current_user)):
@@ -670,6 +704,31 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
                      "retirado_por_nome": bonus["retirado_por_nome"]}}})
             if not desfeito or desfeito.matched_count == 0:
                 raise _erro(409, "BONUS_NAO_USADO", "Este CPF não tem bônus retirado para desfazer.")
+        return {"ok": True}
+
+    # ------------------------------------------------ contatos para divulgação
+
+    @router.get("/cartas/contatos")
+    async def listar_contatos(response: Response, usuario=Depends(get_current_user)):
+        _exigir_perfil(usuario, PERFIS_GESTAO)
+        response.headers["Cache-Control"] = "no-store"
+        with _banco_protegido():
+            docs = await db["cartas_contatos"].find({}).sort(
+                [("aceito_em", DESCENDING), ("_id", DESCENDING)]).to_list(None)
+        return {"total": len(docs), "contatos": [{
+            "telefone": d["telefone"], "nome": d.get("nome"), "origem": d.get("origem"),
+            "aceito_em": _iso(d["aceito_em"]),
+        } for d in docs]}
+
+    @router.post("/cartas/contatos/remover")
+    async def remover_contato(request: Request, usuario=Depends(get_current_user)):
+        _exigir_perfil(usuario, PERFIS_GESTAO)
+        telefone = _telefone((await corpo(request)).get("telefone"))
+        with _banco_protegido():
+            # delete_many: se o índice único faltou, não sobra cópia de quem pediu para sair.
+            removido = await db["cartas_contatos"].delete_many({"telefone": telefone})
+        if removido.deleted_count == 0:
+            raise _erro(404, "CONTATO_NAO_EXISTE", "Este telefone não está na lista.")
         return {"ok": True}
 
     return router

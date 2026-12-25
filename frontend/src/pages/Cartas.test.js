@@ -32,6 +32,8 @@ test('página pública consulta a carta e mostra o estado em palavra', async () 
   expect(get.mock.calls[0][0]).toBe('/public/cartas/ABCDEFGHJKMN');
   expect(div.textContent).toContain('007');
   expect(div.textContent).toContain('Aguardando');
+  expect(div.textContent).toContain('vale desde 25 de dezembro');
+  expect(div.querySelector('a[href="/pedir"]').textContent).toContain('Peça pelo site');
 });
 
 test.each([['admin', true], ['superadmin', true], ['cashier', false], ['waiter', false], ['bar', false]])(

@@ -11,7 +11,7 @@ export default function PrivacidadePage() {
       <header className="rsv-head" style={{ paddingBottom: 28 }}>
         <div className="rsv-wrap">
           <h1>Política de privacidade <span className="rsv-mus">EMAÚS</span></h1>
-          <p>Pedidos online, reservas de mesa e atendimento pelo WhatsApp</p>
+          <p>Pedidos online, reservas de mesa, atendimento pelo WhatsApp e promoção das cartas</p>
         </div>
       </header>
       <main className="rsv-wrap rsv-policy">
@@ -19,7 +19,7 @@ export default function PrivacidadePage() {
 
         <h2>Quem somos</h2>
         <p>EMAÚS, hamburgueria em São Carlos/SP. Somos os responsáveis pelos dados dos pedidos online, das
-          reservas e do atendimento pelo WhatsApp.</p>
+          reservas, do atendimento pelo WhatsApp e da promoção das cartas.</p>
 
         <h2>Pedidos online</h2>
         <p><strong>O que pedimos:</strong> seu nome e um telefone (de preferência WhatsApp), além do endereço
@@ -69,6 +69,20 @@ export default function PrivacidadePage() {
           inteligência artificial, que ajuda a escrever a resposta. Vai só o texto da mensagem, sem cartão nem CPF,
           sem seu nome de perfil e sem seu número.</p>
         <p>As mensagens passam pelo WhatsApp, que é da empresa Meta e tem a própria política de privacidade.</p>
+
+        <h2>Promoção Carta aos de EMAÚS</h2>
+        <p><strong>O que é:</strong> quem traz a carta impressa à loja, ou posta uma foto na loja com a
+          localização e marca o EMAÚS, ganha um drink. Vale de 25/12/2026 a 15/01/2027.</p>
+        <p><strong>CPF:</strong> pedimos só para garantir um drink por pessoa em cada ação. Não guardamos o CPF
+          completo: ele vira um código, e ficam visíveis só 6 dos 11 números, para a equipe conferir.</p>
+        <p><strong>Telefone:</strong> é opcional e não muda o seu direito ao drink. Só guardamos, com seu nome
+          se você quiser dizer, quando você aceita receber promoções do EMAÚS pelo WhatsApp. Fica em uma lista à
+          parte, sem o CPF e sem o número da carta.</p>
+        <p><strong>Por quanto tempo:</strong> o telefone e o nome dessa lista ficam até você pedir para sair. Os
+          prazos de 30 e de 90 dias desta página são dos pedidos, das reservas e das conversas, não desta
+          lista.</p>
+        <p><strong>Como sair:</strong> mande uma mensagem para o WhatsApp do EMAÚS, (16) 97604-8683, quando
+          quiser, e apagamos seu telefone da lista.</p>
 
         <h2>Seus direitos</h2>
         <p>Você pode pedir para ver, corrigir ou apagar seus dados, ou tirar o consentimento, pelo WhatsApp do EMAÚS.</p>

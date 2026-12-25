@@ -50,7 +50,8 @@ export default function CardapioPage({ cartCount, cartTotal, addToCart }) {
 
       <StoreStatusBanner config={config} />
 
-      <Destaques produtos={products} onPedir={setOpen} />
+      <Destaques produtos={products} carregando={loading} onPedir={setOpen} />
+      <p className="loja-ilustrativa" data-testid="aviso-imagens">Imagens meramente ilustrativas.</p>
 
       <div className="px-4 py-3">
         <label className="loja-busca">

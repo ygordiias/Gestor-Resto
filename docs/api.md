@@ -290,19 +290,22 @@ Fonte: `reservations.py`, `server.py` (`/api/reservations`, `/api/public/reserva
 
 ## Cartas aos de EMAÚS
 
-Fonte: `cartas_emaus.py`. 300 cartas, 1 drink por carta e por CPF, retirada de 01/01 a 15/01/2027. Bônus do post de 25/12: +1 drink por CPF, retirada de 28/12/2026 a 03/01/2027.
+Fonte: `cartas_emaus.py`. 300 cartas, 1 drink por carta e por CPF, retirada de 25/12/2026 a 15/01/2027. Bônus do post feito na loja, com localização e marcação: 1 drink na hora por CPF, no mesmo prazo.
 Equipe: superadmin, admin, caixa, garçom e bar. Erros: `detail = {codigo, mensagem}`. Tablet fixo do Bar não acessa (só a tela do setor).
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
 | GET | `/api/public/cartas/{codigo}` | público | `{numero, status, inicio, fim}`. `status`: `aguardando`, `valida`, `usada`, `anulada`, `encerrada`. 404 `CARTA_NAO_EXISTE`. Nada sobre CPF |
-| POST | `/api/cartas/resgatar` | equipe das cartas | `{codigo, cpf, drink?}`. 409 `CARTA_USADA`, `CPF_JA_USOU`, `CARTA_ANULADA`, `FORA_DO_PERIODO`; 422 `CPF_INVALIDO` |
-| GET | `/api/cartas/resumo` | equipe das cartas | Totais, bônus e os 20 últimos resgates (CPF mascarado) |
-| POST | `/api/cartas/bonus/registrar` | equipe das cartas | `{cpf}`. Só em 25/12; depois, só admin, até o fim da retirada. 409 `BONUS_JA_REGISTRADO` |
-| POST | `/api/cartas/bonus/retirar` | equipe das cartas | `{cpf, drink?}`. 404 `BONUS_NAO_EXISTE`; 409 `BONUS_JA_USADO` |
-| POST | `/api/cartas/bonus/estornar` | admin | `{cpf, motivo}`. Desfaz a retirada do bônus |
+| POST | `/api/cartas/resgatar` | equipe das cartas | `{codigo, cpf, drink?, telefone?, nome?, aceita_contato?}`. Resposta com `contato_salvo`. 409 `CARTA_USADA`, `CPF_JA_USOU`, `CARTA_ANULADA`, `FORA_DO_PERIODO`; 422 `CPF_INVALIDO`, `TELEFONE_INVALIDO` |
+| GET | `/api/cartas/resumo` | equipe das cartas | Totais, bônus, `contatos` (quantidade) e os 20 últimos resgates (CPF mascarado) |
+| POST | `/api/cartas/bonus/registrar` | equipe das cartas | `{cpf, drink?, telefone?, nome?, aceita_contato?}`. Registra e libera 1 drink na hora. Resposta com `contato_salvo`. 409 `BONUS_JA_USADO`, `FORA_DO_PERIODO`; 422 `CPF_INVALIDO`, `TELEFONE_INVALIDO` |
+| POST | `/api/cartas/bonus/estornar` | admin | `{cpf, motivo}`. Desfaz o drink do post; o CPF pode ganhar de novo |
 | POST | `/api/cartas/estornar` | admin | `{numero, motivo}`. Desfaz o resgate; carta e CPF voltam a valer |
 | POST | `/api/cartas/anular`, `/api/cartas/reativar` | admin | `{de, ate, motivo}`. Faixa de cartas; não toca nas já usadas |
+| GET | `/api/cartas/contatos` | admin | `{total, contatos: [{telefone, nome, origem, aceito_em}]}`, mais novo primeiro. `origem`: `carta` ou `post` |
+| POST | `/api/cartas/contatos/remover` | admin | `{telefone}`, em qualquer formato. 404 `CONTATO_NAO_EXISTE`; 422 `TELEFONE_INVALIDO` |
+
+Contato: opcional, nunca impede o drink. Só é guardado com `aceita_contato: true` (booleano); sem aceite, o telefone é ignorado. Com aceite e telefone inválido, 422 antes de gastar carta, bônus ou CPF. A gravação vem depois do drink liberado: se falhar, a resposta continua 200, com `contato_salvo: false`. O mesmo telefone atualiza nome e data, sem duplicar.
 
 ## Promoções
 
