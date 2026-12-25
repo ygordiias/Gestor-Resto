@@ -20,6 +20,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from pymongo import ASCENDING, DESCENDING
 
+from nostfood_integration import site_paid_at_register
+
 TZ = ZoneInfo('America/Sao_Paulo')
 SECTORS = {'kitchen', 'bar', 'cashier', 'service', 'stock', 'purchasing', 'maintenance'}
 STAFF_SECTOR = {'kitchen': 'kitchen', 'bar': 'bar', 'cashier': 'cashier', 'waiter': 'service'}
@@ -464,7 +466,9 @@ def register_operational_routes(api_router, db, require_role, UserRole):
             if channel == 'local' and is_online or channel == 'online' and not is_online:
                 continue
             pay = methods.get(o.get('id'), [])
-            if payment != 'all' and (payment == 'platform') != is_online:
+            # Pedido do site recebido no caixa: canal online, mas com forma de pagamento da loja.
+            by_platform = is_online and not site_paid_at_register(o)
+            if payment != 'all' and (payment == 'platform') != by_platform:
                 # Online não utiliza métodos de gaveta; presencial não utiliza plataforma.
                 continue
             if payment not in ('all', 'platform') and not any(p.get('method') == payment for p in pay):
@@ -498,7 +502,7 @@ def register_operational_routes(api_router, db, require_role, UserRole):
                 qty = max(0, int(it.get('quantity', 0) or 0))
                 products[pname]['quantity'] += qty
                 products[pname]['revenue_cents'] += as_cents(it.get('unit_price')) * qty
-            if not is_online:
+            if not by_platform:
                 raw_received = sum(as_cents(p.get('amount')) for p in pay)
                 if raw_received < total:
                     unreconciled += 1
@@ -530,7 +534,8 @@ def register_operational_routes(api_router, db, require_role, UserRole):
             'top_products': [{'name': name, 'quantity': vals['quantity'], 'revenue': reais(vals['revenue_cents'])}
                              for name, vals in sorted(products.items(), key=lambda kv: kv[1]['quantity'], reverse=True)[:20]],
             'payment_methods': [{'method': k, 'amount': reais(v)} for k, v in sorted(payment_totals.items())],
-            'note': ('Pedidos fechados, não cancelados/não cortesia. Valores online indicam pedido concluído, não repasse recebido. '
+            'note': ('Pedidos fechados, não cancelados/não cortesia. Valores online indicam pedido concluído, não repasse recebido '
+                     '(pedido do site recebido no caixa aparece na forma de pagamento dele). '
                      'Com filtro por pagamento, o valor é do pedido inteiro se usou o método (pode ser pagamento misto). '
                      'Pagamentos presenciais podem incluir parcelas ainda não conciliadas; confira o indicador de pendências. '
                      'Gorjeta de 10% separada. Não é cálculo de lucro líquido.'),

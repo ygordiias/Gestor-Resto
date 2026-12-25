@@ -57,6 +57,7 @@ import {
   isOnlineOrder,
   isCollectOnDelivery,
   isPlatformSettled,
+  isSiteOrder,
   owesCash,
 } from '../components/OnlineOrderBadge';
 import { useAuth } from '../contexts/AuthContext';
@@ -83,6 +84,14 @@ const PAYMENT_METHODS = [
   { value: 'pix', label: 'PIX', icon: QrCode },
   { value: 'voucher', label: 'Vale', icon: Gift },
 ];
+
+// Forma que já vem escolhida. Pedido do site: a que o cliente informou; "cartão" lá
+// não diz se é crédito ou débito, então fica em branco para o caixa escolher.
+const initialMethod = (order) => {
+  if (!isSiteOrder(order)) return 'cash';
+  if (order.payment_method === 'card') return '';
+  return PAYMENT_METHODS.some((m) => m.value === order.payment_method) ? order.payment_method : 'cash';
+};
 // ======================================================
 // GESTOR RESTO - IMPRESSAO TERMICA
 // Etapa 1: pre-conta nao fiscal
@@ -454,6 +463,7 @@ function printCashPreview(report, paperWidth, receiptWindow) {
 
       <table>
         ${row('Vendas conciliadas', report.total_sales)}
+        ${Number(report.site_sales?.orders || 0) ? row(`  dos quais, pelo site (${report.site_sales.orders})`, report.site_sales.gross) : ''}
         <tr>
           <td>Comandas fechadas</td>
           <td class="right">${escapeReceipt(report.closed_orders || 0)}</td>
@@ -543,7 +553,7 @@ ${row('Troco considerado', report.total_change)}
 
       <p>Valores brutos, sem desconto das taxas.</p>
       <p>Repasse realizado pelas plataformas.</p>
-      <p>Pedidos online nao entram na gaveta.</p>
+      <p>Pedidos iFood/99 nao entram na gaveta; os do site entram ao fechar.</p>
 
       <div class="line"></div>
 
@@ -638,7 +648,7 @@ function PaymentRow({ payment, index, onUpdate, onRemove, canRemove }) {
     <div className="flex gap-2 items-center">
       <Select value={payment.method} onValueChange={handleMethodChange}>
         <SelectTrigger className="w-24 sm:w-32" data-testid={`payment-method-${index}`}>
-          <SelectValue />
+          <SelectValue placeholder="Escolha" />
         </SelectTrigger>
         <SelectContent>
           {PAYMENT_METHODS.map((m) => (
@@ -1008,7 +1018,7 @@ export default function CashierPage() {
 
   const selectOrder = useCallback((order) => {
     setSelectedOrderId(order.id);
-    setPayments([{ id: Date.now(), method: 'cash', amount: orderSummary(order).remaining }]);
+    setPayments([{ id: Date.now(), method: initialMethod(order), amount: orderSummary(order).remaining }]);
   }, []);
 
   // "Ver pedido" do aviso: limpa a busca para o cartão aparecer na lista.
@@ -1050,7 +1060,7 @@ export default function CashierPage() {
       const res = await ordersAPI.get(selectedOrderId);
       if (res.data && isMountedRef.current) {
         setOrders(prev => prev.map(o => (o.id === res.data.id ? res.data : o)));
-        setPayments([{ id: Date.now(), method: 'cash', amount: orderSummary(res.data).remaining }]);
+        setPayments([{ id: Date.now(), method: initialMethod(res.data), amount: orderSummary(res.data).remaining }]);
       }
     } catch {
       // a lista já foi recarregada; segue com ela
@@ -1084,6 +1094,8 @@ export default function CashierPage() {
   const getTotalPayments = useMemo(() => {
     return payments.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
   }, [payments]);
+
+  const missingMethod = !selectedOrder?.is_comp && payments.some((p) => !p.method);
 
   const handleRequestCleaning = async (tableId, tableNumber) => {
     if (orders.some(o => o.table_id === tableId && !o.is_closed)) {
@@ -1136,6 +1148,10 @@ export default function CashierPage() {
   return;
 }
 
+    if (missingMethod) {
+      toast.error('Escolha a forma de pagamento: crédito ou débito?');
+      return;
+    }
     if (getTotalPayments + 0.001 < amountDue) {
       toast.error('Valor dos pagamentos insuficiente');
       return;
@@ -1143,7 +1159,7 @@ export default function CashierPage() {
     setClosingOrder(true);
     const closedOrder = selectedOrder;
     try {
-      await ordersAPI.close(closedOrder.id, payments.map(p => ({ method: p.method, amount: Number(p.amount) || 0 })));
+      await ordersAPI.close(closedOrder.id, payments.map(p => ({ method: p.method || 'cash', amount: Number(p.amount) || 0 })));
       toast.success(closedOrder.tab_number != null
         ? `Comanda ${closedOrder.tab_number} fechada com sucesso!`
         : 'Pedido fechado com sucesso!');
@@ -1855,6 +1871,18 @@ export default function CashierPage() {
                   {/* Formas de pagamento */}
                   <div className="space-y-2">
                     <Label className="text-sm">Pagamento</Label>
+                    {isSiteOrder(selectedOrder) && (
+                      <p className="text-xs text-muted-foreground" data-testid="site-payment-note">
+                        {register
+                          ? 'Pedido do site: feche só depois de receber. O valor entra no caixa aberto.'
+                          : 'Abra o caixa para receber este pedido do site.'}
+                      </p>
+                    )}
+                    {missingMethod && (
+                      <p className="text-sm font-medium" data-testid="choose-card-type">
+                        O cliente escolheu cartão. Foi crédito ou débito?
+                      </p>
+                    )}
                     {payments.map((payment, idx) => (
                       <PaymentRow
                         key={payment.id}
@@ -1969,7 +1997,8 @@ export default function CashierPage() {
                     disabled={
                       closingOrder ||
                       (!isPlatformSettled(selectedOrder) &&
-                        getTotalPayments + 0.001 < amountDue)
+                        (missingMethod || getTotalPayments + 0.001 < amountDue)) ||
+                      (isSiteOrder(selectedOrder) && !selectedOrder.is_test && !register)
                     }
                     data-testid="close-order-btn"
                   >
@@ -1980,7 +2009,9 @@ export default function CashierPage() {
                         ? 'Finalizar Pedido Online — Aguardando Repasse'
                         : isCollectOnDelivery(selectedOrder)
                           ? 'Receber na Entrega e Fechar'
-                          : 'Fechar Comanda'}
+                          : isSiteOrder(selectedOrder)
+                            ? 'Receber e Fechar'
+                            : 'Fechar Comanda'}
                   </Button>
                   )}
 
@@ -2159,7 +2190,12 @@ export default function CashierPage() {
           </DialogHeader>
           {preparedClosing && (
             <div className="space-y-3 text-sm">
-              <p><strong>Vendas presenciais:</strong> {formatCurrency(preparedClosing.total_sales)}</p>
+              <p><strong>{Number(preparedClosing.site_sales?.orders || 0) > 0 ? 'Vendas no caixa:' : 'Vendas presenciais:'}</strong> {formatCurrency(preparedClosing.total_sales)}</p>
+              {Number(preparedClosing.site_sales?.orders || 0) > 0 && (
+                <p data-testid="closing-site-sales">
+                  Dos quais, pelo site: {preparedClosing.site_sales.orders} · {formatCurrency(preparedClosing.site_sales.gross)}
+                </p>
+              )}
               {Number(preparedClosing.employee_receipts?.total || 0) > 0 && (
                 <p><strong>Recebimentos de funcionários (fora das vendas):</strong>{' '}
                   Dinheiro {formatCurrency(preparedClosing.employee_receipts.cash)} ·

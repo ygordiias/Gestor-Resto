@@ -36,6 +36,12 @@ export default function PrivacidadePage() {
           O número e o link dos seus 3 últimos pedidos ficam por até 24 horas, para você acompanhar. "Esquecer meus
           dados e pedidos neste aparelho" apaga tudo isso.</p>
 
+        <h2>Cupons e pontos</h2>
+        <p>Quando você usa um cupom ou cria sua conta de pontos, guardamos seu telefone para contar o uso do cupom
+          e o seu saldo, com o nome que você informar. O PIN fica guardado de forma codificada: nem a equipe vê.
+          Não usamos esse telefone para propaganda. Esses dados ficam até você pedir para apagar a conta, pelo
+          WhatsApp do EMAÚS.</p>
+
         <h2>Quais dados pedimos</h2>
         <p>Na página de reservas: nome e telefone (WhatsApp), além de data, horário, número de pessoas,
           ambiente e observações que você escrever.</p>

@@ -393,6 +393,11 @@ def conflict_message(found: list, table_number=None) -> str:
 PUBLIC_UNAVAILABLE = "No momento não estamos recebendo reservas pelo site. Fale com a gente pelo WhatsApp."
 
 
+def delivery_only_night(settings: dict, night: date) -> bool:
+    """Noite só de delivery (store_hours.py): o site não oferece nem aceita reserva."""
+    return night.isoweekday() in (settings.get("delivery_only_days") or [])
+
+
 def public_calendar(settings: dict, now: datetime) -> list:
     """Noites abertas e horários que o cliente pode escolher agora (já sem os que passaram
     da antecedência mínima). Não depende de nenhuma reserva."""
@@ -403,6 +408,8 @@ def public_calendar(settings: dict, now: datetime) -> list:
     out = []
     for offset in range(-1, int(settings.get("online_max_days_ahead") or 0) + 1):
         night = today + timedelta(days=offset)
+        if delivery_only_night(settings, night):
+            continue
         times = [hhmm for hhmm, cal in slots_for_night(settings, night)
                  if starts_at({"date": cal, "time": hhmm}) >= earliest]
         if times:
@@ -428,6 +435,8 @@ def normalize_public(data: dict, settings: dict, now: datetime) -> dict:
     area = _area(data.get("area"))
     night = parse_day(data.get("date"))
     hhmm = _time(data.get("time"), "Horário")
+    if delivery_only_night(settings, night):
+        raise ReservationError("Nesse dia atendemos só por delivery. Escolha outra data.")
     slots = dict(slots_for_night(settings, night))
     if not slots:
         raise ReservationError("Não abrimos nesse dia. Escolha outra data.")

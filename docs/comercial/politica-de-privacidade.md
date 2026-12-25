@@ -2,7 +2,7 @@
 
 > **Rascunho para revisão do jurídico.** Publicado em `/privacidade` (frontend `src/reservar/PrivacidadePage.js`, mesmo texto) até a versão revisada. Ao mudar o texto, mude os dois e a constante `PRIVACY_POLICY_VERSION` no `backend/server.py` (a versão aceita fica gravada em cada reserva). Pontos marcados **[confirmar]** dependem do jurídico.
 
-Versão: `2026-12-rascunho-4`
+Versão: `2026-12-rascunho-5`
 
 ## Quem somos
 
@@ -55,6 +55,10 @@ Quando você manda mensagem para o WhatsApp do EMAÚS, quem responde primeiro é
 **Inteligência artificial:** a maioria das respostas vem de regras prontas, sem inteligência artificial. Só as mensagens que essas regras não sabem responder podem ser enviadas a um serviço de inteligência artificial, que ajuda a escrever a resposta. Vai só o texto da mensagem, sem cartão nem CPF, sem seu nome de perfil e sem seu número.
 
 As mensagens passam pelo WhatsApp, que é da empresa Meta e tem a própria política de privacidade.
+
+## Cupons e pontos
+
+Quando você usa um cupom ou cria sua conta de pontos, guardamos seu telefone para contar o uso do cupom e o seu saldo, com o nome que você informar. O PIN fica guardado de forma codificada: nem a equipe vê. Não usamos esse telefone para propaganda. Esses dados ficam até você pedir para apagar a conta, pelo WhatsApp do EMAÚS.
 
 ## Promoção Carta aos de EMAÚS
 

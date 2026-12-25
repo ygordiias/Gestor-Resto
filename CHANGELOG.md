@@ -4,6 +4,14 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (loja online)
+- Site novo em `/pedir`: Início, Cardápio, Cupons, Pontos e Sacola, com barra de abas.
+- Cupons de desconto e pontos, desligados por padrão (Configurações > Cupons e pontos).
+- Botão "Enviar foto" no produto; dias "Só delivery" em Funcionamento.
+
+### Mudado (caixa)
+- Pedido do próprio site fecha pelo caixa, com a forma de pagamento real, e entra no fechamento. iFood, 99 e NostFood continuam como repasse.
+
 ### Mudado (Cartas aos de EMAÚS)
 - Prazo único de 25/12/2026 a 15/01/2027 para as cartas e para o bônus do post. O bônus sai na hora do registro, 1 por CPF; a rota `/cartas/bonus/retirar` deixou de existir.
 

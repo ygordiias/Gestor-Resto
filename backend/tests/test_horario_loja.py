@@ -3,7 +3,7 @@
 Teste OFFLINE (banco falso em memória). Relógio fixado em reservations.now_local.
 Rodar: cd backend && python -m pytest tests/test_horario_loja.py
 """
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -215,3 +215,67 @@ def test_relogio_do_servidor_em_utc_nao_muda_o_resultado(monkeypatch):
     monkeypatch.setattr(reservations, "now_local", lambda: agora_utc)
     assert store_hours.status(HORAS)["is_open"] is False
     assert reservations.LOCAL_TZ.utcoffset(agora_utc) == timedelta(hours=-3)
+
+
+# ---------------------------------------------------------------- só delivery (segunda)
+SEGUNDA_ABERTA = {**HORARIO, "1": {"open": "19:00", "close": "01:00"}}
+SO_DELIVERY = {"schedule": SEGUNDA_ABERTA, "closed_dates": [], "delivery_only_days": [1]}
+
+
+@pytest.mark.parametrize("agora, esperado", [
+    (datetime(2026, 12, 14, 0, 30, tzinfo=TZ), False),   # madrugada de segunda: ainda é a noite de domingo
+    (datetime(2026, 12, 14, 15, 0, tzinfo=TZ), True),    # segunda antes de abrir: a próxima noite
+    (datetime(2026, 12, 14, 20, 0, tzinfo=TZ), True),
+    (datetime(2026, 12, 15, 0, 59, tzinfo=TZ), True),    # madrugada de terça: ainda é a noite de segunda
+    (datetime(2026, 12, 15, 1, 0, tzinfo=TZ), False),
+    (datetime(2026, 12, 14, 23, 0, tzinfo=timezone.utc), True),  # relógio do servidor em UTC
+])
+def test_noite_so_de_delivery(agora, esperado):
+    assert store_hours.delivery_only(SO_DELIVERY, agora) is esperado
+    assert store_hours.delivery_only({**SO_DELIVERY, "delivery_only_days": []}, agora) is False
+
+
+def test_documento_antigo_sem_o_campo():
+    horas = store_hours.from_docs({"schedule": SEGUNDA_ABERTA, "closed_dates": []}, None)
+    assert horas["delivery_only_days"] == [] and store_hours.delivery_only(horas, QUARTA_20H) is False
+    assert store_hours.from_docs(None, None)["delivery_only_days"] == []
+
+
+def test_config_pedido_e_tela_antiga(db, clock):
+    assert admin("PUT", "/api/settings/store-hours", SO_DELIVERY)[1]["delivery_only_days"] == [1]
+    clock["now"] = datetime(2026, 12, 14, 20, 0, tzinfo=TZ)
+    antes = call("GET", "/api/public/config")[1]
+    assert antes["pickup_enabled"] is False and antes["store_status"]["is_open"] is True
+    st, body = pedido()
+    assert st == 409 and "só por delivery" in body["detail"] and db.orders.docs == []
+    # tela antiga salva sem o campo: o dia continua só delivery
+    st, body = admin("PUT", "/api/settings/store-hours", {"schedule": SEGUNDA_ABERTA, "closed_dates": []})
+    assert st == 200 and body["delivery_only_days"] == [1]
+    assert admin("GET", "/api/settings/store-hours")[1]["delivery_only_days"] == [1]
+    clock["now"] = datetime(2026, 12, 15, 20, 0, tzinfo=TZ)
+    depois = call("GET", "/api/public/config")[1]
+    assert depois["pickup_enabled"] is True and set(depois) == set(antes)
+    assert pedido()[0] == 200
+    assert admin("PUT", "/api/settings/store-hours", {**SO_DELIVERY, "delivery_only_days": []})[1]["delivery_only_days"] == []
+
+
+@pytest.mark.parametrize("dias", [[0], [8], ["1"], [True], "1", {"1": True}])
+def test_dias_invalidos(db, dias):
+    assert admin("PUT", "/api/settings/store-hours", {**SO_DELIVERY, "delivery_only_days": dias})[0] == 400
+
+
+def test_reserva_do_site_nao_oferece_nem_aceita_a_noite_so_de_delivery():
+    cfg = {**reservations.DEFAULT_SETTINGS, **SO_DELIVERY, "online_enabled": True}
+    agora = datetime(2026, 12, 13, 12, 0, tzinfo=TZ)
+    dias = [d["date"] for d in reservations.public_calendar(cfg, agora)]
+    assert "2026-12-13" in dias and "2026-12-14" not in dias and "2026-12-15" in dias
+    dados = {"customer_name": "Ana", "customer_phone": "16900000000", "people": 2, "area": reservations.AREAS[0],
+             "date": "2026-12-14", "time": "20:00", "consent": True}
+    with pytest.raises(reservations.ReservationError, match="só por delivery"):
+        reservations.normalize_public(dados, cfg, agora)
+    assert reservations.normalize_public({**dados, "date": "2026-12-15"}, cfg, agora)["date"] == "2026-12-15"
+
+
+def test_bot_diz_so_delivery_no_horario():
+    from bot.funcionamento import semana_em_texto
+    assert semana_em_texto(SO_DELIVERY).startswith("segunda: só delivery, 19:00 às 01:00; terça")

@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { productsAPI, categoriesAPI, cmvAPI, fetchComSessao } from '../lib/api';
 import SiteVisibilitySwitch from '../components/SiteVisibilitySwitch';
 import { aparece, filtrarNaLoja } from '../lib/siteVisibility';
+import ProductPhotoField from '../components/ProductPhotoField';
 import RecipeDialog from '../components/RecipeDialog';
 import ProductOptionsDialog from '../components/ProductOptionsDialog';
 import { summary as optionsSummary } from '../lib/productOptionsEditor';
@@ -57,6 +58,7 @@ export default function MenuPage() {
   // Product Form State
   const [isProductDialogOpen, setIsProductDialogOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [sendingPhoto, setSendingPhoto] = useState(false);
   const [productForm, setProductForm] = useState({
     name: '',
     description: '',
@@ -794,12 +796,11 @@ export default function MenuPage() {
                     Ex.: Batata 100 g. Entra a R$ 0,00 em cada lanche do site, baixa no estoque e aparece na cozinha.
                   </p>
                 </div>
-                <div className="col-span-2 space-y-2">
-                  <Label>URL da Imagem</Label>
-                  <Input
+                <div className="col-span-2">
+                  <ProductPhotoField
                     value={productForm.image_url}
-                    onChange={(e) => setProductForm({ ...productForm, image_url: e.target.value })}
-                    placeholder="https://..."
+                    onChange={(url) => setProductForm(f => ({ ...f, image_url: url }))}
+                    onBusyChange={setSendingPhoto}
                   />
                 </div>
                 <div className="space-y-2">
@@ -877,7 +878,7 @@ export default function MenuPage() {
               <Button variant="outline" onClick={() => setIsProductDialogOpen(false)}>
                 Cancelar
               </Button>
-              <Button onClick={handleSaveProduct} data-testid="save-product-btn">
+              <Button onClick={handleSaveProduct} disabled={sendingPhoto} data-testid="save-product-btn">
                 Salvar
               </Button>
             </DialogFooter>

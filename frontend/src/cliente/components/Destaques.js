@@ -1,4 +1,4 @@
-// Vitrine de destaques do topo do cardápio (identidade do design Main/Desktop).
+// Vitrine de destaques do Início.
 // Produtos com "Destaque no site" ligado no Cardápio do Gestor; sem nenhum, não aparece.
 // Passa sozinha a cada 6 s. Pausa com o dedo, o mouse ou o foco em cima; para de vez quando a pessoa
 // escolhe um destaque (ponto, seta ou arrastar) e com "reduzir movimento". O visual fica em loja-cardapio.css.
@@ -46,7 +46,15 @@ function Foto({ url, prioridade }) {
   );
 }
 
+// "Sansão - A Força Bruta": o nome grande e o resto como frase curta.
+export function nomeEFrase(nome) {
+  const [titulo, ...resto] = (nome || '').split(' - ');
+  return { titulo, frase: resto.join(' - ') };
+}
+
 function Slide({ p, ativo, classe, rotulo, onPedir }) {
+  const { titulo, frase } = nomeEFrase(p.name);
+  const linha = frase || (p.accompaniment ? `acompanha ${p.accompaniment}` : '');
   return (
     <div className={`loja-vitrine-slide ${classe}`} role="group" aria-roledescription="slide" aria-label={rotulo}
       aria-hidden={ativo ? undefined : 'true'} inert={!ativo} data-testid={ativo ? `destaque-${p.id}` : undefined}>
@@ -55,12 +63,10 @@ function Slide({ p, ativo, classe, rotulo, onPedir }) {
         <span className="loja-vitrine-selo" data-testid={ativo ? 'destaque-selo' : undefined}>
           {p.featured_label || 'DESTAQUE'}
         </span>
-        <span className="loja-vitrine-titulo">{p.name}</span>
+        <span className="loja-vitrine-titulo">{titulo}</span>
+        {linha && <span className="loja-vitrine-sub">{linha}</span>}
         <div className="loja-vitrine-compra">
-          <span className="loja-vitrine-valores">
-            <span className="loja-vitrine-preco">{money(p.price)}</span>
-            {p.accompaniment && <span className="loja-vitrine-sub">acompanha {p.accompaniment}</span>}
-          </span>
+          <span className="loja-vitrine-preco">{money(p.price)}</span>
           <button type="button" className="loja-vitrine-pedir" onClick={() => onPedir(p)}
             aria-label={`Pedir ${p.name}`} data-testid={ativo ? 'destaque-pedir' : undefined}>Pedir</button>
         </div>
@@ -135,7 +141,7 @@ export default function Destaques({ produtos, onPedir, carregando = false }) {
   const classeDe = (n) => {
     if (n === i) return `atual${lado ? ' arrastando' : ''}${troca.anterior !== null ? ' entrando' : ''}`;
     if (n === vizinho) return `vizinho ${lado > 0 ? 'depois' : 'antes'}`;
-    return n === troca.anterior ? 'saindo' : 'guardado';
+    return n === troca.anterior ? 'saindo' : 'proximo';
   };
 
   return (
