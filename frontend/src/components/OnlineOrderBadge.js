@@ -47,8 +47,14 @@ export function isCollectOnDelivery(order) {
   return !!(order && order.external_source === 'nostfood' && order.payment_status === 'to_collect');
 }
 
+// Pedido do site da loja: o cliente paga à loja (Pix, cartão ou dinheiro), sem repasse.
+export function isSiteOrder(order) {
+  return !!(order && order.source === 'online' && order.origin === 'web' && !order.external_source);
+}
+
 // Pedido online pago pela plataforma (repasse) ou de teste: não entra no caixa.
 export function isPlatformSettled(order) {
+  if (isSiteOrder(order)) return !!order.is_test;
   return isOnlineOrder(order) && (!isCollectOnDelivery(order) || !!order.is_test);
 }
 

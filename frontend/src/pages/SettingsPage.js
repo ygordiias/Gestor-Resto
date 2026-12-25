@@ -9,13 +9,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { toast } from 'sonner';
 import NostfoodPanel from '../components/NostfoodPanel';
 import PromotionsPanel from '../components/PromotionsPanel';
+import FidelidadePanel from '../components/FidelidadePanel';
 import StoreHoursPanel from '../components/StoreHoursPanel';
 import DeliveryZonesPanel from '../components/DeliveryZonesPanel';
-import { Settings, Store, Receipt, Database, Save, Loader2, Bike, Tag, Clock, MapPin } from 'lucide-react';
+import { Settings, Store, Receipt, Database, Save, Loader2, Bike, Tag, Clock, MapPin, Ticket } from 'lucide-react';
 import { fetchComSessao } from '../lib/api';
 
 const API = process.env.REACT_APP_BACKEND_URL;
-const SELF_SAVING_TABS = ['hours', 'delivery', 'nostfood', 'promotions'];
+const SELF_SAVING_TABS = ['hours', 'delivery', 'nostfood', 'promotions', 'loyalty'];
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -126,6 +127,10 @@ export default function SettingsPage() {
               <Tag className="h-4 w-4 mr-2" />
               Promoções
             </TabsTrigger>
+            <TabsTrigger value="loyalty" data-testid="settings-tab-loyalty">
+              <Ticket className="h-4 w-4 mr-2" />
+              Cupons e pontos
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="nostfood">
@@ -142,6 +147,10 @@ export default function SettingsPage() {
 
           <TabsContent value="promotions">
             <PromotionsPanel />
+          </TabsContent>
+
+          <TabsContent value="loyalty">
+            <FidelidadePanel />
           </TabsContent>
 
           <TabsContent value="restaurant">

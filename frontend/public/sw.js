@@ -1,6 +1,6 @@
-const CACHE_NAME = 'gestor-resto-v4';
-const STATIC_CACHE = 'static-v4';
-const DYNAMIC_CACHE = 'dynamic-v4';
+const CACHE_NAME = 'gestor-resto-v5';
+const STATIC_CACHE = 'static-v5';
+const DYNAMIC_CACHE = 'dynamic-v5';
 
 // Arquivos para cache estático
 const STATIC_ASSETS = [
@@ -45,6 +45,9 @@ self.addEventListener('fetch', (event) => {
   // navegador como chrome-extension://) ficam com o navegador: interceptá-los gerava
   // "Uncaught (in promise) TypeError: Failed to fetch" no Console quando falhavam.
   if (url.origin !== self.location.origin) return;
+
+  // Loja online: preço, pedido e saldo de pontos nunca vêm do cache nem ficam guardados nele.
+  if (url.pathname.startsWith('/api/public/')) return;
 
   // Skip socket.io requests
   if (url.pathname.includes('socket.io')) return;

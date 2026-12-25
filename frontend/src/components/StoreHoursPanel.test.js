@@ -72,3 +72,21 @@ test('sem nenhum dia marcado avisa o que acontece', async () => {
   await flush();
   expect(q('store-hours-status').textContent).toMatch(/site recebe pedidos a qualquer hora/);
 });
+
+test('só delivery: carrega, salva o dia marcado e solta a marca do dia fechado', async () => {
+  const aberto = { open: '19:00', close: '00:00' };
+  storeHoursAPI.get.mockResolvedValue({ data: {
+    schedule: { ...SCHEDULE, 1: aberto }, closed_dates: [], delivery_only_days: [1], status: null } });
+  storeHoursAPI.save.mockImplementation((body) => Promise.resolve({ data: { ...body, status: null } }));
+  act(() => root.render(<StoreHoursPanel />));
+  await flush();
+  expect(q('store-delivery-only-1').checked).toBe(true);
+  expect(q('store-delivery-only-2').checked).toBe(false);
+  expect(q('store-delivery-only-3')).toBeNull(); // dia fechado não tem a caixa
+  act(() => q('store-delivery-only-2').click());
+  await act(async () => { q('store-hours-save').click(); });
+  expect(storeHoursAPI.save.mock.calls[0][0].delivery_only_days).toEqual([1, 2]);
+  act(() => q('store-day-1').click());
+  await act(async () => { q('store-hours-save').click(); });
+  expect(storeHoursAPI.save.mock.calls[1][0].delivery_only_days).toEqual([2]);
+});

@@ -19,6 +19,8 @@ def semana_em_texto(horas: dict) -> str:
     for d in range(1, 8):
         dia = (horas.get("schedule") or {}).get(str(d))
         texto = f"{dia['open']} às {dia['close']}" if dia else "fechado"
+        if dia and d in (horas.get("delivery_only_days") or []):
+            texto = f"só delivery, {texto}"
         if grupos and grupos[-1][2] == texto:
             grupos[-1][1] = d
         else:

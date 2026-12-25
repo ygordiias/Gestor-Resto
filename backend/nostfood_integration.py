@@ -466,12 +466,26 @@ def is_to_collect(order: Optional[dict]) -> bool:
     return is_nostfood(order) and order.get("payment_status") == "to_collect"
 
 
+# Pedido do próprio site fechado pelo caixa: marca que o separa dos antigos ("pending_platform").
+PAID_AT_REGISTER = "paid_at_register"
+
+
+def is_own_site(order: Optional[dict]) -> bool:
+    """Pedido do próprio site: pago à loja (Pix, cartão, dinheiro), fecha no caixa. Teste não entra."""
+    return bool(order) and order.get("source") == "online" and order.get("origin") == "web" \
+        and not order.get("external_source") and not order.get("is_test")
+
+
+def site_paid_at_register(order: Optional[dict]) -> bool:
+    return is_own_site(order) and order.get("settlement_status") == PAID_AT_REGISTER
+
+
 def settles_on_platform(order: Optional[dict]) -> bool:
     """Pedido online cujo dinheiro vem por repasse (não entra no caixa)."""
     # Pedido do site pago em dinheiro na entrega e confirmado na volta do motoboy
     # (troco_delivery.py) entra no caixa como qualquer comanda.
     return bool(order) and order.get("source") == "online" and not is_to_collect(order) \
-        and not order.get("delivery_cash")
+        and not order.get("delivery_cash") and not site_paid_at_register(order)
 
 
 def excluded_from_cash(order: Optional[dict]) -> bool:
