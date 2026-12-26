@@ -4,6 +4,7 @@ Backend FastAPI com Socket.IO para comunicação em tempo real
 """
 import asyncio
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, Query, Request
+from starlette.requests import HTTPConnection
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -35,6 +36,7 @@ import kds_cancel
 import order_billing as billing
 import taxa_servico
 import gaveta
+import andamento
 import troco_delivery
 import order_observations
 import physical_tabs
@@ -2023,10 +2025,13 @@ def _troco_http(exc: "troco_delivery.TrocoError") -> HTTPException:
 
 @api_router.post("/orders/{order_id}/delivery/dispatch")
 async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
-    """Saiu para entrega: o troco (troco para − total) sai da gaveta do caixa aberto."""
+    """Saiu para entrega. Em dinheiro, o troco (troco para − total) sai da gaveta do caixa aberto;
+    nas outras formas só fica registrada a saída (o cliente vê "Saiu para entrega")."""
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    if andamento.do_site(order) and andamento.e_entrega(order) and order.get("payment_method") != "cash":
+        return await _dispatch_without_change(order, current_user)
     try:
         troco_delivery.checar_saida(order)
     except troco_delivery.TrocoError as exc:
@@ -2040,7 +2045,7 @@ async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(req
           "total": order.get("total"), "out_at": now_iso, "out_by_id": current_user.get("id"),
           "out_by_name": current_user.get("name"), "out_register_id": register["id"]}
     saved = await db.orders.update_one({"id": order_id, "is_closed": False, "delivery_cash": None},
-                                       {"$set": {"delivery_cash": dc}})
+                                       {"$set": {"delivery_cash": dc, **andamento.campos_da_saida(current_user, now_iso)}})
     if saved.modified_count != 1:
         raise HTTPException(status_code=409, detail="A saída para entrega já foi registrada")
     if troco:
@@ -2053,12 +2058,46 @@ async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(req
     return updated
 
 
+async def _dispatch_without_change(order: dict, current_user: dict) -> dict:
+    """Saída de entrega que não leva troco (cartão, voucher, Pix)."""
+    if order.get("is_closed") or order.get("status") == "cancelled":
+        raise HTTPException(status_code=409, detail="Pedido já finalizado ou cancelado")
+    saved = await db.orders.update_one(
+        {"id": order["id"], "is_closed": False, "delivery_out_at": None},
+        {"$set": andamento.campos_da_saida(current_user, datetime.now(timezone.utc).isoformat())})
+    if saved.modified_count != 1:
+        raise HTTPException(status_code=409, detail="A saída para entrega já foi registrada")
+    await emit_staff("order_updated", {"order_id": order["id"]})
+    return await db.orders.find_one({"id": order["id"]}, {"_id": 0})
+
+
+async def _return_without_change(order: dict, data: dict, current_user: dict) -> dict:
+    """Volta de entrega em cartão, voucher ou Pix: fecha pelo valor que falta, calculado aqui.
+
+    `method` só é preciso quando o motoboy recebeu de outra forma (ou no "cartão" antigo do site,
+    que não diz se é crédito ou débito). O valor nunca vem da tela."""
+    if order.get("is_closed"):
+        raise HTTPException(status_code=409, detail="Pedido já finalizado")
+    if not order.get("delivery_out_at"):
+        raise HTTPException(status_code=409, detail="Registre primeiro a saída para entrega")
+    falta = billing.remaining_cents(order)
+    metodo = (data or {}).get("method") or order.get("payment_method")
+    if falta > 0 and metodo not in ("credit", "debit", "voucher", "pix", "cash"):
+        raise HTTPException(status_code=422, detail="Informe como o cliente pagou: crédito, débito, voucher, Pix ou dinheiro")
+    pagamentos = [{"method": metodo, "amount": falta / 100}] if falta > 0 else []
+    await close_order(order["id"], {"payments": pagamentos}, current_user)
+    return await db.orders.find_one({"id": order["id"]}, {"_id": 0})
+
+
 @api_router.post("/orders/{order_id}/delivery/return")
-async def confirm_delivery_cash_return(order_id: str, current_user: dict = Depends(require_role(CASH_ROLES))):
-    """Motoboy voltou: entra o valor recebido do cliente e o pedido fecha pago em dinheiro."""
+async def confirm_delivery_cash_return(order_id: str, data: Optional[dict] = None,
+                                       current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Motoboy voltou: entra o valor recebido do cliente e o pedido fecha pago."""
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    if andamento.do_site(order) and andamento.e_entrega(order) and order.get("payment_method") != "cash":
+        return await _return_without_change(order, data, current_user)
     try:
         troco_delivery.checar_volta(order)
     except troco_delivery.TrocoError as exc:
@@ -4363,9 +4402,36 @@ def strip_customer_data(data):
     return clean
 
 
+# Página pública de acompanhar: espaço próprio, sem login. O cliente entra só na sala do pedido do
+# link dele e recebe só "mudou", sem dados; a tela busca o andamento pela rota pública.
+TRACKING_NAMESPACE = "/acompanhar"
+TRACKING_EVENTS = ("order_updated", "order_closed", "order_cancelled")
+
+
+async def _tell_customer(event, data):
+    order_id = data.get("order_id") or data.get("id") if isinstance(data, dict) else None
+    if event in TRACKING_EVENTS and order_id:
+        await sio.emit("mudou", {}, room=f"pedido:{order_id}", namespace=TRACKING_NAMESPACE)
+
+
+@sio.on("connect", namespace=TRACKING_NAMESPACE)
+async def tracking_connect(sid, environ, auth=None):
+    codigo = auth.get("codigo") if isinstance(auth, dict) else None
+    order = None
+    if isinstance(codigo, str) and len(codigo) >= TRACKING_TOKEN_MIN_LEN:
+        scope = environ.get("asgi.scope")
+        if scope and await _rate_limited("acompanhar-socket", _client_ip(HTTPConnection(scope)), *PUBLIC_TRACKING_LIMIT):
+            raise socketio.exceptions.ConnectionRefusedError("limite")
+        order = await db.orders.find_one({"tracking_token": codigo}, {"_id": 0, "id": 1})
+    if not order:
+        raise socketio.exceptions.ConnectionRefusedError("nao_encontrado")
+    await sio.enter_room(sid, f"pedido:{order['id']}", namespace=TRACKING_NAMESPACE)
+
+
 async def emit_staff(event, data):
     """Evento sem dados pessoais: todos os usuários logados."""
     await sio.emit(event, data, room=SOCKET_STAFF_ROOM)
+    await _tell_customer(event, data)
 
 
 async def emit_admins(event, data):
@@ -4379,6 +4445,7 @@ async def emit_orders(event, data):
     await sio.emit(event, data, room=[socket_role_room(r) for r in SOCKET_PII_ROLES])
     others = [socket_role_room(r) for r in SOCKET_ALL_ROLES if r not in SOCKET_PII_ROLES]
     await sio.emit(event, strip_customer_data(data), room=others)
+    await _tell_customer(event, data)
 
 
 async def _socket_user_from_auth(auth):
@@ -5404,7 +5471,7 @@ async def set_reservation_status(reservation_id: str, data: dict,
 
 
 # ---------- Página pública /reservar ----------
-def _client_ip(request: Request) -> str:
+def _client_ip(request: HTTPConnection) -> str:
     """O Render acrescenta o IP real no FIM do X-Forwarded-For; o começo pode ser forjado."""
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
@@ -6058,7 +6125,9 @@ SITE_PRODUCT_FIELDS = ("option_groups", "site_price", "site_side_product_id", "s
                        "site_featured", "site_featured_label")
 # Limites por IP (só o hash do IP vai para o banco, por no máximo 1 h).
 PUBLIC_ORDER_LIMIT = (10, 3600)        # criar pedido: 10 por hora
-PUBLIC_TRACKING_LIMIT = (120, 600)     # acompanhar: 120 a cada 10 min (a tela atualiza a cada 15 s)
+# Acompanhar: a tela consulta a cada 15 s (40 em 10 min) e vários clientes podem sair pelo mesmo IP
+# (operadora, Wi-Fi da loja). O código do link tem 128 bits: não dá para achar por tentativa.
+PUBLIC_TRACKING_LIMIT = (600, 600)
 PUBLIC_ORDER_NOT_FOUND = "Peça o link do seu pedido pelo WhatsApp."
 TRACKING_TOKEN_MIN_LEN = 20
 
@@ -6333,22 +6402,6 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         **fidelidade.resposta(beneficio),
     }
 
-def _public_order_status(order: dict) -> str:
-    """Andamento para o cliente. A cozinha muda o status dos ITENS; o do pedido só muda no
-    fechamento, então enquanto está aberto o andamento vem dos itens (sem os de balcão)."""
-    if order.get("is_closed") or order.get("status") == "cancelled":
-        return order.get("status") or "pending"
-    items = [i for i in order.get("items", []) if i.get("status") != "cancelled"]
-    statuses = {i.get("status") for i in items if not i.get("counter_item")} or {i.get("status") for i in items}
-    if not statuses:
-        return order.get("status") or "pending"
-    if statuses == {"delivered"}:
-        return "delivered"
-    if statuses <= {"ready", "delivered"}:
-        return "ready"
-    return "preparing" if statuses & {"preparing", "ready", "delivered"} else "pending"
-
-
 @api_router.get("/public/pedido/{codigo}")
 async def get_public_order_status(codigo: str, request: Request):
     """Status do pedido pelo código secreto do link. O código sequencial (EM-0001)
@@ -6373,7 +6426,8 @@ async def get_public_order_status(codigo: str, request: Request):
 
     return {
         "order_code": order["order_code"],
-        "status": _public_order_status(order),
+        "order_number": order.get("order_number"),
+        "status": andamento.etapa(order),
         # Quando terminou: o site tira o cartão "em andamento" 2 h depois.
         "finished_at": order.get("cancelled_at") or order.get("closed_at"),
         "payment_status": order.get("payment_status", "pending"),

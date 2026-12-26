@@ -1,11 +1,10 @@
 import React, { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import InicioPage from './pages/InicioPage';
 import CardapioPage from './pages/CardapioPage';
 import CuponsPage from './pages/CuponsPage';
 import SacolaPage from './pages/SacolaPage';
 import PontosPage from './pages/PontosPage';
-import ConfirmacaoPage from './pages/ConfirmacaoPage';
 import AcompanharPage from './pages/AcompanharPage';
 import Abas, { abaDoCaminho } from './components/Abas';
 import CarrinhoFlutuante from './components/CarrinhoFlutuante';
@@ -24,6 +23,12 @@ import './loja-app.css';
 import { useDocumentoDaLoja } from './documentoDaLoja';
 
 const AVISO_MS = 2200;
+
+// A confirmação virou a própria página de acompanhar. Links antigos continuam valendo.
+function ConfirmacaoAntiga() {
+  const { codigo } = useParams();
+  return <Navigate to={loja(`/acompanhar/${codigo}`)} replace />;
+}
 
 export default function ClienteApp() {
   useDocumentoDaLoja();
@@ -115,7 +120,7 @@ export default function ClienteApp() {
         />
         {/* A finalização agora fica na própria sacola (design). Links antigos continuam valendo. */}
         <Route path="/checkout" element={<Navigate to={loja('/carrinho')} replace />} />
-        <Route path="/confirmacao/:codigo" element={<div className="loja-coluna"><ConfirmacaoPage /></div>} />
+        <Route path="/confirmacao/:codigo" element={<ConfirmacaoAntiga />} />
         <Route path="/acompanhar/:codigo" element={<div className="loja-coluna"><AcompanharPage /></div>} />
       </Routes>
       </div>

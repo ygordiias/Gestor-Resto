@@ -1,158 +1,137 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+// Página do pedido: o cliente cai aqui depois de pedir e fica até receber. Mostra só o pedido do link.
+import React, { useEffect } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Bell, MessageCircle, RefreshCw, Volume2 } from 'lucide-react';
 import FooterTecnoDias from '../components/FooterTecnoDias';
-import { fetchPedido, PEDIDO_NAO_ENCONTRADO } from '../pedidoPublico';
+import LinkDoPedido from '../components/LinkDoPedido';
+import LojaTopo from '../components/LojaTopo';
+import { CriarContaPontos } from '../components/ContaPontos';
+import { Certo } from '../components/Icones';
+import { etapasDoPedido, PEDIDO_NAO_ENCONTRADO, statusLabel, statusTexto } from '../pedidoPublico';
+import { useAcompanhamento } from '../useAcompanhamento';
+import { useAvisoDoPedido } from '../avisoDoPedido';
+import { useLojaConfig } from '../LojaConfig';
+import { siteWhatsAppMessage, trackingLinkFromToken } from '../../lib/siteOrderLink';
+import { useKdsSound } from '../../lib/kdsSound';
 import { money } from '../escolhas';
 import { loja } from '../rotas';
-import LojaTopo from '../components/LojaTopo';
-
-// Página pública: sem Socket.IO (ele exige login). Atualiza por consulta.
-const REFRESH_MS = 15000;
-
-const STATUS_MAP = {
-  pending: { label: 'Recebido', color: '#fbbf24', bg: '#422006' },
-  preparing: { label: 'Preparando', color: '#60a5fa', bg: '#172554' },
-  ready: { label: 'Pronto', color: '#4ade80', bg: '#052e16' },
-  delivered: { label: 'Entregue', color: '#86efac', bg: '#14532d' },
-  cancelled: { label: 'Cancelado', color: '#ef4444', bg: '#3b1111' },
-};
-
-const STEPS = ['pending', 'preparing', 'ready', 'delivered'];
 
 export default function AcompanharPage() {
   const { codigo } = useParams();
+  const { state } = useLocation();
   const navigate = useNavigate();
-  const [order, setOrder] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const config = useLojaConfig();
+  const { order, loading, semRede, buscar } = useAcompanhamento(codigo);
+  const som = useKdsSound();
+  const { avisando, ciente } = useAvisoDoPedido(order?.status, som.play);
 
-  // Erro de rede ou limite de tentativas: mantém o último status mostrado.
-  const fetchOrder = () => {
-    fetchPedido(codigo)
-      .then(result => setOrder(result.order || null))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  };
-
+  // Título da aba: dá para ver que ficou pronto mesmo em outra aba.
+  const titulo = order ? `${statusLabel(order.status)} · Pedido ${order.order_code}` : '';
   useEffect(() => {
-    fetchOrder();
-
-    // Atualização periódica do status (só os dados deste pedido)
-    const refresh = setInterval(fetchOrder, REFRESH_MS);
-
-    return () => clearInterval(refresh);
-  }, [codigo]);
-
-  const overallStatus = order?.status || 'pending';
-  const currentStepIdx = STEPS.indexOf(overallStatus);
+    if (!titulo) return undefined;
+    const antes = document.title;
+    document.title = titulo;
+    return () => { document.title = antes; };
+  }, [titulo]);
 
   if (loading) {
-    return (
-      <div className="emaus-app flex items-center justify-center min-h-screen">
-        <p style={{ color: 'var(--emaus-text-muted)' }}>Carregando...</p>
-      </div>
-    );
+    return <main className="loja-vazio"><p role="status">Carregando…</p></main>;
   }
-
   if (!order) {
     return (
-      <div className="emaus-app flex flex-col items-center justify-center min-h-screen gap-4 px-4">
-        <p style={{ color: 'var(--emaus-text-muted)' }} data-testid="order-not-found">{PEDIDO_NAO_ENCONTRADO}</p>
-        <button className="emaus-btn emaus-btn-outline" onClick={() => navigate(loja())}>
-          Voltar ao cardápio
-        </button>
-      </div>
+      <main className="loja-vazio">
+        <p data-testid="order-not-found">{semRede ? 'Sem conexão. Confira a internet e tente de novo.' : PEDIDO_NAO_ENCONTRADO}</p>
+        {semRede && <button type="button" className="loja-botao" onClick={buscar}>Tentar de novo</button>}
+        <button type="button" className="loja-botao loja-botao-escuro" onClick={() => navigate(loja())}>Voltar ao cardápio</button>
+      </main>
     );
   }
 
+  const link = trackingLinkFromToken(codigo);
+  const { status } = order;
+  const terminou = ['delivered', 'cancelled'].includes(status);
+  const passos = etapasDoPedido(order);
+  const atual = passos.findIndex(p => p.id === status);
+  const whatsapp = config?.whatsapp || '';
+
   return (
-    <>
+    <main className="loja-acomp">
       <LojaTopo titulo={`Pedido ${order.order_code}`} onVoltar={() => navigate(loja())} testId="back-home">
-        <button type="button" className="loja-voltar" onClick={fetchOrder} aria-label="Atualizar" data-testid="refresh-btn">
+        <button type="button" className="loja-voltar" onClick={buscar} aria-label="Atualizar" data-testid="refresh-btn">
           <RefreshCw size={18} aria-hidden="true" />
         </button>
       </LojaTopo>
 
-      <div className="px-4 py-6">
-        {/* Timeline de status */}
-        <div className="flex items-center justify-between mb-8 px-2">
-          {STEPS.map((step, idx) => {
-            const s = STATUS_MAP[step];
-            const active = idx <= currentStepIdx;
+      <section className={`loja-acomp-agora ${status}`} role="status" aria-live="assertive" data-testid="andamento-agora">
+        {state?.novo && status === 'pending' && <p className="loja-acomp-paz">Paz! Pedido recebido.</p>}
+        <h2 className="loja-titulo" data-testid="andamento-titulo">{statusLabel(status)}</h2>
+        <p>{statusTexto(order)}</p>
+        {avisando && (
+          <button type="button" className="loja-botao loja-botao-escuro" onClick={ciente} data-testid="ciente">
+            <Bell size={18} aria-hidden="true" /> OK, vi
+          </button>
+        )}
+      </section>
+
+      {semRede && (
+        <p className="loja-sacola-aviso loja-acomp-margem" role="alert" data-testid="sem-rede">
+          Sem conexão: este é o último andamento que recebemos. Vamos tentar de novo sozinhos.
+        </p>
+      )}
+
+      {!terminou && (
+        <div className="loja-acomp-dica">
+          {som.blocked
+            ? <button type="button" className="loja-botao" onClick={som.enable} data-testid="ativar-som">
+                <Volume2 size={18} aria-hidden="true" /> Ativar o som do aviso
+              </button>
+            : null}
+          <p className="loja-ajuda">Deixe esta página aberta, com a tela acesa: ela atualiza sozinha e avisa quando mudar.</p>
+        </div>
+      )}
+
+      {status !== 'cancelled' && (
+        <ol className="loja-acomp-etapas" aria-label="Etapas do pedido" data-testid="etapas">
+          {passos.map((p, i) => {
+            const feito = i < atual || status === 'delivered';
+            const agora = i === atual && !feito;
             return (
-              <React.Fragment key={step}>
-                <div className="flex flex-col items-center gap-1">
-                  <div
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold transition-all"
-                    style={{
-                      background: active ? s.bg : 'var(--emaus-bg-elevated)',
-                      color: active ? s.color : 'var(--emaus-text-muted)',
-                      border: active ? `2px solid ${s.color}` : '2px solid var(--emaus-border)',
-                    }}
-                  >
-                    {idx + 1}
-                  </div>
-                  <span className="text-xs font-semibold" style={{ color: active ? s.color : 'var(--emaus-text-muted)' }}>
-                    {s.label}
-                  </span>
-                </div>
-                {idx < STEPS.length - 1 && (
-                  <div
-                    className="flex-1 h-0.5 mx-1"
-                    style={{ background: idx < currentStepIdx ? 'var(--emaus-gold)' : 'var(--emaus-border)' }}
-                  />
-                )}
-              </React.Fragment>
+              <li key={p.id} className={feito ? 'feito' : agora ? 'agora' : ''} aria-current={agora ? 'step' : undefined}
+                data-testid={`etapa-${p.id}`}>
+                <span className="loja-acomp-marca">{feito ? <Certo t={16} /> : i + 1}</span>
+                <span>{p.nome}</span>
+                <em>{feito ? 'feito' : agora ? 'agora' : ''}</em>
+              </li>
             );
           })}
-        </div>
+        </ol>
+      )}
 
-        {/* Itens */}
-        <div className="rounded-xl p-4 space-y-2"
-          style={{ background: 'var(--emaus-bg-card)', border: '1px solid var(--emaus-border)' }}>
-          <p className="font-semibold text-sm mb-2" style={{ color: 'var(--emaus-gold-light)' }}>Itens do pedido</p>
-          {order.items.map((item, idx) => {
-            const st = STATUS_MAP[item.status] || STATUS_MAP.pending;
-            return (
-              <div key={idx} className="flex items-center justify-between">
-                <span className="text-sm" style={{ color: 'var(--emaus-cream)' }}>
-                  {item.quantity}x {item.name}
-                  {item.options?.length > 0 && (
-                    <span className="block text-xs" style={{ color: 'var(--emaus-text-muted)' }}>
-                      {item.options.join(' · ')}
-                    </span>
-                  )}
-                </span>
-                <span className="emaus-status" style={{ background: st.bg, color: st.color }}>
-                  {st.label}
-                </span>
-              </div>
-            );
-          })}
-          <div className="flex justify-between mt-3 pt-3 font-bold"
-            style={{ borderTop: '1px solid var(--emaus-border)' }}>
-            <span style={{ color: 'var(--emaus-gold)' }}>Total</span>
-            <span style={{ color: 'var(--emaus-gold)' }}>{money(order.total)}</span>
-          </div>
-        </div>
-
-        {/* Pagamento */}
-        <div className="mt-3 rounded-xl p-4"
-          style={{ background: 'var(--emaus-bg-card)', border: '1px solid var(--emaus-border)' }}>
-          <div className="flex justify-between text-sm">
-            <span style={{ color: 'var(--emaus-text-muted)' }}>Pagamento</span>
-            <span className="emaus-status"
-              style={{
-                background: order.payment_status === 'paid' ? '#052e16' : '#422006',
-                color: order.payment_status === 'paid' ? '#4ade80' : '#fbbf24',
-              }}>
-              {order.payment_status === 'paid' ? 'Pago' : 'Pendente'}
+      <section className="loja-acomp-cartao" aria-label="Resumo do pedido">
+        <h2 className="loja-h2">Seu pedido</h2>
+        {order.items.map((item, idx) => (
+          <div key={idx} className="loja-acomp-linha">
+            <span>{item.quantity}× {item.name}
+              {item.options?.length > 0 && <span className="loja-ajuda loja-acomp-opcoes">{item.options.join(' · ')}</span>}
             </span>
+            {item.status === 'cancelled' && <strong>Cancelado</strong>}
           </div>
-        </div>
-      </div>
+        ))}
+        <div className="loja-acomp-linha loja-acomp-total"><span>Total</span><span data-testid="total">{money(order.total)}</span></div>
+      </section>
 
+      <div className="loja-acomp-acoes">
+        <CriarContaPontos trackingToken={codigo} />
+        <LinkDoPedido link={link} />
+        {whatsapp && (
+          <a href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(siteWhatsAppMessage(order, link))}`} target="_blank"
+            rel="noopener noreferrer" className="loja-botao loja-acomp-whats" data-testid="whatsapp-btn">
+            <MessageCircle size={20} aria-hidden="true" /> Falar com a loja no WhatsApp
+          </a>
+        )}
+        <button type="button" className="loja-link" onClick={() => navigate(loja())}>Fazer novo pedido</button>
+      </div>
       <FooterTecnoDias />
-    </>
+    </main>
   );
 }

@@ -62,7 +62,7 @@ test('a barra acompanha a rolagem e, ao tocar, desce até a seção sem pular', 
 test('pedido feito neste aparelho aparece no topo e abre pelo link secreto', async () => {
   guardarPedido({ token: 'segredo', codigo: 'EM-0007' });
   await abrir(InicioPage);
-  expect(q('pedido-em-andamento').textContent).toMatch(/Seu pedido em andamento.*EM-0007.*Preparando/);
+  expect(q('pedido-em-andamento').textContent).toMatch(/Seu pedido em andamento.*EM-0007.*Em preparo/);
   await act(async () => { q('andamento-EM-0007').click(); });
   expect(mockNavigate).toHaveBeenCalledWith('/pedir/acompanhar/segredo');
   await act(async () => { q('esquecer-pedidos').click(); });

@@ -18,6 +18,7 @@ import {
 import { formatarTelefone, problemaTelefone } from '../../lib/telefone';
 import { apagarDados, esquecerDados, ESQUECER_TEXTO, lerDados, salvarDados } from '../dadosCliente';
 import { guardarPedido } from '../pedidosDoAparelho';
+import { liberarSom } from '../../lib/kdsSound';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -147,6 +148,7 @@ export default function SacolaPage({
       if (problemaTelefone(form.customer_phone)) { setConferirTelefone(true); campoTelefone.current?.focus(); }
       return;
     }
+    liberarSom(); // dentro do toque: assim o aviso de "pronto" pode tocar na página do pedido
     setSending(true);
     setError('');
     try {
@@ -164,7 +166,7 @@ export default function SacolaPage({
       fid.setRecompensa(null);
       guardarPedido({ token: data.tracking_token, codigo: data.order_code });
       clearCart();
-      navigate(loja(`/confirmacao/${data.tracking_token}`));
+      navigate(loja(`/acompanhar/${data.tracking_token}`), { state: { novo: true } });
     } catch (err) {
       setError(err.message);
       if (recompensa) fid.recarregarConta(); // saldo mudou ou a sessão venceu

@@ -14,6 +14,32 @@ export async function fetchPedido(codigo) {
 
 // Status sempre escrito em português (nunca o código interno nem só a cor).
 const STATUS_LABELS = {
-  pending: 'Recebido', preparing: 'Preparando', ready: 'Pronto', delivered: 'Entregue', cancelled: 'Cancelado',
+  pending: 'Recebido', preparing: 'Em preparo', ready: 'Pronto', out_for_delivery: 'Saiu para entrega',
+  delivered: 'Entregue', cancelled: 'Cancelado',
 };
 export const statusLabel = (status) => STATUS_LABELS[status] || 'Recebido';
+
+// Etapas na ordem. Só a entrega tem "Saiu para entrega"; na retirada, "Pronto para retirar".
+export function etapasDoPedido(order) {
+  const entrega = order?.delivery_type === 'delivery';
+  return [
+    { id: 'pending', nome: 'Recebido' },
+    { id: 'preparing', nome: 'Em preparo' },
+    { id: 'ready', nome: entrega ? 'Pronto' : 'Pronto para retirar' },
+    ...(entrega ? [{ id: 'out_for_delivery', nome: 'Saiu para entrega' }] : []),
+    { id: 'delivered', nome: 'Entregue' },
+  ];
+}
+
+// Frase da etapa atual, para o cliente saber o que fazer.
+export function statusTexto(order) {
+  const entrega = order?.delivery_type === 'delivery';
+  switch (order?.status) {
+    case 'preparing': return 'A cozinha está preparando seu pedido.';
+    case 'ready': return entrega ? 'Seu pedido está pronto e vai sair para a entrega.' : 'Pode vir buscar no balcão!';
+    case 'out_for_delivery': return 'Seu pedido está a caminho.';
+    case 'delivered': return 'Bom apetite! Obrigado pelo pedido.';
+    case 'cancelled': return 'Este pedido foi cancelado. Qualquer dúvida, fale com a loja.';
+    default: return 'Seu pedido chegou e está na fila da cozinha.';
+  }
+}

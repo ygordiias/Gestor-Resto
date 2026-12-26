@@ -95,7 +95,7 @@ test('entrega: envia rua + complemento, bairro e troco com vírgula; vai para a 
     customer_name: 'Maria', delivery_type: 'delivery', address: 'Rua A, 10 — apto 2',
     delivery_zone_id: 'z1', payment_method: 'cash', change_for: 100,
   });
-  expect(mockNavigate).toHaveBeenCalledWith('/pedir/confirmacao/tok-123');
+  expect(mockNavigate).toHaveBeenCalledWith('/pedir/acompanhar/tok-123', { state: { novo: true } });
   expect(mockNavigate).not.toHaveBeenCalledWith('/pedir');
 });
 

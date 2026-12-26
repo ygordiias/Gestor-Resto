@@ -290,3 +290,33 @@ img.loja-troca-foto { height: auto; max-height: 190px; align-self: stretch; }
 
 /* Texto longo quebra a linha em vez de alargar a página em telas estreitas. */
 .loja-app .loja-link.loja-esquecer, .loja-app .loja-saudacao button { white-space: normal; text-align: left; max-width: 100%; }
+
+/* Página do pedido (acompanhar): etapa atual grande, em texto; a cor só reforça. */
+.loja-acomp-agora { margin: 12px 20px 0; padding: 22px 20px; border-radius: 20px; background: var(--loja-escuro); color: #FFFFFF; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.loja-acomp-agora h2 { font-size: 34px; line-height: 1.05; color: #FFFFFF; }
+.loja-acomp-agora p { margin: 0; font-size: 16px; line-height: 1.4; }
+.loja-acomp-agora .loja-acomp-paz { font-weight: 700; }
+.loja-acomp-agora .loja-botao { margin-top: 10px; background: #FFFFFF; color: var(--loja-escuro); }
+.loja-acomp-agora.ready, .loja-acomp-agora.out_for_delivery { background: var(--loja-ok-texto); }
+.loja-acomp-agora.cancelled { background: var(--loja-erro-texto); }
+.loja-acomp-margem { margin: 12px 20px 0; }
+.loja-acomp-dica { margin: 12px 20px 0; display: flex; flex-direction: column; gap: 8px; }
+.loja-acomp-etapas { list-style: none; margin: 18px 20px 0; padding: 0; }
+.loja-acomp-etapas li { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 16px; color: var(--loja-texto-suave); }
+.loja-acomp-etapas li + li::before { content: ''; position: absolute; left: 15px; top: -8px; height: 16px; width: 2px; background: var(--loja-borda); }
+.loja-acomp-etapas .feito, .loja-acomp-etapas .agora { color: var(--loja-texto); }
+.loja-acomp-etapas .agora { font-weight: 700; }
+.loja-acomp-etapas em { margin-left: auto; font-style: normal; font-size: 13px; }
+.loja-acomp-marca { flex: none; width: 32px; height: 32px; border-radius: 16px; border: 2px solid #8A8178; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; background: var(--loja-superficie); }
+.feito .loja-acomp-marca { background: var(--loja-ok-texto); border-color: var(--loja-ok-texto); color: #FFFFFF; }
+.agora .loja-acomp-marca { background: var(--loja-destaque); border-color: var(--loja-destaque); color: #FFFFFF; }
+.loja-acomp-cartao { margin: 18px 20px 0; padding: 16px; border: 1px solid var(--loja-borda); border-radius: 16px; background: var(--loja-superficie); display: flex; flex-direction: column; gap: 8px; }
+.loja-acomp-linha { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; }
+.loja-acomp-opcoes { display: block; }
+.loja-acomp-total { padding-top: 10px; border-top: 1px solid var(--loja-borda); font-weight: 700; font-size: 17px; }
+.loja-acomp-acoes { margin: 18px 20px 0; display: flex; flex-direction: column; gap: 12px; }
+.loja-app .loja-acomp-whats { color: #FFFFFF; text-decoration: none; background: var(--loja-escuro); }
+@media (prefers-reduced-motion: no-preference) {
+  .loja-acomp-agora.ready { animation: acomp-pronto 1s ease-out 3; }
+  @keyframes acomp-pronto { 50% { transform: scale(1.03); } }
+}

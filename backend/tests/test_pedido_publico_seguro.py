@@ -135,7 +135,7 @@ def test_ip_forjado_no_comeco_do_forwarded_nao_escapa(db):
 def test_limite_de_consultas_do_acompanhar(db):
     _, criado = pedido()
     token = criado["tracking_token"]
-    for _ in range(120):
+    for _ in range(server.PUBLIC_TRACKING_LIMIT[0]):
         assert acompanhar(token, ip="198.51.100.4")[0] == 200
     status, body = acompanhar(token, ip="198.51.100.4")
     assert status == 429
@@ -143,9 +143,9 @@ def test_limite_de_consultas_do_acompanhar(db):
 
 
 def test_tentativas_de_adivinhar_codigo_tambem_contam(db):
-    for i in range(120):
+    for i in range(server.PUBLIC_TRACKING_LIMIT[0]):
         assert acompanhar(f"EM-{i:04d}", ip="198.51.100.6")[0] == 404
-    assert acompanhar("EM-0121", ip="198.51.100.6")[0] == 429
+    assert acompanhar("EM-9999", ip="198.51.100.6")[0] == 429
 
 
 # ---------- link para a equipe (botão "Copiar link do pedido" no caixa) ----------
