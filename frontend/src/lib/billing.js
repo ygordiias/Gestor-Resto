@@ -70,7 +70,7 @@ export function bestPromoFor(promos, product, price) {
 }
 
 export const METHOD_LABELS = {
-  cash: 'Dinheiro', pix: 'PIX', credit: 'Crédito', debit: 'Débito', card: 'Cartão', voucher: 'Vale',
+  cash: 'Dinheiro', pix: 'PIX', credit: 'Crédito', debit: 'Débito', card: 'Cartão', voucher: 'Voucher',
 };
 
 export const formatTime = (iso) => {

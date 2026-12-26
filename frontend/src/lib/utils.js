@@ -85,7 +85,7 @@ export function getPaymentMethodLabel(method) {
     cash: 'Dinheiro',
     card: 'Cartão',
     pix: 'PIX',
-    voucher: 'Vale',
+    voucher: 'Voucher',
   };
   return labels[method] || method;
 }

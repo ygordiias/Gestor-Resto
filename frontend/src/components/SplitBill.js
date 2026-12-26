@@ -11,7 +11,7 @@ const errorText = e => {
   return typeof d === 'string' ? d : d?.message || (e?.response ? 'Falha na operação' : 'Sem conexão com o servidor');
 };
 const METHODS = [
-  ['cash', 'Dinheiro'], ['pix', 'PIX'], ['credit', 'Crédito'], ['debit', 'Débito'], ['voucher', 'Vale'],
+  ['cash', 'Dinheiro'], ['pix', 'PIX'], ['credit', 'Crédito'], ['debit', 'Débito'], ['voucher', 'Voucher'],
 ];
 const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
