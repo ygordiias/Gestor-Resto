@@ -38,6 +38,7 @@ import taxa_servico
 import gaveta
 import andamento
 import avisos_pedido
+import cobranca
 import troco_delivery
 import order_observations
 import physical_tabs
@@ -1268,7 +1269,13 @@ async def list_open_orders():
 def orders_for(user: dict, data):
     """Pedido(s) para quem pediu: telefone, endereço e troco só para admin e caixa
     (a mesma regra dos avisos em tempo real, emit_orders)."""
-    return data if user.get("role") in SOCKET_PII_ROLES else strip_customer_data(data)
+    return with_charge(data) if user.get("role") in SOCKET_PII_ROLES else strip_customer_data(data)
+
+def with_charge(data):
+    """Pedido do site com `charge`: o aviso de cobrança em texto e o valor (cobranca.py). Não é gravado."""
+    if isinstance(data, list):
+        return [with_charge(o) for o in data]
+    return {**data, "charge": cobranca.aviso(data)} if andamento.do_site(data) else data
 
 @api_router.get("/orders/open")
 async def get_open_orders(current_user: dict = Depends(require_role(STAFF_ROLES))):
@@ -2132,6 +2139,36 @@ async def confirm_delivery_cash_return(order_id: str, data: Optional[dict] = Non
     updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
     await emit_staff("order_closed", {"order_id": order_id})
     return updated
+
+
+DELIVERY_CARD_FIELDS = ("id", "order_code", "order_number", "customer_name", "customer_phone", "address", "delivery_zone",
+                        "payment_method", "voucher_brand", "change_for", "total", "created_at", "delivery_out_at",
+                        "delivery_out_by_name", "delivery_cash", "source", "origin", "delivery_type", "status", "is_closed")
+
+
+@api_router.get("/deliveries/settlement")
+async def deliveries_settlement(current_user: dict = Depends(require_role(CASH_ROLES))):
+    """Entregas do site: as que esperam sair, as que estão na rua e o acerto do motoboy por forma de pagamento.
+
+    `received` conta as entregas fechadas desde a abertura do caixa atual."""
+    site = {"source": "online", "origin": "web", "delivery_type": "delivery", "is_test": {"$ne": True}}
+    abertos = await db.orders.find({**site, "is_closed": False, "status": {"$ne": "cancelled"}}, {"_id": 0}).sort(
+        "created_at", 1).to_list(None)
+    abertos = [o for o in abertos if andamento.do_site(o)]
+    na_rua = [o for o in abertos if andamento.saiu(o)]
+
+    def card(o):
+        return {**{k: o.get(k) for k in DELIVERY_CARD_FIELDS}, "step": andamento.etapa(o), "charge": cobranca.aviso(o)}
+    register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0, "id": 1, "opened_at": 1})
+    fechados, pagamentos = [], []
+    if register:
+        fechados = [o for o in await db.orders.find(
+            {**site, "is_closed": True, "closed_at": {"$gte": register["opened_at"]}}, {"_id": 0}).to_list(None)
+            if o.get("status") != "cancelled" and not o.get("is_comp") and nostfood.site_paid_at_register(o)]
+        pagamentos = await db.payments.find({"order_id": {"$in": [o["id"] for o in fechados]}}, {"_id": 0}).to_list(None)
+    return {"register_open": bool(register),
+            "waiting": [card(o) for o in abertos if not andamento.saiu(o)], "out": [card(o) for o in na_rua],
+            "to_receive": cobranca.a_receber(na_rua), "received": cobranca.recebido(fechados, pagamentos)}
 
 
 async def _delivery_change_for_register(register_id: str) -> tuple:
@@ -6101,7 +6138,8 @@ class PublicOrderCreate(BaseModel):
     delivery_type: str  # "retirada" | "delivery"
     address: Optional[str] = None
     delivery_zone_id: Optional[str] = None  # bairro (delivery_zones); obrigatório na entrega
-    payment_method: str  # "pix" | "card" | "cash"
+    payment_method: str  # credit | debit | voucher | cash | pix_online (cobranca.FORMAS)
+    voucher_brand: Optional[str] = None  # alelo | pluxee | vr | ticket, só com voucher
     change_for: Optional[float] = None
     items: List[PublicOrderItem]
     # Fidelidade (fidelidade.py). Ignorados enquanto cupons e pontos estão desligados.
@@ -6174,6 +6212,8 @@ async def get_public_config():
         "delivery_enabled": delivery["enabled"] and bool(zones),
         "delivery_min_order": delivery["min_order"],
         "delivery_max_change": delivery["max_change"],
+        # Pix pelo site (Mercado Pago): escondido até a chave ser ligada.
+        "online_pix_enabled": cobranca.pix_online_ligado(),
         # Falso na noite "só delivery" (Configurações › Funcionamento).
         "pickup_enabled": not store_hours.delivery_only(hours),
         # Situação pelo horário único da loja (Configurações › Funcionamento).
@@ -6234,6 +6274,10 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         raise HTTPException(status_code=400, detail="Escolha entrega ou retirada")
     if order_data.delivery_type == "retirada" and store_hours.delivery_only(await _store_hours()):
         raise HTTPException(status_code=409, detail="Hoje atendemos só por delivery, sem retirada. Escolha entrega.")
+    try:
+        voucher_brand = cobranca.conferir_escolha(order_data.payment_method, order_data.voucher_brand)
+    except cobranca.PagamentoError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     zone = None
     delivery_rules = await _delivery_settings()
     if order_data.delivery_type == "delivery":
@@ -6368,6 +6412,7 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         # Cópia do bairro: mudar ou excluir o bairro depois não mexe no pedido.
         "delivery_zone": {"id": zone["id"], "name": zone["name"], "eta_minutes": zone["eta_minutes"]} if zone else None,
         "payment_method": order_data.payment_method,
+        "voucher_brand": voucher_brand,
         "payment_status": "pending",
         "change_for": change_for,
     }
@@ -6434,6 +6479,7 @@ async def get_public_order_status(codigo: str, request: Request):
         # Quando terminou: o site tira o cartão "em andamento" 2 h depois.
         "finished_at": order.get("cancelled_at") or order.get("closed_at"),
         "payment_status": order.get("payment_status", "pending"),
+        "payment": cobranca.para_cliente(order),
         "items": items_status,
         "total": order["total"],
         "delivery_type": order.get("delivery_type"),

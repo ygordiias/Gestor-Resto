@@ -118,6 +118,9 @@ export default function AcompanharPage() {
           </div>
         ))}
         <div className="loja-acomp-linha loja-acomp-total"><span>Total</span><span data-testid="total">{money(order.total)}</span></div>
+        {order.payment && (
+          <div className="loja-acomp-linha"><span>Pagamento</span><strong className="loja-acomp-pagamento" data-testid="pagamento">{order.payment}</strong></div>
+        )}
       </section>
 
       <div className="loja-acomp-acoes">

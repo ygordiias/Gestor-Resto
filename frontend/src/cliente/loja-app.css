@@ -320,3 +320,7 @@ img.loja-troca-foto { height: auto; max-height: 190px; align-self: stretch; }
   .loja-acomp-agora.ready { animation: acomp-pronto 1s ease-out 3; }
   @keyframes acomp-pronto { 50% { transform: scale(1.03); } }
 }
+.loja-acomp-pagamento { text-align: right; }
+.loja-pagar-quando { margin: 4px 0 0; font: 700 15px var(--loja-fonte-texto); color: var(--loja-texto-2); }
+.loja-bandeiras { margin-left: 20px; padding-left: 12px; border-left: 3px solid var(--loja-destaque); display: flex; flex-direction: column; gap: 8px; }
+.loja-bandeiras p { margin: 0; font-size: 14px; font-weight: 600; }
