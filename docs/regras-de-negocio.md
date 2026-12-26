@@ -348,7 +348,7 @@ Fonte: `backend/andamento.py`, `backend/cobranca.py`, `backend/avisos_pedido.py`
 
 - **Etapas:** recebido → em preparo → pronto (retirada: "Pronto para retirar") → saiu para entrega → entregue, ou cancelado. Na entrega, "Entregue" só vem da volta do motoboy ou do fechamento, nunca do KDS.
 - A página muda na hora, pelo Socket.IO, e consulta a cada 15 s como reserva. Em "pronto", "saiu para entrega" e "cancelado" ela avisa com destaque, som e vibração. Com o celular bloqueado ou a aba em segundo plano, o navegador pode calar o aviso; o iPhone não vibra pelo navegador.
-- **Pagamento na entrega ou na retirada:** crédito, débito, voucher (Alelo, Pluxee/Sodexo, VR ou Ticket) ou dinheiro, com troco até o máximo de Configurações › Entrega. Nenhuma forma vem marcada. Não há cartão online. O Pix online fica escondido até existir e ser ligado ([plano](integracoes/mercadopago-pix.md)).
+- **Pagamento na entrega ou na retirada:** Pix com QR na maquininha ("COBRAR R$ X — Pix na maquininha"), crédito, débito, voucher (Alelo, Pluxee/Sodexo, VR ou Ticket) ou dinheiro, com troco até o máximo de Configurações › Entrega. Nenhuma forma vem marcada. Não há cartão online. O Pix online fica escondido até existir e ser ligado, e não substitui o Pix na maquininha ([plano](integracoes/mercadopago-pix.md)).
 - **WhatsApp "seu pedido está pronto":** desligado por chave (`WHATSAPP_AVISO_PRONTO`), veja [whatsapp.md](whatsapp.md).
 
 ### Adicionais e escolhas do produto

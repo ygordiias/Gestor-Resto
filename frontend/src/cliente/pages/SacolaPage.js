@@ -406,7 +406,7 @@ export default function SacolaPage({
         <h3 className="loja-pagar-quando" data-testid="pagar-na-hora">{entrega ? 'Pagar na entrega' : 'Pagar na retirada'}</h3>
         {PAGAMENTOS_NA_HORA.map(m => (
           <React.Fragment key={m.key}>
-            <OpcaoPagamento forma={m} atual={form.payment_method} onEscolher={k => set('payment_method', k)} />
+            <OpcaoPagamento forma={!entrega && m.labelRetirada ? { ...m, label: m.labelRetirada } : m} atual={form.payment_method} onEscolher={k => set('payment_method', k)} />
             {m.key === 'voucher' && form.payment_method === 'voucher' && (
               <div className="loja-bandeiras" role="radiogroup" aria-label="Qual é a bandeira do voucher?" data-testid="bandeiras">
                 <p>Qual é a bandeira?</p>
@@ -421,7 +421,7 @@ export default function SacolaPage({
             )}
           </React.Fragment>
         ))}
-        {['credit', 'debit', 'voucher'].includes(form.payment_method) && (
+        {['pix', 'credit', 'debit', 'voucher'].includes(form.payment_method) && (
           <p className="loja-ajuda" data-testid="ajuda-maquininha">
             {entrega ? 'O motoboy leva a maquininha.' : 'Você paga na maquininha, no balcão.'} Não pedimos dados de cartão no site.
           </p>

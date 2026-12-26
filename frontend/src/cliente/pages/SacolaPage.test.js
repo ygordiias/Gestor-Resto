@@ -378,4 +378,15 @@ test('chave ligada: Pix aparece em "Pagar agora, online", e cartão nunca é onl
   const antesDaEntrega = container.textContent.split('Pagar na entrega')[0];
   expect(antesDaEntrega).toMatch(/Pagar agora, onlinePix/);
   expect(antesDaEntrega).not.toMatch(/Cartão/);
+  expect(q('pay-pix')).not.toBeNull(); // o Pix na maquininha continua como opção
+});
+
+test('Pix na hora: QR na maquininha, com o nome certo na entrega e na retirada', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(container.textContent).toContain('Pix na entrega (QR na maquininha)');
+  await act(async () => { q('delivery-retirada').click(); });
+  expect(container.textContent).toContain('Pix na retirada (QR na maquininha)');
+  await act(async () => { type(q('input-phone'), '16999990000'); type(q('input-name'), 'Ana'); q('pay-pix').click(); });
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado).toMatchObject({ payment_method: 'pix', voucher_brand: null, change_for: null });
 });

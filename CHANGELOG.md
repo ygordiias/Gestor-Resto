@@ -6,7 +6,7 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ### Adicionado (acompanhamento e pagamento do pedido do site)
 - Página única do pedido, pelo link secreto: recebido, em preparo, pronto, saiu para entrega e entregue. Muda na hora em que a cozinha marca pronto, com aviso na tela, som e vibração.
-- O cliente escolhe como pagar na entrega ou na retirada: crédito, débito, voucher (com a bandeira) ou dinheiro com troco. O Pix sai das opções do site até o Pix online ficar pronto.
+- O cliente escolhe como pagar na entrega ou na retirada: Pix (QR na maquininha), crédito, débito, voucher (com a bandeira) ou dinheiro com troco.
 - Caixa: aviso de cobrança em texto no pedido, na comanda impressa e no painel "Entregas", com saída, volta e acerto do motoboy por forma de pagamento.
 - Gancho do WhatsApp "seu pedido está pronto", desligado por padrão (`WHATSAPP_AVISO_PRONTO`).
 

@@ -12,6 +12,7 @@ from test_pedido_publico_seguro import db as loja, pedido as pedir  # noqa: F401
     ({"payment_method": "debit"}, "COBRAR R$ 73,00 — débito na maquininha"),
     ({"payment_method": "voucher", "voucher_brand": "pluxee"}, "COBRAR R$ 73,00 — voucher Pluxee/Sodexo"),
     ({"payment_method": "cash", "change_for": 100}, "COBRAR R$ 73,00 — dinheiro, levar troco para R$ 100,00 (troco R$ 27,00)"),
+    ({"payment_method": "pix"}, "COBRAR R$ 73,00 — Pix na maquininha"),
     ({"payment_method": "cash"}, "COBRAR R$ 73,00 — dinheiro, sem troco"),
     # Já pagou uma parte: cobra só o que falta e o troco muda junto.
     ({"payment_method": "cash", "change_for": 100, "paid_amount": 23},

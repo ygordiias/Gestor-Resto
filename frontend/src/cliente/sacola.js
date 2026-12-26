@@ -17,7 +17,9 @@ export const formasDeReceber = (config) => ({
 });
 
 // Formas de pagamento. Online é só Pix, e só com a chave ligada no servidor; cartão é sempre na maquininha.
+// O Pix na hora (QR na maquininha) continua mesmo com o Pix online ligado: o cliente escolhe.
 export const PAGAMENTOS_NA_HORA = [
+  { key: 'pix', label: 'Pix na entrega (QR na maquininha)', labelRetirada: 'Pix na retirada (QR na maquininha)' },
   { key: 'credit', label: 'Cartão de crédito' },
   { key: 'debit', label: 'Cartão de débito' },
   { key: 'voucher', label: 'Voucher (vale-refeição)' },

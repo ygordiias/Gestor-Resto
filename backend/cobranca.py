@@ -1,8 +1,8 @@
 """Forma de pagamento do pedido do site e o aviso de cobrança para a equipe (Caixa, comanda, motoboy).
 
 O cliente escolhe ONLINE (só Pix, atrás de chave) ou NA ENTREGA/RETIRADA: crédito, débito, voucher (com a
-bandeira) ou dinheiro. Não há cartão online. "pix" e "card" são de páginas antigas ainda abertas no
-aparelho do cliente: continuam aceitos, mas o site não oferece mais.
+bandeira) ou dinheiro. Não há cartão online. "pix" é o Pix na hora, com QR na maquininha, e continua
+existindo com o Pix online ligado. "card" é de páginas antigas: aceito, mas o site não oferece mais.
 
 O valor a cobrar é sempre calculado aqui: total menos o que já foi pago (order_billing.remaining_cents).
 O aviso é sempre TEXTO completo: a equipe não depende de cor.
