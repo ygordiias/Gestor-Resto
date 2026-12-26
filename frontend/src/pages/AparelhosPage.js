@@ -93,8 +93,9 @@ export default function AparelhosPage() {
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground max-w-xl">
-            Tablet fixo da Cozinha, do Bar ou da Churrasqueira. Ele entra com um código, não vence e só
-            abre a tela do setor. Para ativar, abra <strong>/ativar</strong> no tablet.
+            Tablet ou computador fixo da Cozinha, do Bar ou da Churrasqueira. Ele entra com um código, não
+            vence e só abre as telas do setor. Para ativar, abra <strong>/ativar</strong> nele. O da Cozinha
+            abre duas janelas: <strong>/kds/kitchen</strong> e <strong>/kds/grill</strong>.
           </p>
           <Button onClick={() => setNovoAberto(true)} data-testid="aparelho-novo">
             <Plus className="h-4 w-4 mr-2" /> Novo aparelho

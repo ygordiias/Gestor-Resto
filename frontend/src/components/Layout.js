@@ -41,7 +41,7 @@ import {
 } from 'lucide-react';
 
 import { Logo } from './Logo';
-import { SETORES, ehAparelho } from '../lib/aparelhos';
+import { ehAparelho, telasDoSetor } from '../lib/aparelhos';
 
 const adminNavigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -147,7 +147,7 @@ export default function Layout({ children, title }) {
 
   // Aparelho fixo (lib/aparelhos.js): só a tela do setor; o resto o backend recusa.
   const userNavigation = ehAparelho(user)
-    ? SETORES.filter(s => s.value === user.role).map(s => ({ name: s.label, href: s.rota, icon: s.value === 'bar' ? Wine : ChefHat }))
+    ? telasDoSetor(user.role).map(t => ({ name: t.nome, href: t.rota, icon: user.role === 'bar' ? Wine : ChefHat }))
     : user?.role === 'superadmin'
       ? [...adminNavigation.slice(0, adminNavigation.findIndex(i => i.href === '/users') + 1),
          { name: 'Aparelhos', href: '/aparelhos', icon: MonitorSmartphone },

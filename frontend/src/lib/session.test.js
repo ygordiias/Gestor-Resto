@@ -202,3 +202,44 @@ test('tablet fixo que perdeu a sessão volta para /ativar; pessoas para /login',
   clearSession();
   expect(paginaDeEntrada()).toBe('/login');
 });
+
+describe('telas fixas (/kds/*)', () => {
+  const { aoAtivarEmOutraJanela, paginaDeEntrada } = require('./session');
+  afterEach(() => window.history.pushState({}, '', '/'));
+
+  test('sem sessão, volta para /ativar guardando a tela, nunca para o login', () => {
+    window.history.pushState({}, '', '/kds/grill');
+    expect(paginaDeEntrada()).toBe('/ativar?tela=/kds/grill');
+    window.history.pushState({}, '', '/ativar?tela=/kds/grill');
+    expect(paginaDeEntrada()).toBe('/ativar?tela=/kds/grill');
+    window.history.pushState({}, '', '/kitchen');
+    expect(paginaDeEntrada()).toBe('/login');
+  });
+
+  test('a outra janela entra junto quando uma ativa; login de pessoa não conta', () => {
+    const entrou = jest.fn();
+    const parar = aoAtivarEmOutraJanela(entrou);
+    const avisar = () => window.dispatchEvent(new StorageEvent('storage', { key: 'user', newValue: 'x' }));
+    saveSession({ access_token: 't', refresh_token: 'r', user: { id: 'u', role: 'kitchen' } });
+    avisar();
+    expect(entrou).not.toHaveBeenCalled();
+    saveSession({ access_token: 't', refresh_token: 'r', user: { id: 'device:1', role: 'kitchen', is_device: true } });
+    avisar();
+    expect(entrou).toHaveBeenCalledWith(expect.objectContaining({ id: 'device:1' }));
+    parar();
+    avisar();
+    expect(entrou).toHaveBeenCalledTimes(1);
+  });
+});
+
+test.each([502, 503, undefined])('token vencido e renovação com erro %s: quem chamou não recebe 401 e a sessão fica', async (status) => {
+  saveSession({ access_token: 'velho', refresh_token: 'r1', user: { id: 'device:1', role: 'kitchen', is_device: true } });
+  const original = api.defaults.adapter;
+  api.defaults.adapter = (config) => Promise.reject(Object.assign(new Error('401'), {
+    config, response: { status: 401, data: {}, headers: {}, config } }));
+  jest.spyOn(axios, 'post').mockRejectedValue(status ? { response: { status } } : new Error('Network Error'));
+  const erro = await api.get('/auth/me').catch((e) => e);
+  api.defaults.adapter = original;
+  expect(erro.response?.status).toBe(status);
+  expect(localStorage.getItem('refresh_token')).toBe('r1');
+});

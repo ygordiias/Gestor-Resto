@@ -201,3 +201,51 @@ def test_socket_aceita_aparelho_ativo(db):
     _, sessao = aparelho_ativo(db, setor="bar")
     user = asyncio.run(server._socket_user_from_auth({"token": sessao["access_token"]}))
     assert user and user["role"] == "bar" and user["id"].startswith("device:")
+
+
+# ---------- queda do backend no meio da renovação ----------
+def renovar(token):
+    return call("POST", "/api/auth/refresh", body={"refresh_token": token})
+
+
+def test_resposta_da_renovacao_perdida_numa_queda_longa(db):
+    """O backend trocou o token e caiu antes de responder. O aparelho volta muito depois com o antigo."""
+    aparelho, sessao = aparelho_ativo(db)
+    status, perdido = renovar(sessao["refresh_token"])
+    assert status == 200
+    db.sessions.docs[0]["rotated_at"] -= timedelta(hours=9)
+    status, novo = renovar(sessao["refresh_token"])
+    assert status == 200 and call("GET", "/api/orders/open", token=novo["access_token"])[0] == 200
+    # O que se perdeu não vale mais; o atual sim. Dois passos atrás também não.
+    assert renovar(perdido["refresh_token"])[0] == 401
+    status, seguinte = renovar(novo["refresh_token"])
+    assert status == 200
+    assert renovar(sessao["refresh_token"])[0] == 401
+
+
+def test_desconectar_recusa_o_token_atual_e_o_anterior(db):
+    aparelho, sessao = aparelho_ativo(db)
+    _, novo = renovar(sessao["refresh_token"])
+    assert call("DELETE", f"/api/devices/{aparelho}", token=token_for("sol"))[0] == 200
+    assert renovar(sessao["refresh_token"])[0] == 401 and renovar(novo["refresh_token"])[0] == 401
+
+
+def test_prefixo_igual_ao_da_sessao():
+    assert server.kiosk_sessions.PREFIXO_APARELHO == aparelhos.PREFIXO
+
+
+def test_duas_janelas_renovam_no_mesmo_instante(db):
+    """As duas leram o mesmo token antes da troca: nenhuma é recusada."""
+    _, sessao = aparelho_ativo(db)
+
+    async def duas():
+        return await asyncio.gather(*[server.kiosk_sessions.rotate(db, sessao["refresh_token"]) for _ in range(2)])
+    assert all(novo for _, novo in asyncio.run(duas()))
+
+
+def test_aparelho_da_cozinha_da_ciente_na_visao_do_grill(db):
+    _, sessao = aparelho_ativo(db)
+    db.orders.docs[0]["observations"] = [{"id": "obs1", "text": "sem cebola", "acks": {}}]
+    status, corpo = call("POST", "/api/orders/o1/observacao/obs1/ciente", token=sessao["access_token"], body={"station": "grill"})
+    assert status == 200, corpo
+    assert set(db.orders.docs[0]["observations"][0]["acks"]) == {"grill"}

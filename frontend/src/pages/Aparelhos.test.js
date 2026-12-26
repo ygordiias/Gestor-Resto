@@ -1,14 +1,16 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
-import { codigoCompleto, formatarCodigo, haQuanto, rotaDoSetor } from '../lib/aparelhos';
+import { codigoCompleto, formatarCodigo, haQuanto, rotaDoSetor, telasDoSetor } from '../lib/aparelhos';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const mockNavigate = jest.fn();
 const mockAtivar = jest.fn();
 const mockApi = { getAll: jest.fn(), create: jest.fn(), newCode: jest.fn(), revoke: jest.fn() };
-jest.mock('react-router-dom', () => ({ useNavigate: () => mockNavigate }));
+let mockTela = '';
+jest.mock('react-router-dom', () => ({
+  useNavigate: () => mockNavigate, useSearchParams: () => [new URLSearchParams(mockTela)] }));
 jest.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ user: null, ativarAparelho: mockAtivar }),
 }));
@@ -45,6 +47,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   jest.clearAllMocks();
+  mockTela = '';
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -66,7 +69,14 @@ test('código: só letras e números, maiúsculas, com traço; 8 caracteres', ()
 });
 
 test('rota do setor e último uso', () => {
-  expect(rotaDoSetor('grill')).toBe('/grill');
+  expect(rotaDoSetor('grill')).toBe('/kds/grill');
+  expect(rotaDoSetor('bar')).toBe('/kds/bar');
+  // A Cozinha abre as duas visões; o Bar não abre a da Cozinha.
+  expect(telasDoSetor('kitchen').map((t) => t.rota)).toEqual(['/kds/kitchen', '/kds/grill']);
+  expect(rotaDoSetor('kitchen')).toBe('/kds/kitchen');
+  expect(rotaDoSetor('kitchen', '/kds/grill')).toBe('/kds/grill');
+  expect(rotaDoSetor('bar', '/kds/kitchen')).toBe('/kds/bar');
+  expect(rotaDoSetor('kitchen', 'https://outro.site')).toBe('/kds/kitchen');
   expect(rotaDoSetor('cashier')).toBe('/login');
   const agora = Date.parse('2026-12-21T12:00:00Z');
   expect(haQuanto(null, agora)).toBe('nunca');
@@ -83,7 +93,16 @@ test('ativar: manda o código e abre a tela do setor', async () => {
   expect(q('ativar-codigo').value).toBe('ABCD-EFGH');
   await act(async () => q('ativar-enviar').click());
   expect(mockAtivar).toHaveBeenCalledWith('ABCD-EFGH');
-  expect(mockNavigate).toHaveBeenCalledWith('/bar', { replace: true });
+  expect(mockNavigate).toHaveBeenCalledWith('/kds/bar', { replace: true });
+});
+
+test('ativar: a janela volta para a tela em que estava', async () => {
+  mockTela = '?tela=/kds/grill';
+  mockAtivar.mockResolvedValue({ role: 'kitchen', is_device: true });
+  await act(async () => root.render(<AtivarAparelhoPage />));
+  await act(async () => digitar(q('ativar-codigo'), 'ABCDEFGH'));
+  await act(async () => q('ativar-enviar').click());
+  expect(mockNavigate).toHaveBeenCalledWith('/kds/grill', { replace: true });
 });
 
 test('ativar: código recusado mostra o motivo do servidor', async () => {

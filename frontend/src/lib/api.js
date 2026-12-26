@@ -82,9 +82,14 @@ api.interceptors.response.use(
             return api(config);
           })
           .catch((refreshError) => {
-            // Só desloga se o servidor recusou a renovação; sem rede, mantém a tela.
-            if (refreshError?.response?.status === 401) goLogin();
-            return Promise.reject(error);
+            // Só desloga se o servidor recusou a renovação. Sem rede ou com o
+            // backend fora (502/503), quem chamou recebe esse erro, e não o 401:
+            // senão a tela que acabou de abrir entenderia "sessão inválida".
+            if (refreshError?.response?.status === 401) {
+              goLogin();
+              return Promise.reject(error);
+            }
+            return Promise.reject(refreshError);
           });
       }
       goLogin();

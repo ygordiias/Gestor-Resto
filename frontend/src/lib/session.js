@@ -194,8 +194,24 @@ export function startAutoRefresh({ onExpired } = {}) {
 // pode levar o cliente para o login.
 export const naCartaPublica = () => /^\/carta(\/|$)/i.test(window.location.pathname || '');
 
-// Para onde vai quem perdeu a sessão: o tablet fixo volta para /ativar (código
-// novo do superadmin); as pessoas, para /login.
+// Para onde vai quem perdeu a sessão: o aparelho fixo e os endereços /kds/*
+// voltam para /ativar (código novo do superadmin), guardando a tela em que
+// estavam; as pessoas, para /login.
 export function paginaDeEntrada() {
+  const path = window.location.pathname || '';
+  if (/^\/kds\/[a-z]+$/.test(path)) return `/ativar?tela=${path}`;
+  if (path === '/ativar') return path + window.location.search; // já está lá: não perde a tela
   return read(APARELHO_KEY) === '1' ? '/ativar' : '/login';
+}
+
+// As outras janelas do mesmo computador entram junto quando uma delas ativa o
+// aparelho: o código é digitado uma vez só. Devolve a função que cancela.
+export function aoAtivarEmOutraJanela(fn) {
+  const onStorage = (e) => {
+    if (e.key !== 'user' || !e.newValue) return;
+    const { user, access_token } = sessaoAtual();
+    if (user?.is_device && access_token) fn(user);
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
 }

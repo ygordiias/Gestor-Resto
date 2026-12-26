@@ -64,7 +64,7 @@ function ProtectedRoute({ children, allowedRoles }) {
   }
 
   // Aparelho fixo: só a tela do setor (o backend recusa o resto com 403).
-  if (ehAparelho(user) && location.pathname !== rotaDoSetor(user.role)) {
+  if (ehAparelho(user) && location.pathname !== rotaDoSetor(user.role, location.pathname)) {
     return <Navigate to={rotaDoSetor(user.role)} replace />;
   }
 
@@ -90,7 +90,8 @@ function AppRoutes() {
 
   // Redirect authenticated users based on role
   const getDefaultRoute = () => {
-    if (!user) return '/login';
+    if (!user) return paginaDeEntrada();
+    if (ehAparelho(user)) return rotaDoSetor(user.role);
     const roleRoutes = {
       superadmin: '/dashboard',
       admin: '/dashboard',
@@ -118,6 +119,32 @@ function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       {/* Tablet fixo entra com o código de Aparelhos (sem senha). */}
       <Route path="/ativar" element={<AtivarAparelhoPage />} />
+
+      {/* Endereços fixos das telas de pedidos (aparelho fixo): sem sessão, vão para /ativar. */}
+      <Route
+        path="/kds/kitchen"
+        element={
+          <ProtectedRoute allowedRoles={['admin', 'kitchen']}>
+            <KitchenPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/kds/grill"
+        element={
+          <ProtectedRoute allowedRoles={['admin', 'kitchen', 'grill']}>
+            <GrillPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/kds/bar"
+        element={
+          <ProtectedRoute allowedRoles={['admin', 'bar']}>
+            <BarPage />
+          </ProtectedRoute>
+        }
+      />
 
       <Route
         path="/dashboard"

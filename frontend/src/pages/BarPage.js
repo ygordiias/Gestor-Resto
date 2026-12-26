@@ -20,6 +20,7 @@ import { batchTiming, byOldest, splitBatches } from '../lib/kitchenBatches';
 import BatchLines from '../components/BatchLines';
 import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
+import { AvisoReconectando } from '../components/AvisoReconectando';
 import { toast } from 'sonner';
 
 import ItemOptions from '../components/ItemOptions';
@@ -124,12 +125,14 @@ export default function BarPage() {
       }
 
       applyOrders(response.data);
+      return true;
     } catch (error) {
       console.error('Erro ao buscar pedidos do bar:', error);
 
       if (isMountedRef.current) {
         setLoading(false);
       }
+      return false; // useKdsLive: mostra "Reconectando" e tenta de novo
     }
   }, [applyOrders]);
 
@@ -669,6 +672,7 @@ export default function BarPage() {
             Carregando...
           </div>
         </div>
+        <AvisoReconectando status={connection} />
       </Layout>
     );
   }
@@ -679,6 +683,7 @@ export default function BarPage() {
         className="space-y-3 sm:space-y-4"
         data-testid="bar-page"
       >
+        <AvisoReconectando status={connection} />
 
         {/* INDICADORES */}
         <div className="grid grid-cols-3 gap-2 sm:gap-4">

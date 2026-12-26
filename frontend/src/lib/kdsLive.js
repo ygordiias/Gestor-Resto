@@ -6,22 +6,38 @@
 //   - ao voltar de hibernação ou da aba em segundo plano (visibilitychange);
 //   - ao voltar a rede (online);
 //   - a cada 15 s, como reserva.
+// Se uma busca falha (a função devolve false), a tela conta como sem conexão,
+// mesmo com o socket ligado, e tenta de novo a cada 5 s até voltar.
 // As telas descartam respostas atrasadas (fetchVersion) e o som de pedido novo
 // compara os ids já vistos, então buscar de novo não duplica pedido nem som.
 import { useEffect, useRef, useState } from 'react';
 import socketService from './socket';
 
 export const KDS_POLL_MS = 15000;
+export const KDS_RETRY_MS = 5000;
 
 export function useKdsLive(refreshers, { intervalMs = KDS_POLL_MS } = {}) {
   const [status, setStatus] = useState(() => socketService.status());
+  const [falhaDesde, setFalhaDesde] = useState(null);
   const ref = useRef(refreshers);
   ref.current = refreshers;
 
   useEffect(() => {
+    let ativo = true;
+    let retry = null;
     const refreshAll = () => {
-      (ref.current || []).forEach((fn) => {
-        if (typeof fn === 'function') Promise.resolve().then(fn).catch(() => {});
+      clearTimeout(retry);
+      const buscas = (ref.current || []).filter((fn) => typeof fn === 'function')
+        .map((fn) => Promise.resolve().then(fn).catch(() => undefined));
+      Promise.all(buscas).then((resultados) => {
+        if (!ativo) return;
+        if (resultados.includes(false)) {
+          setFalhaDesde((desde) => desde ?? Date.now());
+          clearTimeout(retry);
+          retry = setTimeout(refreshAll, KDS_RETRY_MS);
+        } else if (resultados.includes(true)) {
+          setFalhaDesde(null);
+        }
       });
     };
     const onVisible = () => {
@@ -42,6 +58,8 @@ export function useKdsLive(refreshers, { intervalMs = KDS_POLL_MS } = {}) {
     window.addEventListener('online', onOnline);
 
     return () => {
+      ativo = false;
+      clearTimeout(retry);
       offStatus();
       offConnect();
       clearInterval(timer);
@@ -51,7 +69,8 @@ export function useKdsLive(refreshers, { intervalMs = KDS_POLL_MS } = {}) {
   }, [intervalMs]);
 
   useWakeLock();
-  return status;
+  if (falhaDesde === null || !status.connected) return status;
+  return { connected: false, offlineSince: falhaDesde };
 }
 
 // Mantém a tela do kiosk acesa enquanto a página estiver visível. O navegador

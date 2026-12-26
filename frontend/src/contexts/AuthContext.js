@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authAPI, devicesAPI } from '../lib/api';
 import { marcarPinObrigatorio, semPin } from '../lib/autorizacao';
-import { REFRESH_KEY, clearSession, naCartaPublica, paginaDeEntrada, saveSession, startAutoRefresh } from '../lib/session';
+import { REFRESH_KEY, aoAtivarEmOutraJanela, clearSession, naCartaPublica, paginaDeEntrada, saveSession, startAutoRefresh } from '../lib/session';
 
 const AuthContext = createContext(null);
 
@@ -26,7 +26,10 @@ export function AuthProvider({ children }) {
           // Em erro de rede/servidor caído, mantém a sessão do localStorage
           // para evitar tela branca / logout indevido quando a API está fora.
           const status = err?.response?.status;
-          if (status === 401 || status === 403) {
+          // Aparelho fixo: o 401 já passou pela renovação (lib/api.js), que só
+          // apaga a sessão se o servidor recusar o aparelho.
+          const aparelho = JSON.parse(savedUser)?.is_device;
+          if (aparelho ? !localStorage.getItem('token') : status === 401 || status === 403) {
             logout();
           } else {
             console.warn('[auth] getMe falhou (mantendo sessão local):', err?.message);
@@ -42,12 +45,12 @@ export function AuthProvider({ children }) {
 
   // Renova a sessão antes de vencer enquanto a tela estiver aberta (todos os perfis).
   useEffect(() => {
-    if (!user) return undefined;
+    if (!user) return aoAtivarEmOutraJanela(setUser);
     return startAutoRefresh({
       onExpired: () => {
         const destino = paginaDeEntrada();
         setUser(null);
-        if (window.location.pathname !== destino && !naCartaPublica()) window.location.href = destino;
+        if (window.location.pathname !== destino.split('?')[0] && !naCartaPublica()) window.location.href = destino;
       },
     });
   }, [user]);

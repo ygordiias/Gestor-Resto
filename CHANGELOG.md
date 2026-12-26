@@ -4,6 +4,12 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Mudado (telas da cozinha e do bar)
+- Endereços fixos `/kds/kitchen`, `/kds/grill` e `/kds/bar`. Um aparelho do setor Cozinha abre as duas primeiras ao mesmo tempo, com a mesma sessão; o código é digitado em uma janela só.
+- Sem conexão, a tela mostra "Reconectando..." em letras grandes, mantém os últimos pedidos e volta sozinha. Não vai mais para o login quando o backend cai com a sessão por renovar.
+- Aparelho fixo: a renovação perdida numa queda do backend não derruba mais a sessão.
+- `scripts/kds/abrir-telas.sh` e `docs/kds-aparelho-fixo.md`: abrir as telas ao ligar o computador (Linux Mint).
+
 ### Adicionado (loja online)
 - Site novo em `/pedir`: Início, Cardápio, Cupons, Pontos e Sacola, com barra de abas.
 - Cupons de desconto e pontos, desligados por padrão (Configurações > Cupons e pontos).

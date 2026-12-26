@@ -9,6 +9,7 @@ import { batchItemFilter, batchTiming, byOldest, splitBatches } from '../lib/kit
 import BatchLines from '../components/BatchLines';
 import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
+import { AvisoReconectando } from '../components/AvisoReconectando';
 import {
   CancelledOrdersPanel,
   ObservationBanners,
@@ -104,12 +105,14 @@ export default function GrillPage() {
       const response = await ordersAPI.getOpen();
       if (version !== fetchVersionRef.current) return;
       applyOrders(response.data);
+      return true;
     } catch (error) {
       console.error('Erro ao carregar tela da chapa:', error);
 
       if (mounted.current) {
         setLoading(false);
       }
+      return false; // useKdsLive: mostra "Reconectando" e tenta de novo
     }
   }, [applyOrders]);
 
@@ -173,6 +176,7 @@ export default function GrillPage() {
         <div className="p-8 text-center text-xl">
           Carregando pedidos da chapa...
         </div>
+        <AvisoReconectando status={connection} />
       </div>
     );
   }
@@ -181,6 +185,8 @@ export default function GrillPage() {
   return (
     <div className="min-h-screen bg-slate-950 text-white p-4 sm:p-6">
       <div className="space-y-5">
+
+        <AvisoReconectando status={connection} />
 
         {/* CABEÇALHO */}
         <div className="bg-slate-900 text-white rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">

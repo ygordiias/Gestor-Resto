@@ -92,7 +92,7 @@ Tablet fixo da Cozinha, do Bar ou da Churrasqueira, sem login de pessoa (`backen
 | DELETE | `/api/devices/{id}` | superadmin | Desconecta na hora: token, renovação e tempo real. Não tem volta |
 | POST | `/api/devices/activate` | público | `{code}` (traço e maiúsculas não importam) → mesma resposta do login, com `user.is_device`. 401 se inválido, usado ou vencido; mesmo limite de tentativas do login (429) |
 
-A sessão do aparelho se renova como a das pessoas, mas não vence parada.
+A sessão do aparelho se renova como a das pessoas, mas não vence parada. O token de renovação imediatamente anterior continua aceito sem limite de tempo (nas pessoas, 1 minuto): o backend pode cair logo depois da troca. O aparelho do setor Cozinha abre duas telas, `/kds/kitchen` e `/kds/grill`, com a mesma sessão; o do Bar abre `/kds/bar`. Passo a passo em [kds-aparelho-fixo.md](kds-aparelho-fixo.md).
 
 ## Cardápio
 

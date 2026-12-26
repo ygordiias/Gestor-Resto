@@ -7,7 +7,10 @@ No login, além do token de acesso (vence em 12 h), vem um token de renovação:
     parada por 30 dias, vence e pede login;
   - o token anterior ainda vale por GRACE_SECONDS depois da troca. Se a resposta
     se perder na rede, a tela repete com o token antigo e recebe um par novo, em vez
-    de cair no login. Passado esse tempo, o antigo é recusado.
+    de cair no login. Passado esse tempo, o antigo é recusado. No aparelho fixo
+    (aparelhos.py) não há esse limite: o backend pode cair logo depois da troca e
+    demorar a voltar, e ninguém está ali para digitar código. Vale só o token
+    imediatamente anterior, e desconectar o aparelho recusa os dois.
 
 Para derrubar as sessões de um usuário ("Desconectar telas", troca de senha ou
 desativação), o servidor aumenta `users.token_version` e revoga as sessões dele:
@@ -26,6 +29,7 @@ ACCESS_TOKEN_MINUTES = 12 * 60
 KIOSK_ACCESS_TOKEN_MINUTES = ACCESS_TOKEN_MINUTES  # nome antigo
 REFRESH_IDLE_DAYS = 30
 GRACE_SECONDS = 60
+PREFIXO_APARELHO = "device:"  # o mesmo de aparelhos.PREFIXO
 
 
 def _hash(token: str) -> str:
@@ -69,10 +73,17 @@ async def create(db, user: dict, now: Optional[datetime] = None, idle_days: int 
     return token
 
 
-async def rotate(db, token: str, now: Optional[datetime] = None) -> Tuple[Optional[dict], Optional[str]]:
+def _anterior_ainda_vale(session: dict, now: datetime) -> bool:
+    if str(session.get("user_id") or "").startswith(PREFIXO_APARELHO):
+        return True
+    trocado = _utc(session.get("rotated_at"))
+    return bool(trocado) and trocado >= now - timedelta(seconds=GRACE_SECONDS)
+
+
+async def rotate(db, token: str, now: Optional[datetime] = None, repetir: bool = True) -> Tuple[Optional[dict], Optional[str]]:
     """Troca o token de renovação por um novo. Devolve (sessão, token novo) ou (None, None).
 
-    O token logo anterior também é aceito por GRACE_SECONDS (resposta perdida na rede)."""
+    O token logo anterior também é aceito (resposta perdida na rede): ver _anterior_ainda_vale."""
     if not isinstance(token, str) or not token:
         return None, None
     now = now or datetime.now(timezone.utc)
@@ -81,9 +92,9 @@ async def rotate(db, token: str, now: Optional[datetime] = None) -> Tuple[Option
     if session:
         change = {"prev_hash": old_hash, "rotated_at": now}
     else:
-        session = await db.sessions.find_one(
-            {"prev_hash": old_hash, "revoked_at": None, "rotated_at": {"$gte": now - timedelta(seconds=GRACE_SECONDS)}},
-            {"_id": 0})
+        session = await db.sessions.find_one({"prev_hash": old_hash, "revoked_at": None}, {"_id": 0})
+        if session and not _anterior_ainda_vale(session, now):
+            session = None
         change = {}  # na tolerância: o prazo não é estendido
     expires = _utc(session.get("expires_at")) if session else None
     if not session or not expires or expires <= now:
@@ -96,7 +107,8 @@ async def rotate(db, token: str, now: Optional[datetime] = None) -> Tuple[Option
                   "expires_at": now + timedelta(days=int(session.get("idle_days") or REFRESH_IDLE_DAYS)), **change}},
     )
     if result.modified_count != 1:
-        return None, None
+        # Outra janela trocou no mesmo instante: o token enviado agora é o anterior. Tenta mais uma vez.
+        return await rotate(db, token, now, repetir=False) if repetir else (None, None)
     return session, new
 
 
