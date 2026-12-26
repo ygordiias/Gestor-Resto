@@ -32,6 +32,7 @@ SESSAO_DIAS = 3650  # o aparelho não vence; desconectar é pelo superadmin
 # (método, caminho da rota no FastAPI). Só a tela do setor.
 ROTAS = {
     ("GET", "/api/auth/me"),
+    ("POST", "/api/devices/sair"),
     ("GET", "/api/orders/open"),
     ("PUT", "/api/orders/{order_id}/item/{item_id}/status"),
     ("POST", "/api/orders/{order_id}/observacao/{obs_id}/ciente"),
@@ -51,6 +52,11 @@ class AparelhoCreate(BaseModel):
 
 class AtivarRequest(BaseModel):
     code: str
+
+
+class SairRequest(BaseModel):
+    pin: str
+    device_id: Optional[str] = None  # código do navegador, para contar os erros de PIN
 
 
 def _now() -> datetime:
@@ -98,6 +104,10 @@ def view(device: dict) -> dict:
     return {"id": device["id"], "name": device["name"], "sector": device["sector"],
             "sector_label": SETORES.get(device["sector"], device["sector"]),
             "created_at": iso(device.get("created_at")), "created_by_name": device.get("created_by_name"),
+            # Quem gerou o código usado na ativação (ele é digitado sem login).
+            "activated_by_name": (device.get("activated_by_name") or device.get("created_by_name"))
+            if device.get("activated_at") else None,
+            "revoked_by_name": device.get("revoked_by_name"),
             "last_used_at": iso(device.get("last_used_at")), "revoked_at": iso(device.get("revoked_at")),
             "activated_at": iso(device.get("activated_at")),
             "code_pending": bool(device.get("code_hash")) and (_utc(device.get("code_expires_at")) or _now()) > _now()}
@@ -154,7 +164,16 @@ async def _derrubar(device: dict) -> None:
     await S.disconnect_user_sockets(PREFIXO + device["id"])
 
 
-def build_router(require_role, UserRole) -> APIRouter:
+async def _desconectar(device: dict, por: dict) -> dict:
+    """Tira o aparelho do ar na hora. O registro fica, como histórico."""
+    await S.db.devices.update_one({"id": device["id"], "revoked_at": None}, {
+        "$set": {"revoked_at": _now(), "revoked_by_id": por["id"], "revoked_by_name": por.get("name")},
+        "$unset": {"code_hash": "", "code_expires_at": ""}, "$inc": {"token_version": 1}})
+    await _derrubar(device)
+    return await S.db.devices.find_one({"id": device["id"]}, {"_id": 0})
+
+
+def build_router(require_role, UserRole, get_current_user) -> APIRouter:
     router = APIRouter()
     superadmin_only = require_role([UserRole.SUPERADMIN])
 
@@ -174,6 +193,7 @@ def build_router(require_role, UserRole) -> APIRouter:
         device = {"id": str(uuid.uuid4()), "name": name, "sector": data.sector, "token_version": 0,
                   "created_at": agora, "created_by_id": current_user["id"], "created_by_name": current_user.get("name"),
                   "code_hash": _hash(code), "code_expires_at": agora + CODIGO_VALIDADE,
+                  "code_by_name": current_user.get("name"),
                   "last_used_at": None, "revoked_at": None}
         await S.db.devices.insert_one(dict(device))
         return {"device": view(device), "code": code, "expires_in": int(CODIGO_VALIDADE.total_seconds())}
@@ -188,7 +208,8 @@ def build_router(require_role, UserRole) -> APIRouter:
             raise HTTPException(status_code=409, detail="Aparelho desconectado: cadastre de novo")
         code, agora = novo_codigo(), _now()
         await S.db.devices.update_one({"id": device_id}, {
-            "$set": {"code_hash": _hash(code), "code_expires_at": agora + CODIGO_VALIDADE},
+            "$set": {"code_hash": _hash(code), "code_expires_at": agora + CODIGO_VALIDADE,
+                     "code_by_name": current_user.get("name")},
             "$inc": {"token_version": 1}})
         await _derrubar(device)
         device = await S.db.devices.find_one({"id": device_id}, {"_id": 0})
@@ -199,12 +220,20 @@ def build_router(require_role, UserRole) -> APIRouter:
         device = await S.db.devices.find_one({"id": device_id}, {"_id": 0})
         if not device:
             raise HTTPException(status_code=404, detail="Aparelho não encontrado")
-        if not device.get("revoked_at"):
-            await S.db.devices.update_one({"id": device_id}, {
-                "$set": {"revoked_at": _now(), "revoked_by_name": current_user.get("name")},
-                "$unset": {"code_hash": "", "code_expires_at": ""}, "$inc": {"token_version": 1}})
-        await _derrubar(device)
-        return view(await S.db.devices.find_one({"id": device_id}, {"_id": 0}))
+        return view(await _desconectar(device, current_user))
+
+    @router.post("/devices/sair")
+    async def leave_device(data: SairRequest, current_user: dict = Depends(get_current_user)):
+        """O próprio aparelho sai, com o PIN de um admin ou superadmin (ativado no computador errado)."""
+        if not current_user.get("is_device"):
+            raise HTTPException(status_code=403, detail="Só um aparelho fixo sai por aqui")
+        if not await S.autorizacao.so_pin():
+            raise HTTPException(status_code=403, detail="Nenhum administrador criou o PIN ainda. "
+                                                        "Desconecte pela tela Aparelhos, em outro navegador.")
+        admin = await S.autorizacao.autorizar(current_user, data.model_dump(), "Sair do aparelho fixo")
+        device = await S.db.devices.find_one({"id": current_user["device_id"]}, {"_id": 0})
+        await _desconectar(device, admin)
+        return {"message": "Aparelho desconectado"}
 
     @router.post("/devices/activate")
     async def activate(data: AtivarRequest, request: Request):
@@ -222,7 +251,9 @@ def build_router(require_role, UserRole) -> APIRouter:
         # Uso único: só quem apagar o código primeiro ativa.
         result = await S.db.devices.update_one(
             {"id": device["id"], "code_hash": _hash(code)},
-            {"$unset": {"code_hash": "", "code_expires_at": ""}, "$set": {"activated_at": agora, "last_used_at": agora}})
+            {"$unset": {"code_hash": "", "code_expires_at": ""}, "$set": {
+                "activated_at": agora, "last_used_at": agora,
+                "activated_by_name": device.get("code_by_name") or device.get("created_by_name")}})
         if result.modified_count != 1:
             raise erro
         await S.limite_login.acertou(S.db, reservadas)
@@ -238,4 +269,5 @@ def build_router(require_role, UserRole) -> APIRouter:
 def register(api_router: APIRouter, server_module) -> None:
     global S
     S = server_module
-    api_router.include_router(build_router(server_module.require_role, server_module.UserRole))
+    api_router.include_router(build_router(server_module.require_role, server_module.UserRole,
+                                         server_module.get_current_user))

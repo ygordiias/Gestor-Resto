@@ -12,6 +12,7 @@ from jose import jwt
 import aparelhos
 from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
+from _pin import PIN, pin_hash
 
 SENHA = "senha-forte-123"
 
@@ -279,3 +280,47 @@ def test_aparelho_da_cozinha_da_ciente_na_visao_do_grill(db):
     status, corpo = call("POST", "/api/orders/o1/observacao/obs1/ciente", token=sessao["access_token"], body={"station": "grill"})
     assert status == 200, corpo
     assert set(db.orders.docs[0]["observations"][0]["acks"]) == {"grill"}
+
+
+# ---------- histórico e sair pela própria tela ----------
+def sair(token, pin=PIN):
+    return call("POST", "/api/devices/sair", token=token, body={"pin": pin, "device_id": "navegador-1"})
+
+
+def test_desconectado_fica_no_historico(db):
+    aparelho, _ = aparelho_ativo(db)
+    assert call("DELETE", f"/api/devices/{aparelho}", token=token_for("sol"))[0] == 200
+    d = call("GET", "/api/devices", token=token_for("sol"))[1][0]
+    assert d["activated_by_name"] == "Sol" and d["activated_at"] and d["last_used_at"]
+    assert d["revoked_by_name"] == "Sol" and d["revoked_at"]
+    # Desconectar de novo não troca quem desconectou nem quando.
+    assert call("DELETE", f"/api/devices/{aparelho}", token=token_for("sol"))[1]["revoked_at"] == d["revoked_at"]
+
+
+def test_sair_pela_tela_com_o_pin_de_um_admin(db):
+    aparelho, sessao = aparelho_ativo(db)
+    next(u for u in db.users.docs if u["id"] == "ana")["pin_hash"] = pin_hash(PIN)
+    errado = "0000" if PIN != "0000" else "1111"
+    status, corpo = sair(sessao["access_token"], errado)
+    assert status == 403 and "PIN incorreto" in corpo["detail"]
+    assert call("GET", "/api/orders/open", token=sessao["access_token"])[0] == 200  # continua ligado
+    assert sair(sessao["access_token"])[0] == 200
+    assert call("GET", "/api/orders/open", token=sessao["access_token"])[0] == 401
+    assert call("POST", "/api/auth/refresh", body={"refresh_token": sessao["refresh_token"]})[0] == 401
+    d = call("GET", "/api/devices", token=token_for("sol"))[1][0]
+    assert d["id"] == aparelho and d["revoked_by_name"] == "Ana"
+
+
+def test_sair_bloqueia_depois_de_5_erros(db):
+    _, sessao = aparelho_ativo(db)
+    next(u for u in db.users.docs if u["id"] == "ana")["pin_hash"] = pin_hash(PIN)
+    errado = "0000" if PIN != "0000" else "1111"
+    assert [sair(sessao["access_token"], errado)[0] for _ in range(5)] == [403] * 4 + [429]
+    assert sair(sessao["access_token"])[0] == 429
+
+
+def test_sair_sem_nenhum_pin_criado_e_so_para_aparelho(db):
+    _, sessao = aparelho_ativo(db)
+    status, corpo = sair(sessao["access_token"])
+    assert status == 403 and "Nenhum administrador criou o PIN" in corpo["detail"]
+    assert sair(token_for("sol"))[0] == 403

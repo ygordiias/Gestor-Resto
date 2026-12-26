@@ -42,4 +42,5 @@ Nunca digite a senha do superadmin no computador da cozinha ou do bar. Se havia 
 
 - **"Reconectando..." em letras grandes:** caiu a internet ou o sistema. Os pedidos à vista são os últimos recebidos. Não precisa de F5: ela volta sozinha e busca o que faltou.
 - **Pediu código de novo:** só acontece se alguém desconectou o aparelho ou gerou código novo em **Aparelhos**, ou se apagaram os dados do navegador. Há um caso raro: o sistema cair no instante exato em que a tela renovava a sessão e o computador ficar mais de 24 h sem conectar. Gere um código novo.
+- **Ativou no computador errado:** na tela de pedidos, clique em **Sair deste aparelho** (no menu lateral ou, no Grill, no fim da tela) e digite o PIN de um administrador. Ou, em outro navegador, **Aparelhos** > **Desconectar**.
 - **Fechou uma janela sem querer** (Alt+F4 fecha): reinicie o computador.

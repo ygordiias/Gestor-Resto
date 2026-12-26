@@ -42,6 +42,7 @@ import {
 
 import { Logo } from './Logo';
 import { ehAparelho, telasDoSetor } from '../lib/aparelhos';
+import { SairDoAparelho } from './SairDoAparelho';
 
 const adminNavigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -321,7 +322,8 @@ export default function Layout({ children, title }) {
 
             </div>
 
-            {/* Aparelho fixo não sai sozinho: quem desconecta é o superadmin (Aparelhos). */}
+            {/* Aparelho fixo: só sai com o PIN de um administrador. */}
+            <SairDoAparelho />
             {!ehAparelho(user) && (
             <Button
               variant="outline"
@@ -472,6 +474,7 @@ export default function Layout({ children, title }) {
 
             </div>
 
+            <SairDoAparelho soIcone={sidebarCollapsed} />
             {!ehAparelho(user) && (
             <Button
               variant="outline"

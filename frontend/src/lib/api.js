@@ -225,6 +225,7 @@ export const devicesAPI = {
   newCode: (id) => api.post(`/devices/${id}/code`),
   revoke: (id) => api.delete(`/devices/${id}`),
   activate: (code) => api.post('/devices/activate', { code }),
+  leave: (pin, device_id) => api.post('/devices/sair', { pin, device_id }),
 };
 
 // Categories - with offline cache

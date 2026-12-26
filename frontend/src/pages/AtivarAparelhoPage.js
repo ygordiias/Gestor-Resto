@@ -68,6 +68,12 @@ export default function AtivarAparelhoPage() {
                 data-testid="ativar-codigo"
               />
             </div>
+            {user && !user.is_device && (
+              <p className="rounded border-2 border-amber-500 p-3 text-sm font-medium" role="alert" data-testid="ativar-aviso-sessao">
+                Atenção: {user.name} está usando o sistema neste navegador. Ativar aqui transforma o navegador
+                inteiro em tela de pedidos e tira {user.name} do sistema. Ative só no computador da cozinha ou do bar.
+              </p>
+            )}
             {erro && <p className="text-sm text-destructive" role="alert" data-testid="ativar-erro">{erro}</p>}
             <Button type="submit" className="w-full h-12" disabled={!codigoCompleto(codigo) || enviando} data-testid="ativar-enviar">
               {enviando ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Ativando...</> : 'Ativar'}

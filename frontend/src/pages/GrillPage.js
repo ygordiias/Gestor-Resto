@@ -9,6 +9,7 @@ import { batchItemFilter, batchTiming, byOldest, splitBatches } from '../lib/kit
 import BatchLines from '../components/BatchLines';
 import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
+import { SairDoAparelho } from '../components/SairDoAparelho';
 import { AvisoReconectando } from '../components/AvisoReconectando';
 import {
   CancelledOrdersPanel,
@@ -392,6 +393,8 @@ export default function GrillPage() {
 
           </div>
         )}
+
+        <div className="flex justify-end"><SairDoAparelho /></div>
 
       </div>
     </div>
