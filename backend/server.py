@@ -565,7 +565,7 @@ async def refresh_session(body: RefreshRequest):
         if not device:
             await kiosk_sessions.revoke(db, new_refresh)
             raise HTTPException(status_code=401, detail="Aparelho desconectado")
-        access_token, expires_in = aparelhos.token_de(device)
+        access_token, expires_in = aparelhos.token_de(device, new_refresh)
         return Token(access_token=access_token, token_type="bearer", user=public_user(aparelhos.como_usuario(device)),
                      refresh_token=new_refresh, expires_in=expires_in)
     user = await db.users.find_one({"id": session["user_id"]}, {"_id": 0})

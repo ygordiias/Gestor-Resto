@@ -41,5 +41,5 @@ Nunca digite a senha do superadmin no computador da cozinha ou do bar. Se havia 
 ## No dia a dia
 
 - **"Reconectando..." em letras grandes:** caiu a internet ou o sistema. Os pedidos à vista são os últimos recebidos. Não precisa de F5: ela volta sozinha e busca o que faltou.
-- **Pediu código de novo:** só acontece se alguém desconectou o aparelho ou gerou código novo em **Aparelhos**, ou se apagaram os dados do navegador. Gere um código novo.
+- **Pediu código de novo:** só acontece se alguém desconectou o aparelho ou gerou código novo em **Aparelhos**, ou se apagaram os dados do navegador. Há um caso raro: o sistema cair no instante exato em que a tela renovava a sessão e o computador ficar mais de 24 h sem conectar. Gere um código novo.
 - **Fechou uma janela sem querer** (Alt+F4 fecha): reinicie o computador.

@@ -8,9 +8,10 @@ No login, além do token de acesso (vence em 12 h), vem um token de renovação:
   - o token anterior ainda vale por GRACE_SECONDS depois da troca. Se a resposta
     se perder na rede, a tela repete com o token antigo e recebe um par novo, em vez
     de cair no login. Passado esse tempo, o antigo é recusado. No aparelho fixo
-    (aparelhos.py) não há esse limite: o backend pode cair logo depois da troca e
-    demorar a voltar, e ninguém está ali para digitar código. Vale só o token
-    imediatamente anterior, e desconectar o aparelho recusa os dois.
+    (aparelhos.py) a folga é maior, porque o backend pode cair logo depois da troca
+    e ninguém está ali para digitar código: o anterior vale até o aparelho usar o
+    token novo pela primeira vez (confirmar_uso) ou por DEVICE_GRACE, o que vier
+    primeiro. Desconectar o aparelho recusa os dois na hora.
 
 Para derrubar as sessões de um usuário ("Desconectar telas", troca de senha ou
 desativação), o servidor aumenta `users.token_version` e revoga as sessões dele:
@@ -29,6 +30,7 @@ ACCESS_TOKEN_MINUTES = 12 * 60
 KIOSK_ACCESS_TOKEN_MINUTES = ACCESS_TOKEN_MINUTES  # nome antigo
 REFRESH_IDLE_DAYS = 30
 GRACE_SECONDS = 60
+DEVICE_GRACE = timedelta(hours=24)
 PREFIXO_APARELHO = "device:"  # o mesmo de aparelhos.PREFIXO
 
 
@@ -74,10 +76,20 @@ async def create(db, user: dict, now: Optional[datetime] = None, idle_days: int 
 
 
 def _anterior_ainda_vale(session: dict, now: datetime) -> bool:
-    if str(session.get("user_id") or "").startswith(PREFIXO_APARELHO):
-        return True
+    aparelho = str(session.get("user_id") or "").startswith(PREFIXO_APARELHO)
+    folga = DEVICE_GRACE if aparelho else timedelta(seconds=GRACE_SECONDS)
     trocado = _utc(session.get("rotated_at"))
-    return bool(trocado) and trocado >= now - timedelta(seconds=GRACE_SECONDS)
+    return bool(trocado) and trocado >= now - folga
+
+
+def id_de_uso(refresh_token: str) -> str:
+    """Liga o token de acesso à troca em que ele nasceu, sem revelar o token de renovação."""
+    return _hash("uso:" + refresh_token)[:32]
+
+
+async def confirmar_uso(db, user_id: str, uso_id: str) -> None:
+    """O token novo chegou e foi usado: o anterior deixa de valer na hora."""
+    await db.sessions.update_one({"user_id": user_id, "uso_id": uso_id, "revoked_at": None}, {"$unset": {"prev_hash": ""}})
 
 
 async def rotate(db, token: str, now: Optional[datetime] = None, repetir: bool = True) -> Tuple[Optional[dict], Optional[str]]:
@@ -103,7 +115,7 @@ async def rotate(db, token: str, now: Optional[datetime] = None, repetir: bool =
     # Filtro no hash atual: dois pedidos com o mesmo token não renovam duas vezes ao mesmo tempo.
     result = await db.sessions.update_one(
         {"id": session["id"], "token_hash": session["token_hash"], "revoked_at": None},
-        {"$set": {"token_hash": _hash(new), "last_used_at": now,
+        {"$set": {"token_hash": _hash(new), "uso_id": id_de_uso(new), "last_used_at": now,
                   "expires_at": now + timedelta(days=int(session.get("idle_days") or REFRESH_IDLE_DAYS)), **change}},
     )
     if result.modified_count != 1:

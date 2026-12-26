@@ -40,6 +40,7 @@ ROTAS = {
     ("POST", "/api/integrations/nostfood/pedidos/{order_id}/cancelamento/ciente"),
 }
 
+_confirmados = {}  # aparelho -> última troca de token já confirmada (evita gravar a cada requisição)
 S = None  # módulo server; definido em register()
 
 
@@ -112,6 +113,10 @@ async def resolver(payload: dict, request: Optional[Request]) -> dict:
     route = request.scope.get("route") if request is not None else None
     if request is not None and (request.method, getattr(route, "path", None)) not in ROTAS:
         raise HTTPException(status_code=403, detail="Este aparelho só abre a tela do setor")
+    uso_id = payload.get("uso")
+    if uso_id and _confirmados.get(device["id"]) != uso_id:
+        await S.kiosk_sessions.confirmar_uso(S.db, PREFIXO + device["id"], uso_id)
+        _confirmados[device["id"]] = uso_id
     ultimo = _utc(device.get("last_used_at"))
     agora = _now()
     if not ultimo or agora - ultimo > ULTIMO_USO_A_CADA:
@@ -137,9 +142,10 @@ async def sessao_renovada(session: dict) -> Optional[dict]:
     return device
 
 
-def token_de(device: dict) -> tuple:
+def token_de(device: dict, refresh_token: str) -> tuple:
     minutes = S.kiosk_sessions.ACCESS_TOKEN_MINUTES
-    token = S.create_access_token({"sub": PREFIXO + device["id"], "tv": int(device.get("token_version") or 0)}, minutes)
+    token = S.create_access_token({"sub": PREFIXO + device["id"], "tv": int(device.get("token_version") or 0),
+                                    "uso": S.kiosk_sessions.id_de_uso(refresh_token)}, minutes)
     return token, minutes * 60
 
 
@@ -222,7 +228,7 @@ def build_router(require_role, UserRole) -> APIRouter:
         await S.limite_login.acertou(S.db, reservadas)
         usuario = como_usuario(device)
         refresh = await S.kiosk_sessions.create(S.db, usuario, idle_days=SESSAO_DIAS)
-        token, expires_in = token_de(device)
+        token, expires_in = token_de(device, refresh)
         return {"access_token": token, "token_type": "bearer", "user": S.public_user(usuario),
                 "refresh_token": refresh, "expires_in": expires_in}
 

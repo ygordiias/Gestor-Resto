@@ -216,10 +216,40 @@ def test_resposta_da_renovacao_perdida_numa_queda_longa(db):
     db.sessions.docs[0]["rotated_at"] -= timedelta(hours=9)
     status, novo = renovar(sessao["refresh_token"])
     assert status == 200 and call("GET", "/api/orders/open", token=novo["access_token"])[0] == 200
-    # O que se perdeu não vale mais; o atual sim. Dois passos atrás também não.
+    # O que se perdeu não vale mais. O novo foi usado (orders/open): o anterior também não.
     assert renovar(perdido["refresh_token"])[0] == 401
+    assert renovar(sessao["refresh_token"])[0] == 401
     status, seguinte = renovar(novo["refresh_token"])
     assert status == 200
+    assert renovar(sessao["refresh_token"])[0] == 401
+
+
+def test_token_anterior_vale_no_maximo_24_h(db):
+    _, sessao = aparelho_ativo(db)
+    _, perdido = renovar(sessao["refresh_token"])
+    trocado = db.sessions.docs[0]["rotated_at"]
+    db.sessions.docs[0]["rotated_at"] = trocado - timedelta(hours=23, minutes=59)
+    assert renovar(sessao["refresh_token"])[0] == 200  # e o prazo não recomeça
+    db.sessions.docs[0]["rotated_at"] = trocado - timedelta(hours=24, minutes=1)
+    assert renovar(sessao["refresh_token"])[0] == 401
+
+
+def test_primeiro_uso_do_token_novo_encerra_o_anterior(db):
+    _, sessao = aparelho_ativo(db)
+    _, novo = renovar(sessao["refresh_token"])
+    # O token de acesso velho, ainda no prazo, não conta como uso do novo.
+    assert call("GET", "/api/orders/open", token=sessao["access_token"])[0] == 200
+    assert "prev_hash" in db.sessions.docs[0]
+    assert call("GET", "/api/orders/open", token=novo["access_token"])[0] == 200
+    assert "prev_hash" not in db.sessions.docs[0]
+    assert renovar(sessao["refresh_token"])[0] == 401
+    assert renovar(novo["refresh_token"])[0] == 200
+
+
+def test_socket_com_o_token_novo_tambem_encerra_o_anterior(db):
+    _, sessao = aparelho_ativo(db)
+    _, novo = renovar(sessao["refresh_token"])
+    assert asyncio.run(aparelhos.para_socket(jwt.get_unverified_claims(novo["access_token"])))
     assert renovar(sessao["refresh_token"])[0] == 401
 
 

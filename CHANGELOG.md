@@ -7,7 +7,7 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 ### Mudado (telas da cozinha e do bar)
 - Endereços fixos `/kds/kitchen`, `/kds/grill` e `/kds/bar`. Um aparelho do setor Cozinha abre as duas primeiras ao mesmo tempo, com a mesma sessão; o código é digitado em uma janela só.
 - Sem conexão, a tela mostra "Reconectando..." em letras grandes, mantém os últimos pedidos e volta sozinha. Não vai mais para o login quando o backend cai com a sessão por renovar.
-- Aparelho fixo: a renovação perdida numa queda do backend não derruba mais a sessão.
+- Aparelho fixo: a renovação perdida numa queda do backend não derruba mais a sessão. O token anterior vale até o primeiro uso do novo, ou no máximo 24 h.
 - `scripts/kds/abrir-telas.sh` e `docs/kds-aparelho-fixo.md`: abrir as telas ao ligar o computador (Linux Mint).
 
 ### Adicionado (loja online)
