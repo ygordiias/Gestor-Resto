@@ -154,11 +154,12 @@ def test_base_url_must_be_https(wire, monkeypatch):
 
 
 def test_no_other_http_client_in_integration():
-    """Só _http_send usa httpx: nenhuma saída contorna a allowlist."""
+    """Só o cliente compartilhado usa httpx, e só _http_send faz chamadas: nada contorna a allowlist."""
     import inspect
     src = inspect.getsource(nf)
     assert src.count("httpx.") == 1 and "requests." not in src and "urllib" not in src
-    assert "httpx." in inspect.getsource(nf._http_send)
+    assert "httpx." in inspect.getsource(nf._http_client)
+    assert src.count("client.request(") == 1 and "client.request(" in inspect.getsource(nf._http_send)
 
 
 # ==================== entrada: rotas e perfis ====================
