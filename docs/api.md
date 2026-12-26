@@ -150,8 +150,13 @@ A sessão do aparelho se renova como a das pessoas, mas não vence parada.
 | POST | `/api/orders/{id}/cancel-quick` | admin | `{reason}`. Cancela se nenhum item saiu de `pending` |
 | PATCH | `/api/orders/{id}/comp` | caixa + PIN | `{is_comp, comp_reason}`. Marca o pedido aberto como cortesia ou permuta |
 | POST | `/api/orders/{id}/close` | caixa | `{payments: [{method, amount}]}`. Fecha a comanda do salão e o **pedido do próprio site** (`origin: web`; exige caixa aberto, 409 sem ele) (veja [regras-de-negocio.md](regras-de-negocio.md#fechamento-da-comanda)) |
+| POST | `/api/orders/{id}/delivery/dispatch` | caixa | "Saiu para entrega" do pedido do site. Em dinheiro, tira o troco da gaveta; nas outras formas só registra a saída |
+| POST | `/api/orders/{id}/delivery/return` | caixa | "Motoboy voltou": recebe e fecha o pedido. `{method}` opcional, se o cliente pagou de outra forma. O valor é sempre calculado no servidor |
+| GET | `/api/deliveries/settlement` | caixa | Entregas do site: para sair, na rua, falta receber e recebido no caixa aberto, por forma (voucher por bandeira) |
 | POST | `/api/orders/online` | caixa | Lança pedido do iFood, 99Food ou outro: `{platform, external_order_number, delivery_type, items}` |
 | POST | `/api/orders/{id}/complete-online` | caixa | Finaliza pedido de plataforma sem pagamento no caixa (aguardando repasse). Pedido do próprio site: 409, use `close` |
+
+Para admin e caixa, o pedido do site traz `charge: {text, amount, collect}`: o aviso de cobrança pronto, calculado no servidor (`backend/cobranca.py`).
 
 Formas de pagamento aceitas: `cash`, `pix`, `credit`, `debit`, `voucher` e `card` (só para histórico antigo).
 
@@ -351,12 +356,13 @@ Sem autenticação. Usadas por `/cliente`.
 
 | Método | Rota | Descrição |
 |---|---|---|
-| GET | `/api/public/config` | Só o que vem das Configurações, nada fixo no código: `restaurant_name`, `whatsapp`, `address` (vazios se não preenchidos), `delivery_zones` (bairros ativos: `id`, `name`, `fee`), `delivery_enabled` (falso sem bairro: só retirada), `pickup_enabled` (falso na noite só de delivery) e `store_status` (aberto/fechado com o texto) |
+| GET | `/api/public/config` | Só o que vem das Configurações, nada fixo no código: `restaurant_name`, `whatsapp`, `address` (vazios se não preenchidos), `delivery_zones` (bairros ativos: `id`, `name`, `fee`), `delivery_enabled` (falso sem bairro: só retirada), `pickup_enabled` (falso na noite só de delivery) `store_status` (aberto/fechado com o texto) e `online_pix_enabled` (falso até o Pix online existir e ser ligado) |
 | GET | `/api/public/cardapio` | Só o que aparece na loja: chave "Mostrar na loja online" ligada (`site_visible`), disponível e que não seja adicional (ligado a uma escolha de outro produto ou em categoria de adicionais). Categorias só as que têm produto na loja. Produtos com `id, name, description, price, image_url, category_id, is_available, option_groups, accompaniment` (`price` é o preço do site, se preenchido; `accompaniment` = "batata 100 g" ou null) e categorias só com `id, name, icon`. Nas escolhas, só `id, name, required, max, show_if` e as opções com `id, name, price` (sem produto ligado nem estoque); opção ligada a produto sem saldo não aparece. Nenhum campo interno (custo, receita, tempo de preparo, item de balcão, histórico) |
 | GET | `/api/public/imagens/{id}` | Bytes da foto do produto, com `nosniff` e cache de 1 ano (o conteúdo de um id nunca muda). 404 se não existe |
 | GET | `/api/public/cardapio/categorias` | Categorias (`id, name, icon`) |
-| POST | `/api/public/pedido` | Cria pedido online `{customer_name, customer_phone, delivery_type ("retirada" ou "delivery"), address, delivery_zone_id, payment_method, change_for, items}`; cada item pode levar `choices` (`{group_id: [option_id]}`) e `notes` (até 140). Escolha obrigatória faltando, a mais, inválida ou de opção que acabou: 400 com a mensagem. Entrega exige endereço e bairro ativo; a taxa é a do bairro (400 com a mensagem). Retirada em noite só de delivery: 409. Loja fechada: 409 "Fechado agora · abre …" e devolve `order_code` (`EM-0001`, para falar do pedido) e `tracking_token` (código secreto do link de acompanhar). Até 10 pedidos por hora por IP (429) |
-| GET | `/api/public/pedido/{tracking_token}` | Status do pedido pelo código secreto (itens, status e total, sem dados do cliente). O código `EM-0001` e qualquer outro código recebem 404 "Peça o link do seu pedido pelo WhatsApp.", sem dizer se o pedido existe. Até 120 consultas a cada 10 min por IP (429) |
+| POST | `/api/public/pedido` | Cria pedido online `{customer_name, customer_phone, delivery_type ("retirada" ou "delivery"), address, delivery_zone_id, payment_method, voucher_brand, change_for, items}`; `payment_method`: `credit`, `debit`, `voucher` (com `voucher_brand`: `alelo`, `pluxee`, `vr` ou `ticket`) ou `cash`; `pix` e `card` só de páginas antigas; `pix_online` é recusado enquanto a chave estiver desligada. Cada item pode levar `choices` (`{group_id: [option_id]}`) e `notes` (até 140). Escolha obrigatória faltando, a mais, inválida ou de opção que acabou: 400 com a mensagem. Entrega exige endereço e bairro ativo; a taxa é a do bairro (400 com a mensagem). Retirada em noite só de delivery: 409. Loja fechada: 409 "Fechado agora · abre …" e devolve `order_code` (`EM-0001`, para falar do pedido) e `tracking_token` (código secreto do link de acompanhar). Até 10 pedidos por hora por IP (429) |
+| GET | `/api/public/pedido/{tracking_token}` | Pedido pelo código secreto: número, itens, total, forma de pagamento (`payment`) e etapa (`pending`, `preparing`, `ready`, `out_for_delivery`, `delivered`, `cancelled`), sem dados do cliente. O código `EM-0001` e qualquer outro código recebem 404 "Peça o link do seu pedido pelo WhatsApp.", sem dizer se o pedido existe. Até 600 consultas a cada 10 min por IP (429) |
+| Socket.IO | namespace `/acompanhar` | O cliente conecta com `{codigo: tracking_token}` e só entra na sala do próprio pedido. Recebe o evento `mudou`, sem dados; a página busca o pedido de novo pela rota acima |
 
 ## Bot EMAÚS (teste)
 
