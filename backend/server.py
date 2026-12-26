@@ -50,6 +50,7 @@ import promotions
 import reservations
 import reservations_notify
 import retencao
+import memoria
 import site_catalog
 import store_hours
 import telefone
@@ -152,6 +153,9 @@ async def startup_validate_db():
 
         # Telefone e endereço vencidos (90 dias, retencao.py). Roda em segundo plano.
         _background_tasks["retencao"] = asyncio.create_task(retencao.rodar_sempre(lambda: db, logger))
+
+        # Memória do processo no log a cada 10 min (memoria.py).
+        _background_tasks["memoria"] = asyncio.create_task(memoria.rodar_sempre(sio, logger))
 
     except Exception as e:
         # Só o tipo do erro: a mensagem do driver pode conter o endereço do banco.
