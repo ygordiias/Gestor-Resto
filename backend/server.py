@@ -37,6 +37,7 @@ import order_billing as billing
 import taxa_servico
 import gaveta
 import andamento
+import avisos_pedido
 import troco_delivery
 import order_observations
 import physical_tabs
@@ -1625,6 +1626,7 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     
+    etapa_antes = andamento.etapa(order)
     target_item = None
     previous_status = None
     for item in order["items"]:
@@ -1657,6 +1659,7 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
     await emit_orders('kitchen_update', await list_open_orders())
     await emit_orders('bar_update', await list_open_orders())
     await emit_orders('order_updated', updated_order)
+    avisos_pedido.ao_mudar(db, etapa_antes, updated_order)  # WhatsApp: desligado por padrão
     
     # Emitir atualização de estoque em tempo real
     if new_status == "delivered" and previous_status != "delivered":
