@@ -59,6 +59,8 @@ ROTAS = {
     "PUT /api/categories/{category_id}": ("cardapio",),
     # cmv
     "GET /api/cmv/report": ("cmv",),
+    # deliveries (painel Entregas do Caixa e acerto do motoboy)
+    "GET /api/deliveries/settlement": ("caixa",),
     # delivery-settings
     "GET /api/delivery-settings": ("configuracoes", "entrega_ligar"),
     "PUT /api/delivery-settings": ("configuracoes",),

@@ -4,6 +4,7 @@ Backend FastAPI com Socket.IO para comunicação em tempo real
 """
 import asyncio
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, Query, Request
+from starlette.requests import HTTPConnection
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -35,6 +36,9 @@ import kds_cancel
 import order_billing as billing
 import taxa_servico
 import gaveta
+import andamento
+import avisos_pedido
+import cobranca
 import troco_delivery
 import order_observations
 import physical_tabs
@@ -1378,7 +1382,14 @@ async def list_open_orders():
 def orders_for(user: dict, data):
     """Pedido(s) para quem pediu: telefone, endereço e troco só para quem tem caixa ou
     pedidos online (a mesma regra dos avisos em tempo real, emit_orders)."""
-    return data if permissoes.ve_dados_cliente(user) else strip_customer_data(data)
+    return with_charge(data) if permissoes.ve_dados_cliente(user) else strip_customer_data(data)
+
+def with_charge(data):
+    """Pedido do site com `charge`: o aviso de cobrança em texto e o valor (cobranca.py). Não é gravado.
+    Só para quem vê os dados do cliente: códigos caixa ou pedidos_online (orders_for)."""
+    if isinstance(data, list):
+        return [with_charge(o) for o in data]
+    return {**data, "charge": cobranca.aviso(data)} if andamento.do_site(data) else data
 
 @api_router.get("/orders/open")
 async def get_open_orders(current_user: dict = Depends(get_current_user)):
@@ -1736,6 +1747,7 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     
+    etapa_antes = andamento.etapa(order)
     target_item = None
     previous_status = None
     for item in order["items"]:
@@ -1768,6 +1780,7 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
     await emit_orders('kitchen_update', await list_open_orders())
     await emit_orders('bar_update', await list_open_orders())
     await emit_orders('order_updated', updated_order)
+    avisos_pedido.ao_mudar(db, etapa_antes, updated_order)  # WhatsApp: desligado por padrão
     
     # Emitir atualização de estoque em tempo real
     if new_status == "delivered" and previous_status != "delivered":
@@ -2134,10 +2147,13 @@ def _troco_http(exc: "troco_delivery.TrocoError") -> HTTPException:
 
 @api_router.post("/orders/{order_id}/delivery/dispatch")
 async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(get_current_user)):
-    """Saiu para entrega: o troco (troco para − total) sai da gaveta do caixa aberto."""
+    """Saiu para entrega. Em dinheiro, o troco (troco para − total) sai da gaveta do caixa aberto;
+    nas outras formas só fica registrada a saída (o cliente vê "Saiu para entrega")."""
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    if andamento.do_site(order) and andamento.e_entrega(order) and order.get("payment_method") != "cash":
+        return await _dispatch_without_change(order, current_user)
     try:
         troco_delivery.checar_saida(order)
     except troco_delivery.TrocoError as exc:
@@ -2151,7 +2167,7 @@ async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(get
           "total": order.get("total"), "out_at": now_iso, "out_by_id": current_user.get("id"),
           "out_by_name": current_user.get("name"), "out_register_id": register["id"]}
     saved = await db.orders.update_one({"id": order_id, "is_closed": False, "delivery_cash": None},
-                                       {"$set": {"delivery_cash": dc}})
+                                       {"$set": {"delivery_cash": dc, **andamento.campos_da_saida(current_user, now_iso)}})
     if saved.modified_count != 1:
         raise HTTPException(status_code=409, detail="A saída para entrega já foi registrada")
     if troco:
@@ -2164,12 +2180,46 @@ async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(get
     return updated
 
 
+async def _dispatch_without_change(order: dict, current_user: dict) -> dict:
+    """Saída de entrega que não leva troco (cartão, voucher, Pix)."""
+    if order.get("is_closed") or order.get("status") == "cancelled":
+        raise HTTPException(status_code=409, detail="Pedido já finalizado ou cancelado")
+    saved = await db.orders.update_one(
+        {"id": order["id"], "is_closed": False, "delivery_out_at": None},
+        {"$set": andamento.campos_da_saida(current_user, datetime.now(timezone.utc).isoformat())})
+    if saved.modified_count != 1:
+        raise HTTPException(status_code=409, detail="A saída para entrega já foi registrada")
+    await emit_staff("order_updated", {"order_id": order["id"]})
+    return await db.orders.find_one({"id": order["id"]}, {"_id": 0})
+
+
+async def _return_without_change(order: dict, data: dict, current_user: dict) -> dict:
+    """Volta de entrega em cartão, voucher ou Pix: fecha pelo valor que falta, calculado aqui.
+
+    `method` só é preciso quando o motoboy recebeu de outra forma (ou no "cartão" antigo do site,
+    que não diz se é crédito ou débito). O valor nunca vem da tela."""
+    if order.get("is_closed"):
+        raise HTTPException(status_code=409, detail="Pedido já finalizado")
+    if not order.get("delivery_out_at"):
+        raise HTTPException(status_code=409, detail="Registre primeiro a saída para entrega")
+    falta = billing.remaining_cents(order)
+    metodo = (data or {}).get("method") or order.get("payment_method")
+    if falta > 0 and metodo not in ("credit", "debit", "voucher", "pix", "cash"):
+        raise HTTPException(status_code=422, detail="Informe como o cliente pagou: crédito, débito, voucher, Pix ou dinheiro")
+    pagamentos = [{"method": metodo, "amount": falta / 100}] if falta > 0 else []
+    await close_order(order["id"], {"payments": pagamentos}, current_user)
+    return await db.orders.find_one({"id": order["id"]}, {"_id": 0})
+
+
 @api_router.post("/orders/{order_id}/delivery/return")
-async def confirm_delivery_cash_return(order_id: str, current_user: dict = Depends(get_current_user)):
-    """Motoboy voltou: entra o valor recebido do cliente e o pedido fecha pago em dinheiro."""
+async def confirm_delivery_cash_return(order_id: str, data: Optional[dict] = None,
+                                       current_user: dict = Depends(get_current_user)):
+    """Motoboy voltou: entra o valor recebido do cliente e o pedido fecha pago."""
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
+    if andamento.do_site(order) and andamento.e_entrega(order) and order.get("payment_method") != "cash":
+        return await _return_without_change(order, data, current_user)
     try:
         troco_delivery.checar_volta(order)
     except troco_delivery.TrocoError as exc:
@@ -2201,6 +2251,36 @@ async def confirm_delivery_cash_return(order_id: str, current_user: dict = Depen
     updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
     await emit_staff("order_closed", {"order_id": order_id})
     return updated
+
+
+DELIVERY_CARD_FIELDS = ("id", "order_code", "order_number", "customer_name", "customer_phone", "address", "delivery_zone",
+                        "payment_method", "voucher_brand", "change_for", "total", "created_at", "delivery_out_at",
+                        "delivery_out_by_name", "delivery_cash", "source", "origin", "delivery_type", "status", "is_closed")
+
+
+@api_router.get("/deliveries/settlement")
+async def deliveries_settlement(current_user: dict = Depends(get_current_user)):
+    """Entregas do site: as que esperam sair, as que estão na rua e o acerto do motoboy por forma de pagamento.
+
+    `received` conta as entregas fechadas desde a abertura do caixa atual."""
+    site = {"source": "online", "origin": "web", "delivery_type": "delivery", "is_test": {"$ne": True}}
+    abertos = await db.orders.find({**site, "is_closed": False, "status": {"$ne": "cancelled"}}, {"_id": 0}).sort(
+        "created_at", 1).to_list(None)
+    abertos = [o for o in abertos if andamento.do_site(o)]
+    na_rua = [o for o in abertos if andamento.saiu(o)]
+
+    def card(o):
+        return {**{k: o.get(k) for k in DELIVERY_CARD_FIELDS}, "step": andamento.etapa(o), "charge": cobranca.aviso(o)}
+    register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0, "id": 1, "opened_at": 1})
+    fechados, pagamentos = [], []
+    if register:
+        fechados = [o for o in await db.orders.find(
+            {**site, "is_closed": True, "closed_at": {"$gte": register["opened_at"]}}, {"_id": 0}).to_list(None)
+            if o.get("status") != "cancelled" and not o.get("is_comp") and nostfood.site_paid_at_register(o)]
+        pagamentos = await db.payments.find({"order_id": {"$in": [o["id"] for o in fechados]}}, {"_id": 0}).to_list(None)
+    return {"register_open": bool(register),
+            "waiting": [card(o) for o in abertos if not andamento.saiu(o)], "out": [card(o) for o in na_rua],
+            "to_receive": cobranca.a_receber(na_rua), "received": cobranca.recebido(fechados, pagamentos)}
 
 
 async def _delivery_change_for_register(register_id: str) -> tuple:
@@ -4489,9 +4569,36 @@ def strip_customer_data(data):
     return clean
 
 
+# Página pública de acompanhar: espaço próprio, sem login. O cliente entra só na sala do pedido do
+# link dele e recebe só "mudou", sem dados; a tela busca o andamento pela rota pública.
+TRACKING_NAMESPACE = "/acompanhar"
+TRACKING_EVENTS = ("order_updated", "order_closed", "order_cancelled")
+
+
+async def _tell_customer(event, data):
+    order_id = data.get("order_id") or data.get("id") if isinstance(data, dict) else None
+    if event in TRACKING_EVENTS and order_id:
+        await sio.emit("mudou", {}, room=f"pedido:{order_id}", namespace=TRACKING_NAMESPACE)
+
+
+@sio.on("connect", namespace=TRACKING_NAMESPACE)
+async def tracking_connect(sid, environ, auth=None):
+    codigo = auth.get("codigo") if isinstance(auth, dict) else None
+    order = None
+    if isinstance(codigo, str) and len(codigo) >= TRACKING_TOKEN_MIN_LEN:
+        scope = environ.get("asgi.scope")
+        if scope and await _rate_limited("acompanhar-socket", _client_ip(HTTPConnection(scope)), *PUBLIC_TRACKING_LIMIT):
+            raise socketio.exceptions.ConnectionRefusedError("limite")
+        order = await db.orders.find_one({"tracking_token": codigo}, {"_id": 0, "id": 1})
+    if not order:
+        raise socketio.exceptions.ConnectionRefusedError("nao_encontrado")
+    await sio.enter_room(sid, f"pedido:{order['id']}", namespace=TRACKING_NAMESPACE)
+
+
 async def emit_staff(event, data):
     """Evento sem dados pessoais: todos os usuários logados."""
     await sio.emit(event, data, room=SOCKET_STAFF_ROOM)
+    await _tell_customer(event, data)
 
 
 async def emit_admins(event, data):
@@ -4504,6 +4611,7 @@ async def emit_orders(event, data):
     para os outros. Cada conexão está em uma só das duas salas."""
     await sio.emit(event, data, room=SOCKET_PEDIDOS_COMPLETA)
     await sio.emit(event, strip_customer_data(data), room=SOCKET_PEDIDOS_RESTRITA)
+    await _tell_customer(event, data)
 
 
 async def _socket_user_from_auth(auth):
@@ -5529,7 +5637,7 @@ async def set_reservation_status(reservation_id: str, data: dict,
 
 
 # ---------- Página pública /reservar ----------
-def _client_ip(request: Request) -> str:
+def _client_ip(request: HTTPConnection) -> str:
     """O Render acrescenta o IP real no FIM do X-Forwarded-For; o começo pode ser forjado."""
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
@@ -6191,7 +6299,8 @@ class PublicOrderCreate(BaseModel):
     delivery_type: str  # "retirada" | "delivery"
     address: Optional[str] = None
     delivery_zone_id: Optional[str] = None  # bairro (delivery_zones); obrigatório na entrega
-    payment_method: str  # "pix" | "card" | "cash"
+    payment_method: str  # credit | debit | voucher | cash | pix_online (cobranca.FORMAS)
+    voucher_brand: Optional[str] = None  # alelo | pluxee | vr | ticket, só com voucher
     change_for: Optional[float] = None
     items: List[PublicOrderItem]
     # Fidelidade (fidelidade.py). Ignorados enquanto cupons e pontos estão desligados.
@@ -6218,7 +6327,9 @@ SITE_PRODUCT_FIELDS = ("option_groups", "site_price", "site_side_product_id", "s
                        "site_featured", "site_featured_label")
 # Limites por IP (só o hash do IP vai para o banco, por no máximo 1 h).
 PUBLIC_ORDER_LIMIT = (10, 3600)        # criar pedido: 10 por hora
-PUBLIC_TRACKING_LIMIT = (120, 600)     # acompanhar: 120 a cada 10 min (a tela atualiza a cada 15 s)
+# Acompanhar: a tela consulta a cada 15 s (40 em 10 min) e vários clientes podem sair pelo mesmo IP
+# (operadora, Wi-Fi da loja). O código do link tem 128 bits: não dá para achar por tentativa.
+PUBLIC_TRACKING_LIMIT = (600, 600)
 PUBLIC_ORDER_NOT_FOUND = "Peça o link do seu pedido pelo WhatsApp."
 TRACKING_TOKEN_MIN_LEN = 20
 
@@ -6262,6 +6373,8 @@ async def get_public_config():
         "delivery_enabled": delivery["enabled"] and bool(zones),
         "delivery_min_order": delivery["min_order"],
         "delivery_max_change": delivery["max_change"],
+        # Pix pelo site (Mercado Pago): escondido até a chave ser ligada.
+        "online_pix_enabled": cobranca.pix_online_ligado(),
         # Falso na noite "só delivery" (Configurações › Funcionamento).
         "pickup_enabled": not store_hours.delivery_only(hours),
         # Situação pelo horário único da loja (Configurações › Funcionamento).
@@ -6322,6 +6435,10 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         raise HTTPException(status_code=400, detail="Escolha entrega ou retirada")
     if order_data.delivery_type == "retirada" and store_hours.delivery_only(await _store_hours()):
         raise HTTPException(status_code=409, detail="Hoje atendemos só por delivery, sem retirada. Escolha entrega.")
+    try:
+        voucher_brand = cobranca.conferir_escolha(order_data.payment_method, order_data.voucher_brand)
+    except cobranca.PagamentoError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     zone = None
     delivery_rules = await _delivery_settings()
     if order_data.delivery_type == "delivery":
@@ -6456,6 +6573,7 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         # Cópia do bairro: mudar ou excluir o bairro depois não mexe no pedido.
         "delivery_zone": {"id": zone["id"], "name": zone["name"], "eta_minutes": zone["eta_minutes"]} if zone else None,
         "payment_method": order_data.payment_method,
+        "voucher_brand": voucher_brand,
         "payment_status": "pending",
         "change_for": change_for,
     }
@@ -6493,22 +6611,6 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         **fidelidade.resposta(beneficio),
     }
 
-def _public_order_status(order: dict) -> str:
-    """Andamento para o cliente. A cozinha muda o status dos ITENS; o do pedido só muda no
-    fechamento, então enquanto está aberto o andamento vem dos itens (sem os de balcão)."""
-    if order.get("is_closed") or order.get("status") == "cancelled":
-        return order.get("status") or "pending"
-    items = [i for i in order.get("items", []) if i.get("status") != "cancelled"]
-    statuses = {i.get("status") for i in items if not i.get("counter_item")} or {i.get("status") for i in items}
-    if not statuses:
-        return order.get("status") or "pending"
-    if statuses == {"delivered"}:
-        return "delivered"
-    if statuses <= {"ready", "delivered"}:
-        return "ready"
-    return "preparing" if statuses & {"preparing", "ready", "delivered"} else "pending"
-
-
 @api_router.get("/public/pedido/{codigo}")
 async def get_public_order_status(codigo: str, request: Request):
     """Status do pedido pelo código secreto do link. O código sequencial (EM-0001)
@@ -6533,10 +6635,12 @@ async def get_public_order_status(codigo: str, request: Request):
 
     return {
         "order_code": order["order_code"],
-        "status": _public_order_status(order),
+        "order_number": order.get("order_number"),
+        "status": andamento.etapa(order),
         # Quando terminou: o site tira o cartão "em andamento" 2 h depois.
         "finished_at": order.get("cancelled_at") or order.get("closed_at"),
         "payment_status": order.get("payment_status", "pending"),
+        "payment": cobranca.para_cliente(order),
         "items": items_status,
         "total": order["total"],
         "delivery_type": order.get("delivery_type"),

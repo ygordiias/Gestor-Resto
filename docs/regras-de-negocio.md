@@ -89,7 +89,12 @@ Fonte: `server.py` (`create_online_order`, `create_public_order`, `complete_onli
 
 O dinheiro do pedido de **plataforma** (iFood, 99, NostFood pago online) **não entra na gaveta**: vem depois, por repasse. O pedido do **próprio site** (`origin = "web"`, sem `external_source`) é pago à loja: fecha por `POST /api/orders/{id}/close`, com o caixa aberto e a forma de pagamento, sem 10%, e entra em `total_sales` (`settlement_status = "paid_at_register"`). Os do site fechados antes disso continuam como repasse (`pending_platform`). Nos relatórios ele segue no canal online/site.
 
-Entrega do site em dinheiro (`backend/troco_delivery.py`): "Saiu para entrega" tira o troco da gaveta; "Motoboy voltou" recebe o dinheiro e fecha o pedido como venda em dinheiro.
+Entrega do site (`backend/troco_delivery.py`, `backend/cobranca.py`), no painel **Entregas** do Caixa:
+
+- "Saiu para entrega" registra a saída e, em dinheiro, tira o troco da gaveta. "Motoboy voltou" recebe e fecha o pedido na forma escolhida, ou em outra se o cliente mudou na porta.
+- O aviso de cobrança é sempre **texto**, igual no Caixa, na comanda impressa e no painel: "COBRAR R$ 37,00 — crédito na maquininha", "COBRAR R$ 37,00 — voucher Alelo", "COBRAR R$ 37,00 — dinheiro, levar troco para R$ 100,00 (troco R$ 63,00)".
+- O valor a cobrar é o total menos o já pago, calculado no servidor. Ninguém digita.
+- O acerto do motoboy separa cada forma, e o voucher por bandeira. No fechamento do caixa, os vouchers somam num total só.
 
 - Pedidos online ficam na mesma coleção `orders`, com `source = "online"` e `platform`/`origin` (`ifood`, `99food`, `other` ou `web` para o cardápio público).
 - O caixa finaliza o de plataforma com `POST /api/orders/{id}/complete-online`, que:
@@ -102,7 +107,7 @@ Entrega do site em dinheiro (`backend/troco_delivery.py`): "Saiu para entrega" t
 
 **Pontos de atenção:**
 - Não existe rota para registrar o repasse recebido (`settlement_net` fica sempre `null`) nem conciliação com o extrato das plataformas.
-- No cardápio público o cliente escolhe Pix, cartão ou dinheiro "na entrega", mas o pedido sempre é finalizado como repasse pendente. Se o motoboy recebe em dinheiro, esse valor não passa pelo caixa. A branch `feat/integracao-nostfood` trata isso para a NostFood ("cobrar na entrega" entra pelo fechamento normal e "Não recebido" vira perda).
+- A branch `feat/integracao-nostfood` trata isso para a NostFood ("cobrar na entrega" entra pelo fechamento normal e "Não recebido" vira perda).
 
 ## Autorização com PIN
 
@@ -333,9 +338,18 @@ Fonte: `server.py` (`create_public_order`, `generate_order_code`).
 - O pedido guarda uma cópia do bairro (`delivery_zone: {id, name, eta_minutes}`) e da taxa (`delivery_fee`): mudar a taxa ou excluir o bairro depois não altera pedidos feitos.
 - Nome da loja, WhatsApp e endereço da `GET /api/public/config` vêm só das Configurações. Sem WhatsApp da loja, a confirmação do pedido não mostra o botão do WhatsApp (e avisa no console do navegador).
 - O pedido vai direto para cozinha e bar e avisa o caixa (`new_online_order`).
-- O cliente acompanha pelo **link secreto** (`tracking_token`, aleatório, 22 caracteres), que mostra itens, status e total, sem nome, telefone ou endereço. O código sequencial não abre nada: link antigo ou inventado mostra "Peça o link do seu pedido pelo WhatsApp."
-- Limite por IP: 10 pedidos por hora e 120 consultas do acompanhar a cada 10 min (só o hash do IP vai para o banco, por até 1 h).
+- O cliente acompanha pelo **link secreto** (`tracking_token`, aleatório, 22 caracteres), que mostra número, itens, total, forma de pagamento e etapa, sem nome, telefone ou endereço. O código sequencial não abre nada: link antigo ou inventado mostra "Peça o link do seu pedido pelo WhatsApp."
+- Limite por IP: 10 pedidos por hora e 600 consultas do acompanhar a cada 10 min (só o hash do IP vai para o banco, por até 1 h).
 - O cardápio público só devolve nome, descrição, preço, foto, categoria, disponibilidade e as escolhas (nome e acréscimo de cada opção).
+
+### Acompanhamento e forma de pagamento
+
+Fonte: `backend/andamento.py`, `backend/cobranca.py`, `backend/avisos_pedido.py`, `frontend/src/cliente/pages/AcompanharPage.js`.
+
+- **Etapas:** recebido → em preparo → pronto (retirada: "Pronto para retirar") → saiu para entrega → entregue, ou cancelado. Na entrega, "Entregue" só vem da volta do motoboy ou do fechamento, nunca do KDS.
+- A página muda na hora, pelo Socket.IO, e consulta a cada 15 s como reserva. Em "pronto", "saiu para entrega" e "cancelado" ela avisa com destaque, som e vibração. Com o celular bloqueado ou a aba em segundo plano, o navegador pode calar o aviso; o iPhone não vibra pelo navegador.
+- **Pagamento na entrega ou na retirada:** Pix com QR na maquininha ("COBRAR R$ X — Pix na maquininha"), crédito, débito, voucher (Alelo, Pluxee/Sodexo, VR ou Ticket) ou dinheiro, com troco até o máximo de Configurações › Entrega. Nenhuma forma vem marcada. Não há cartão online. O Pix online fica escondido até existir e ser ligado, e não substitui o Pix na maquininha ([plano](integracoes/mercadopago-pix.md)).
+- **WhatsApp "seu pedido está pronto":** desligado por chave (`WHATSAPP_AVISO_PRONTO`), veja [whatsapp.md](whatsapp.md).
 
 ### Adicionais e escolhas do produto
 

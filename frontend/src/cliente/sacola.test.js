@@ -2,7 +2,7 @@ import { corpoDoPedido, cortesias, parseTroco, problema } from './sacola';
 
 const form = {
   customer_name: 'Ana', customer_phone: '(16) 99999-0000', delivery_type: 'delivery', address: 'Rua A, 10',
-  complement: '', delivery_zone_id: 'z1', payment_method: 'pix', change_for: '',
+  complement: '', delivery_zone_id: 'z1', payment_method: 'debit', change_for: '',
 };
 const zone = { id: 'z1', fee: 5 };
 

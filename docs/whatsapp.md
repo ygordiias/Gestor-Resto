@@ -24,6 +24,7 @@ O bot EMAÚS ([bot.md](bot.md)) atende pelo WhatsApp oficial (Cloud API da Meta)
 | `WHATSAPP_APP_SECRET` | Segredo do app. Confere a assinatura de cada chamada do webhook |
 | `WHATSAPP_VERIFY_TOKEN` | Texto combinado na verificação do webhook |
 | `WHATSAPP_API_VERSION` | Versão da Graph API. Padrão: `v25.0` |
+| `WHATSAPP_AVISO_PRONTO` | `true` manda "seu pedido está pronto" quando a cozinha marca PRONTO. Só funciona com o bot ligado e para quem falou com ele nas últimas 24 h (regra da Meta). Padrão: `false` |
 | `WHATSAPP_RETENCAO_DIAS` | Dias que conversas e mensagens ficam guardadas. Padrão: `30` |
 
 No painel da Meta, a URL do webhook é `https://<backend>/api/whatsapp/webhook`, com o campo `messages` assinado.

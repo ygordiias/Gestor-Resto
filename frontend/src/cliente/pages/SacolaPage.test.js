@@ -57,6 +57,12 @@ beforeEach(() => {
   });
 });
 
+// Nada vem marcado em "Como você quer pagar?": sem escolha no teste, vai de débito.
+const confirmar = async () => {
+  if (!container.querySelector('input[name="pagamento"]:checked')) await act(async () => { q('pay-debit')?.click(); });
+  await act(async () => { q('submit-order').click(); });
+};
+
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
@@ -89,26 +95,26 @@ test('entrega: envia rua + complemento, bairro e troco com vírgula; vai para a 
   });
   await act(async () => { q('pay-cash').click(); });
   await act(async () => { type(q('input-change'), '100,00'); });
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
 
   expect(enviado).toMatchObject({
     customer_name: 'Maria', delivery_type: 'delivery', address: 'Rua A, 10 — apto 2',
-    delivery_zone_id: 'z1', payment_method: 'cash', change_for: 100,
+    delivery_zone_id: 'z1', payment_method: 'cash', voucher_brand: null, change_for: 100,
   });
-  expect(mockNavigate).toHaveBeenCalledWith('/pedir/confirmacao/tok-123');
+  expect(mockNavigate).toHaveBeenCalledWith('/pedir/acompanhar/tok-123', { state: { novo: true } });
   expect(mockNavigate).not.toHaveBeenCalledWith('/pedir');
 });
 
 test('sem bairro não envia e avisa; trocar para retirada dispensa endereço', async () => {
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   await act(async () => { type(q('input-phone'), '16999990000'); type(q('input-name'), 'Ana'); });
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(q('order-error').textContent).toMatch(/rua e o número/);
   expect(enviado).toBeNull();
 
   await act(async () => { q('delivery-retirada').click(); });
   expect(q('pickup-info').textContent).toMatch(/Rua Exemplo, 100/);
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(enviado).toMatchObject({ delivery_type: 'retirada', address: null, delivery_zone_id: null });
 });
 
@@ -132,7 +138,7 @@ test('por padrão lembra os dados neste aparelho depois do pedido', async () => 
     type(q('input-phone'), '16999990000'); type(q('input-name'), 'Maria');
     type(q('input-address'), 'Rua B, 5'); type(q('input-zone'), 'z1');
   });
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(JSON.parse(window.localStorage.getItem('emaus.cliente.v1'))).toMatchObject({
     customer_name: 'Maria', address: 'Rua B, 5', delivery_zone_id: 'z1',
   });
@@ -149,7 +155,7 @@ test('próximo pedido vem preenchido, com o cartão do endereço e "Alterar" par
   await act(async () => { q('alterar-endereco').click(); });
   expect(q('input-address').value).toBe('Rua das Flores, 120');
   await act(async () => { type(q('input-address'), 'Rua Nova, 1'); });
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(enviado.address).toBe('Rua Nova, 1 — fundos');
 });
 
@@ -164,7 +170,7 @@ test('desmarcar "Lembrar" não guarda nada; "Esquecer meus dados" apaga e limpa 
     type(q('input-phone'), '16999990000'); type(q('input-name'), 'Zé');
     type(q('input-address'), 'Rua C, 9'); type(q('input-zone'), 'z1');
   });
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(enviado.customer_name).toBe('Zé');
   expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
 });
@@ -172,13 +178,13 @@ test('desmarcar "Lembrar" não guarda nada; "Esquecer meus dados" apaga e limpa 
 test('telefone: máscara, texto de uso e erro claro embaixo do campo; inválido não envia', async () => {
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   expect(container.textContent).toContain('Usamos só para falar sobre este pedido.');
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(q('phone-error').textContent).toMatch(/Informe seu WhatsApp ou telefone/);
   expect(document.activeElement).toBe(q('input-phone'));
   await act(async () => { type(q('input-phone'), '1699998888'); });
   expect(q('input-phone').value).toBe('(16) 99998-888');
   expect(q('phone-error').textContent).toMatch(/Confira o telefone/);
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(enviado).toBeNull();
   await act(async () => { type(q('input-phone'), '16999998888'); });
   expect(q('input-phone').value).toBe('(16) 99999-8888');
@@ -189,7 +195,7 @@ test('telefone fica guardado com nome e endereço, e "Esquecer" apaga', async ()
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   await act(async () => { q('delivery-retirada').click(); });
   await act(async () => { type(q('input-phone'), '16999998888'); type(q('input-name'), 'Ana'); });
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(JSON.parse(window.localStorage.getItem('emaus.cliente.v1')).customer_phone).toBe('(16) 99999-8888');
   act(() => root.unmount());
   root = createRoot(container);
@@ -204,7 +210,7 @@ test('guarda o link do pedido mesmo sem "Lembrar"; "Esquecer" apaga os dois', as
   window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   await act(async () => { q('lembrar').click(); });
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(window.localStorage.getItem('emaus.cliente.v1')).toBeNull();
   const [pedido] = JSON.parse(window.localStorage.getItem('emaus.pedidos.v1'));
   expect(pedido).toMatchObject({ token: 'tok-123', codigo: 'EM-0007' });
@@ -256,7 +262,7 @@ test('dia só de delivery: sem retirada, e o pedido vai como entrega mesmo com r
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   expect(q('delivery-retirada')).toBeNull();
   expect(q('so-entrega')).not.toBeNull();
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(enviado).toMatchObject({ delivery_type: 'delivery', address: 'Rua das Flores, 120 — fundos' });
 });
 
@@ -265,7 +271,7 @@ test('bairro fora da lista em dia só de delivery não oferece retirada', async 
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   await act(async () => { type(q('input-phone'), '16999990000'); type(q('input-name'), 'Ana'); type(q('input-address'), 'Rua A, 1'); type(q('input-zone'), 'fora'); });
   expect(q('bairro-fora-retirada')).toBeNull();
-  await act(async () => { q('submit-order').click(); });
+  await confirmar();
   expect(q('order-error').textContent).toBe('Ainda não entregamos nesse bairro');
   expect(enviado).toBeNull();
 });
@@ -312,7 +318,7 @@ describe('cupom e pontos na sacola', () => {
     expect(q('total').textContent).toBe('R$ 101,10');
     expect(q('rende').textContent).toMatch(/rende 101 pontos/);
     expect(q('aviso-valor').textContent).toMatch(/pedido confirmado/);
-    await act(async () => { q('submit-order').click(); });
+    await confirmar();
     expect(enviado).toMatchObject({ cupom: 'EMAUS10', recompensa_id: 'r2' });
     expect(cabecalhos['X-Loja-Token']).toBe('tk');
     expect(fid.cupom).toBeNull();
@@ -330,7 +336,7 @@ describe('cupom e pontos na sacola', () => {
     await act(async () => { fid.setCupom(CUPOM); });
     await esperar();
     expect(q('sacola-cupom').textContent).toMatch(/já usou este cupom/);
-    await act(async () => { q('submit-order').click(); });
+    await confirmar();
     expect(enviado.cupom).toBeUndefined();
     expect(enviado.recompensa_id).toBeUndefined();
     expect(cabecalhos['X-Loja-Token']).toBeUndefined();
@@ -343,9 +349,44 @@ describe('cupom e pontos na sacola', () => {
     await act(async () => { fid.setCupom(CUPOM); });
     await esperar();
     expect(q('desconto').textContent).toBe('− R$ 6,80');
-    await act(async () => { q('submit-order').click(); });
+    await confirmar();
     expect(q('order-error').textContent).toBe('Saldo de pontos insuficiente');
     expect(q('cart-item-p1')).not.toBeNull();
     expect(fid.cupom).not.toBeNull();
   });
+});
+
+test('pagamento: nada marcado, Pix escondido pela chave, voucher pede a bandeira', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('pay-pix_online')).toBeNull();
+  expect(container.querySelector('input[name="pagamento"]:checked')).toBeNull();
+  await act(async () => { type(q('input-phone'), '16999990000'); type(q('input-name'), 'Ana'); type(q('input-address'), 'Rua A, 10'); type(q('input-zone'), 'z1'); });
+  await act(async () => { q('submit-order').click(); });
+  expect(q('order-error').textContent).toBe('Escolha a forma de pagamento');
+  await act(async () => { q('pay-voucher').click(); });
+  await act(async () => { q('submit-order').click(); });
+  expect(q('order-error').textContent).toBe('Escolha a bandeira do voucher');
+  expect(enviado).toBeNull();
+  await act(async () => { q('bandeira-vr').click(); });
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado).toMatchObject({ payment_method: 'voucher', voucher_brand: 'vr', change_for: null });
+});
+
+test('chave ligada: Pix aparece em "Pagar agora, online", e cartão nunca é online', async () => {
+  config = { ...CONFIG, online_pix_enabled: true };
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  const antesDaEntrega = container.textContent.split('Pagar na entrega')[0];
+  expect(antesDaEntrega).toMatch(/Pagar agora, onlinePix/);
+  expect(antesDaEntrega).not.toMatch(/Cartão/);
+  expect(q('pay-pix')).not.toBeNull(); // o Pix na maquininha continua como opção
+});
+
+test('Pix na hora: QR na maquininha, com o nome certo na entrega e na retirada', async () => {
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(container.textContent).toContain('Pix na entrega (QR na maquininha)');
+  await act(async () => { q('delivery-retirada').click(); });
+  expect(container.textContent).toContain('Pix na retirada (QR na maquininha)');
+  await act(async () => { type(q('input-phone'), '16999990000'); type(q('input-name'), 'Ana'); q('pay-pix').click(); });
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado).toMatchObject({ payment_method: 'pix', voucher_brand: null, change_for: null });
 });

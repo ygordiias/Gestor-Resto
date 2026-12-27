@@ -13,19 +13,14 @@ import { descontoDoCupom, faltaParaCupom, pontosDoPedido } from '../fidelidade';
 import { money } from '../escolhas';
 import { loja } from '../rotas';
 import {
-  AVISO_BAIRRO_FORA, BAIRRO_FORA, corpoDoPedido, cortesias, faltaParaMinimo, formasDeReceber, MAXIMO_POR_ITEM, parseTroco, problema,
+  AVISO_BAIRRO_FORA, BAIRRO_FORA, BANDEIRAS, corpoDoPedido, cortesias, faltaParaMinimo, formasDeReceber, MAXIMO_POR_ITEM, PAGAMENTOS_NA_HORA, parseTroco, PIX_ONLINE, problema,
 } from '../sacola';
 import { formatarTelefone, problemaTelefone } from '../../lib/telefone';
 import { apagarDados, esquecerDados, ESQUECER_TEXTO, lerDados, salvarDados } from '../dadosCliente';
 import { guardarPedido } from '../pedidosDoAparelho';
+import { liberarSom } from '../../lib/kdsSound';
 
 const API = process.env.REACT_APP_BACKEND_URL;
-
-const PAGAMENTOS = [
-  { key: 'pix', label: 'Pix' },
-  { key: 'card', label: 'Cartão (crédito ou débito)' },
-  { key: 'cash', label: 'Dinheiro' },
-];
 
 function IconeLocal() {
   return (
@@ -57,6 +52,16 @@ function useRecusaDoCupom(cupom, subtotal, telefone) {
 
 const nada = () => {};
 
+function OpcaoPagamento({ forma, atual, onEscolher }) {
+  return (
+    <label className="loja-opcao">
+      <input type="radio" name="pagamento" checked={atual === forma.key} onChange={() => onEscolher(forma.key)}
+        data-testid={`pay-${forma.key}`} />
+      {forma.label}
+    </label>
+  );
+}
+
 export default function SacolaPage({
   cart, cartTotal, removeLine, replaceLine, clearCart, changeQuantity = nada, tipoInicial = null, onTipo = nada, rascunho = null,
 }) {
@@ -70,7 +75,7 @@ export default function SacolaPage({
   const [salvo, setSalvo] = useState(() => lerDados());
   const [form, setForm] = useState(() => ({
     customer_name: '', customer_phone: '', delivery_type: 'retirada',
-    address: '', complement: '', delivery_zone_id: '', payment_method: 'pix', change_for: '',
+    address: '', complement: '', delivery_zone_id: '', payment_method: '', voucher_brand: '', change_for: '',
     ...(salvo || {}),
     ...(salvo?.customer_phone ? { customer_phone: formatarTelefone(salvo.customer_phone) } : {}),
     ...(rascunho?.current || {}),
@@ -147,6 +152,7 @@ export default function SacolaPage({
       if (problemaTelefone(form.customer_phone)) { setConferirTelefone(true); campoTelefone.current?.focus(); }
       return;
     }
+    liberarSom(); // dentro do toque: assim o aviso de "pronto" pode tocar na página do pedido
     setSending(true);
     setError('');
     try {
@@ -164,7 +170,7 @@ export default function SacolaPage({
       fid.setRecompensa(null);
       guardarPedido({ token: data.tracking_token, codigo: data.order_code });
       clearCart();
-      navigate(loja(`/confirmacao/${data.tracking_token}`));
+      navigate(loja(`/acompanhar/${data.tracking_token}`), { state: { novo: true } });
     } catch (err) {
       setError(err.message);
       if (recompensa) fid.recarregarConta(); // saldo mudou ou a sessão venceu
@@ -390,14 +396,36 @@ export default function SacolaPage({
       </section>
 
       {!semFormas && <fieldset className="loja-sacola-secao loja-sacola-pagamento">
-        <legend className="loja-h2">{entrega ? 'Pagamento na entrega' : 'Pagamento na retirada'}</legend>
-        {PAGAMENTOS.map(m => (
-          <label key={m.key} className="loja-opcao">
-            <input type="radio" name="pagamento" checked={form.payment_method === m.key}
-              onChange={() => set('payment_method', m.key)} data-testid={`pay-${m.key}`} />
-            {m.label}
-          </label>
+        <legend className="loja-h2">Como você quer pagar?</legend>
+        {config?.online_pix_enabled && (
+          <>
+            <h3 className="loja-pagar-quando">Pagar agora, online</h3>
+            <OpcaoPagamento forma={PIX_ONLINE} atual={form.payment_method} onEscolher={k => set('payment_method', k)} />
+          </>
+        )}
+        <h3 className="loja-pagar-quando" data-testid="pagar-na-hora">{entrega ? 'Pagar na entrega' : 'Pagar na retirada'}</h3>
+        {PAGAMENTOS_NA_HORA.map(m => (
+          <React.Fragment key={m.key}>
+            <OpcaoPagamento forma={!entrega && m.labelRetirada ? { ...m, label: m.labelRetirada } : m} atual={form.payment_method} onEscolher={k => set('payment_method', k)} />
+            {m.key === 'voucher' && form.payment_method === 'voucher' && (
+              <div className="loja-bandeiras" role="radiogroup" aria-label="Qual é a bandeira do voucher?" data-testid="bandeiras">
+                <p>Qual é a bandeira?</p>
+                {BANDEIRAS.map(b => (
+                  <label key={b.key} className="loja-opcao">
+                    <input type="radio" name="bandeira" checked={form.voucher_brand === b.key}
+                      onChange={() => set('voucher_brand', b.key)} data-testid={`bandeira-${b.key}`} />
+                    {b.label}
+                  </label>
+                ))}
+              </div>
+            )}
+          </React.Fragment>
         ))}
+        {['pix', 'credit', 'debit', 'voucher'].includes(form.payment_method) && (
+          <p className="loja-ajuda" data-testid="ajuda-maquininha">
+            {entrega ? 'O motoboy leva a maquininha.' : 'Você paga na maquininha, no balcão.'} Não pedimos dados de cartão no site.
+          </p>
+        )}
         {form.payment_method === 'cash' && (
           <label className="loja-campo">Troco para quanto? (só para dinheiro)
             <input className="loja-input" inputMode="decimal" placeholder="R$ 0,00"

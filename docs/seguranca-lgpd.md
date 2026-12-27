@@ -33,7 +33,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 
 | Dado | Perfis com acesso pela API |
 |---|---|
-| Pedidos com dados do cliente | admin e caixa. Garçom, cozinha, bar e churrasqueira recebem o pedido sem telefone, endereço e troco, e só com o primeiro nome |
+| Pedidos com dados do cliente | quem tem o código `caixa` ou `pedidos_online` (nos modelos: gerente, caixa e superadmin). Os outros recebem o pedido sem telefone, endereço e troco, e só com o primeiro nome |
 | CPF das notas | ninguém pela API: `GET /api/invoices` e `POST /api/invoices` devolvem o CPF mascarado (`***.456.***-**`) e o histórico paginado não devolve o CPF. O banco guarda o CPF completo |
 | Conversas do WhatsApp **[branch]** | admin e caixa. O aviso em tempo real (`whatsapp_update`) vai só para admin e caixa e não leva texto. O bot responde o status do pedido só para o mesmo telefone e sem endereço nem itens |
 | Contas de usuário | admin e superadmin (sem senha) |

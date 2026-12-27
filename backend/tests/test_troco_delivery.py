@@ -98,7 +98,7 @@ def test_sem_troco_sai_zero_e_volta_o_total(db):
 
 
 @pytest.mark.parametrize("extra", [
-    {"payment_method": "pix"}, {"delivery_type": "retirada"}, {"origin": "ifood"}, {"source": "salon"},
+    {"delivery_type": "retirada"}, {"origin": "ifood"}, {"source": "salon"},
     {"external_source": "nostfood"},
 ])
 def test_so_pedido_do_site_para_entrega_em_dinheiro(db, extra):

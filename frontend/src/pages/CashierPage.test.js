@@ -31,7 +31,7 @@ jest.mock('../lib/api', () => ({
   invoicesAPI: {}, productsAPI: {}, nostfoodAPI: {},
 }));
 jest.mock('../lib/utils', () => ({ cn: (...a) => a.filter(Boolean).join(' '), formatCurrency: (v) => `R$ ${Number(v || 0).toFixed(2)}`, formatDate: (d) => d }));
-jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: 'cashier' } }) }));
+jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { role: 'cashier', codigos: ['caixa', 'pedidos_online'] } }) }));
 jest.mock('sonner', () => ({ toast: { success: () => {}, error: () => {} } }));
 const mockPassa = ({ children }) => <div>{children}</div>;
 jest.mock('../components/Layout', () => (p) => mockPassa(p));

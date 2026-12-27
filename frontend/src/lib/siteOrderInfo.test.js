@@ -16,3 +16,10 @@ test('retirada, sem troco e pedido que não é do site', () => {
   expect(siteOrderLines({ ...PEDIDO, origin: undefined })).toEqual([]);
   expect(siteOrderLines(null)).toEqual([]);
 });
+
+test('com o aviso do servidor, a comanda leva o texto pronto no lugar do pagamento e do troco', () => {
+  const texto = 'COBRAR R$ 73,00 — dinheiro, levar troco para R$ 100,00 (troco R$ 27,00)';
+  const linhas = siteOrderLines({ ...PEDIDO, charge: { text: texto } });
+  expect(linhas[linhas.length - 1]).toBe(texto);
+  expect(linhas.some(l => l.startsWith('Pagamento:') || l.startsWith('TROCO'))).toBe(false);
+});

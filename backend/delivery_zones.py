@@ -92,7 +92,7 @@ def check_change(settings: dict, change_for, total: float, delivery: bool):
     if change < 0:
         raise ZoneError(f"O valor em dinheiro precisa cobrir o total ({reais(total)})")
     if delivery and settings["max_change"] and change > settings["max_change"]:
-        raise ZoneError(f"Levamos troco de até {reais(settings['max_change'])}. Informe um valor menor ou pague com Pix ou cartão")
+        raise ZoneError(f"Levamos troco de até {reais(settings['max_change'])}. Informe um valor menor ou pague com cartão")
     return round(change_for, 2) if change else None
 
 

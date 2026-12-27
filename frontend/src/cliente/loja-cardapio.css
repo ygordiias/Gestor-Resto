@@ -10,7 +10,7 @@
 .loja-andamento-linha svg { margin-left: auto; color: var(--loja-destaque); }
 .loja-andamento-status { padding: 4px 10px; border-radius: var(--loja-raio-pilula); background: var(--loja-aviso-fundo); color: var(--loja-aviso-texto); font-size: 13px; font-weight: 600; }
 .loja-andamento-status.preparing { background: var(--loja-info-fundo); color: var(--loja-info-texto); }
-.loja-andamento-status.ready, .loja-andamento-status.delivered { background: var(--loja-ok-fundo); color: var(--loja-ok-texto); }
+.loja-andamento-status.ready, .loja-andamento-status.out_for_delivery, .loja-andamento-status.delivered { background: var(--loja-ok-fundo); color: var(--loja-ok-texto); }
 .loja-andamento-status.cancelled { background: var(--loja-erro-fundo); color: var(--loja-erro-texto); }
 .loja-link-pedido { display: flex; gap: 8px; }
 .loja-link-pedido .loja-input { flex: 1; min-width: 0; font-size: 13px; text-overflow: ellipsis; }

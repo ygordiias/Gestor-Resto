@@ -53,6 +53,9 @@ async function unlockAudio() {
   return c;
 }
 
+// Chamar dentro de um toque (ex.: "Confirmar pedido"): sons seguintes tocam sem novo toque.
+export function liberarSom() { unlockAudio().catch(() => {}); }
+
 function tone(c, freqStart, freqEnd, start, duration, { type = 'sine', volume = 0.3 } = {}) {
   const t0 = c.currentTime + start;
   const osc = c.createOscillator();
@@ -77,6 +80,10 @@ export const SOUNDS = {
   newOrder: c => {
     tone(c, 1320, 1320, 0, 0.12, { volume: 0.25 });
     tone(c, 1760, 1760, 0.1, 0.25, { volume: 0.2 });
+  },
+  // Página do cliente, pedido pronto: três notas subindo, duas vezes.
+  orderReady: c => {
+    [0, 0.75].forEach(base => [784, 988, 1319].forEach((f, i) => tone(c, f, f, base + i * 0.17, 0.3, { volume: 0.4 })));
   },
   // Atrasado: três toques médios e ásperos, insistentes.
   late: c => {

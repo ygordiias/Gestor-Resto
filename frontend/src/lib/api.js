@@ -381,7 +381,10 @@ export const ordersAPI = {
   restoreServiceFee: (orderId) => api.post(`/orders/${orderId}/service-fee/restore`),
   // Delivery do site em dinheiro: saída do troco e volta do motoboy (troco_delivery.py).
   deliveryDispatch: (orderId) => api.post(`/orders/${orderId}/delivery/dispatch`),
-  deliveryReturn: (orderId) => api.post(`/orders/${orderId}/delivery/return`),
+  // method: só se o motoboy recebeu de outra forma. O valor é sempre o do servidor.
+  deliveryReturn: (orderId, method) => api.post(`/orders/${orderId}/delivery/return`, ...(method ? [{ method }] : [])),
+  // Entregas do site e acerto do motoboy por forma de pagamento.
+  deliverySettlement: () => api.get('/deliveries/settlement'),
   // payload: { payments: [{method, amount}], amount } ou { payments, items: [{item_id, quantity}] }
   partialPayment: (orderId, payload) => api.post(`/orders/${orderId}/partial-payments`, payload),
   // payload: { reason, pin?, device_id? }

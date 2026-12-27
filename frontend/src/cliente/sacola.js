@@ -16,6 +16,21 @@ export const formasDeReceber = (config) => ({
   retirada: config?.pickup_enabled !== false,
 });
 
+// Formas de pagamento. Online é só Pix, e só com a chave ligada no servidor; cartão é sempre na maquininha.
+// O Pix na hora (QR na maquininha) continua mesmo com o Pix online ligado: o cliente escolhe.
+export const PAGAMENTOS_NA_HORA = [
+  { key: 'pix', label: 'Pix na entrega (QR na maquininha)', labelRetirada: 'Pix na retirada (QR na maquininha)' },
+  { key: 'credit', label: 'Cartão de crédito' },
+  { key: 'debit', label: 'Cartão de débito' },
+  { key: 'voucher', label: 'Voucher (vale-refeição)' },
+  { key: 'cash', label: 'Dinheiro' },
+];
+export const PIX_ONLINE = { key: 'pix_online', label: 'Pix' };
+export const BANDEIRAS = [
+  { key: 'alelo', label: 'Alelo' }, { key: 'pluxee', label: 'Pluxee/Sodexo' }, { key: 'vr', label: 'VR' }, { key: 'ticket', label: 'Ticket' },
+];
+export const formasDePagar = (config) => [...(config?.online_pix_enabled ? [PIX_ONLINE] : []), ...PAGAMENTOS_NA_HORA];
+
 export const MAXIMO_POR_ITEM = 20;
 
 // "batata 100 g" -> "Batata 100 g"
@@ -58,13 +73,17 @@ export function problema(form, { zone, total, subtotal = total, config = null })
     const falta = faltaParaMinimo(config, subtotal);
     if (falta) return `Faltam ${money(falta)} em produtos para o pedido mínimo da entrega`;
   }
+  if (!formasDePagar(config).some(f => f.key === form.payment_method)) return 'Escolha a forma de pagamento';
+  if (form.payment_method === 'voucher' && !BANDEIRAS.some(b => b.key === form.voucher_brand)) {
+    return 'Escolha a bandeira do voucher';
+  }
   if (form.payment_method === 'cash') {
     const troco = parseTroco(form.change_for);
     if (Number.isNaN(troco)) return 'Troco: use só números, ex.: 50,00';
     if (troco !== null && troco < total) return 'O troco precisa ser maior que o total do pedido';
     const maximo = config?.delivery_max_change || 0;
     if (form.delivery_type === 'delivery' && maximo && troco - total > maximo + 0.001) {
-      return `Levamos troco de até ${money(maximo)}. Informe um valor menor ou pague com Pix ou cartão`;
+      return `Levamos troco de até ${money(maximo)}. Informe um valor menor ou pague com cartão`;
     }
   }
   return null;
@@ -80,6 +99,7 @@ export function corpoDoPedido(form, cart, { cupom = null, recompensa = null } = 
     address: entrega ? enderecoCompleto(form) : null,
     delivery_zone_id: entrega ? form.delivery_zone_id : null,
     payment_method: form.payment_method,
+    voucher_brand: form.payment_method === 'voucher' ? form.voucher_brand : null,
     change_for: form.payment_method === 'cash' ? parseTroco(form.change_for) : null,
     items: cart.map(i => ({
       product_id: i.product_id,

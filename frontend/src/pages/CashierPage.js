@@ -14,7 +14,8 @@ import { siteOrderLines } from '../lib/siteOrderInfo';
 import CopySiteOrderLink from '../components/CopySiteOrderLink';
 import { TaxaServicoControle, DezRetirados } from '../components/TaxaServico';
 import { ContagemGaveta, HistoricoCaixa, conferirContagem } from '../components/ContagemGaveta';
-import { TrocoDelivery, TrocosPendentes, pagaEmDinheiroNaEntrega } from '../components/TrocoDelivery';
+import { TrocosPendentes, pagaEmDinheiroNaEntrega } from '../components/TrocoDelivery';
+import { AvisoCobranca, EntregaAcoes, EntregasPainel } from '../components/EntregasPainel';
 import {
   BillingSummary,
   CourtesyDialog,
@@ -62,6 +63,7 @@ import {
   owesCash,
 } from '../components/OnlineOrderBadge';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import { OrderHeader } from '../components/OrderHeader';
 import { orderTitle } from '../lib/orderIdentity';
 import { itemOptionLines } from '../lib/itemOptions';
@@ -83,15 +85,14 @@ const PAYMENT_METHODS = [
   { value: 'credit', label: 'Crédito', icon: CreditCard },
   { value: 'debit', label: 'Débito', icon: CreditCard },
   { value: 'pix', label: 'PIX', icon: QrCode },
-  { value: 'voucher', label: 'Vale', icon: Gift },
+  { value: 'voucher', label: 'Voucher', icon: Gift },
 ];
 
 // Forma que já vem escolhida. Pedido do site: a que o cliente informou; "cartão" lá
 // não diz se é crédito ou débito, então fica em branco para o caixa escolher.
 const initialMethod = (order) => {
   if (!isSiteOrder(order)) return 'cash';
-  if (order.payment_method === 'card') return '';
-  return PAYMENT_METHODS.some((m) => m.value === order.payment_method) ? order.payment_method : 'cash';
+  return PAYMENT_METHODS.some((m) => m.value === order.payment_method) ? order.payment_method : '';
 };
 // ======================================================
 // GESTOR RESTO - IMPRESSAO TERMICA
@@ -457,7 +458,7 @@ function printCashPreview(report, paperWidth, receiptWindow) {
         ${row('Crédito', methods.credit)}
         ${row('Débito', methods.debit)}
         ${row('Cartão antigo', methods.card)}
-        ${row('Vale', methods.voucher)}
+        ${row('Voucher', methods.voucher)}
       </table>
 
       <div class="line"></div>
@@ -687,6 +688,7 @@ const CASHIER_POLL_MS = 30000;
 export default function CashierPage() {
   const { user } = useAuth();
   const isAdmin = ['admin', 'superadmin'].includes(user?.role);
+  const podeEntregas = tem(user, 'caixa'); // saída, volta e acerto do motoboy mexem na gaveta
   const [orders, setOrders] = useState([]);
     // Configuração da impressora térmica
   const [paperWidth, setPaperWidth] = useState(() => {
@@ -1150,7 +1152,7 @@ export default function CashierPage() {
 }
 
     if (missingMethod) {
-      toast.error('Escolha a forma de pagamento: crédito ou débito?');
+      toast.error('Escolha a forma de pagamento');
       return;
     }
     if (getTotalPayments + 0.001 < amountDue) {
@@ -1491,6 +1493,7 @@ export default function CashierPage() {
                   >
                     Calculadora (F2)
                   </Button>
+                  {podeEntregas && <EntregasPainel pedidos={orders} register={register} onMudou={fetchData} />}
                   <Button
                     size="sm"
                     variant="outline"
@@ -1589,6 +1592,7 @@ export default function CashierPage() {
                               {formatCurrency(order.total)}
                             </span>
                           </div>
+                          <AvisoCobranca order={order} pequeno />
                           {Number(order.paid_amount) > 0 && (
                             <p className="text-xs flex justify-between" data-testid={`order-card-paid-${order.id}`}>
                               <span className="text-green-700">Pago {formatCurrency(order.paid_amount)}</span>
@@ -1820,14 +1824,15 @@ export default function CashierPage() {
                     <div className="rounded border p-3 text-xs sm:text-sm space-y-1" data-testid="cashier-site-customer">
                       {selectedOrder.customer_name && <p className="font-bold">{selectedOrder.customer_name}</p>}
                       <CustomerPhone order={selectedOrder} />
-                      {siteOrderLines(selectedOrder).filter(line => !/^(Cliente|Telefone): /.test(line)).map(line => (
+                      {siteOrderLines(selectedOrder).filter(line => !/^(Cliente|Telefone): /.test(line) && line !== selectedOrder.charge?.text).map(line => (
                         <p key={line} className={line.startsWith('TROCO') ? 'font-bold' : undefined}>{line}</p>
                       ))}
+                      <AvisoCobranca order={selectedOrder} />
                     </div>
                   )}
 
                   <CopySiteOrderLink order={selectedOrder} />
-                  <TrocoDelivery order={selectedOrder} register={register} onDone={refreshBilling} />
+                  {podeEntregas && <EntregaAcoes order={selectedOrder} register={register} onDone={refreshBilling} />}
 
                   {owesCash(selectedOrder) && !selectedOrder.is_closed && (
                     <Button
@@ -1883,7 +1888,7 @@ export default function CashierPage() {
                     )}
                     {missingMethod && (
                       <p className="text-sm font-medium" data-testid="choose-card-type">
-                        O cliente escolheu cartão. Foi crédito ou débito?
+                        {selectedOrder.payment_method === 'card' ? 'O cliente escolheu cartão. Foi crédito ou débito?' : 'Escolha como o cliente pagou.'}
                       </p>
                     )}
                     {payments.map((payment, idx) => (
