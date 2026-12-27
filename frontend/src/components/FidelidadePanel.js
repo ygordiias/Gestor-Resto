@@ -1,4 +1,4 @@
-// Configurações › Cupons e pontos (site). Nasce tudo desligado; ligar pede confirmação.
+// Cardápio › Cupons e pontos (site). Nasce tudo desligado; ligar pede confirmação.
 // Estado sempre com ícone + palavra: o dono e parte da equipe são daltônicos.
 import React, { useCallback, useEffect, useState } from 'react';
 import {

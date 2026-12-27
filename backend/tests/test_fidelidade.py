@@ -797,8 +797,11 @@ def test_contas_no_gestor_sem_pin(db):
     ("GET", "config"), ("PUT", "config"), ("GET", "cupons"), ("POST", "cupons"), ("PUT", "cupons/x"),
     ("GET", "recompensas"), ("POST", "recompensas"), ("PUT", "recompensas/x"), ("POST", "exemplos"),
     ("GET", "contas?telefone=16999990000"), ("POST", "contas/16999990000/zerar-pin")])
-def test_gestor_so_com_configuracoes(db, metodo, rota):
-    # PR 3: Cupons e pontos ficam em Configurações, que o gerente não tem (P1).
+def test_gestor_so_com_cardapio(db, metodo, rota):
+    # Cupons e pontos ficam no Cardápio, como as Promoções (decisão de 27/12/2026): o gerente abre.
+    db.users.docs.append({"id": "ger2", "name": "Sem cardápio", "email": "g2@x", "role": "admin", "is_active": True,
+                          "retirados": ["cardapio"]})
     assert call(metodo, f"/api/fidelidade/{rota}")[0] in (401, 403)
     assert call(metodo, f"/api/fidelidade/{rota}", token_for("cx"))[0] == 403
-    assert call(metodo, f"/api/fidelidade/{rota}", token_for("ger"))[0] == 403
+    assert call(metodo, f"/api/fidelidade/{rota}", token_for("ger2"))[0] == 403
+    assert call(metodo, f"/api/fidelidade/{rota}", token_for("ger"), {})[0] != 403

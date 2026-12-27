@@ -24,7 +24,7 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ### Adicionado (loja online)
 - Site novo em `/pedir`: Início, Cardápio, Cupons, Pontos e Sacola, com barra de abas.
-- Cupons de desconto e pontos, desligados por padrão (Configurações > Cupons e pontos).
+- Cupons de desconto e pontos, desligados por padrão (Cardápio > Cupons e pontos; o gerente também abre).
 - Botão "Enviar foto" no produto; dias "Só delivery" em Funcionamento.
 
 ### Mudado (caixa)

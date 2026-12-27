@@ -23,6 +23,7 @@ import { COST_SOURCE_LABEL } from '../lib/cmv';
 import { cn, formatCurrency } from '../lib/utils';
 import { toast } from 'sonner';
 import PromotionsPanel from '../components/PromotionsPanel';
+import FidelidadePanel from '../components/FidelidadePanel';
 import NostfoodPanel from '../components/NostfoodPanel';
 import { buildProductPayload, SELO_MAX } from '../lib/productForm';
 import { 
@@ -364,6 +365,7 @@ export default function MenuPage() {
             </TabsTrigger>
             {/* PR 3 (decisão 1): saíram de Configurações e vieram para o Cardápio. */}
             <TabsTrigger value="promotions" data-testid="menu-tab-promotions">Promoções</TabsTrigger>
+            <TabsTrigger value="loyalty" data-testid="menu-tab-loyalty">Cupons e pontos</TabsTrigger>
             <TabsTrigger value="nostfood" data-testid="menu-tab-nostfood">Ligação NostFood</TabsTrigger>
           </TabsList>
 
@@ -688,6 +690,10 @@ export default function MenuPage() {
           </TabsContent>
           <TabsContent value="promotions">
             <PromotionsPanel />
+          </TabsContent>
+
+          <TabsContent value="loyalty">
+            <FidelidadePanel />
           </TabsContent>
 
           <TabsContent value="nostfood">

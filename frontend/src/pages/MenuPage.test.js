@@ -29,6 +29,7 @@ jest.mock('../components/RecipeDialog', () => () => null);
 // PR 3: as abas Promoções e Ligação NostFood vieram para o Cardápio (testadas nos próprios painéis).
 jest.mock('../components/PromotionsPanel', () => () => null);
 jest.mock('../components/NostfoodPanel', () => () => null);
+jest.mock('../components/FidelidadePanel', () => () => <p data-testid="painel-cupons" />);
 jest.mock('../components/ProductOptionsDialog', () => () => null);
 jest.mock('../components/SoftDelete', () => ({ DeleteReasonDialog: () => null, DeletedItemsList: () => null }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
@@ -57,6 +58,10 @@ afterEach(() => { act(() => root.unmount()); container.remove(); });
 
 const q = id => container.querySelector(`[data-testid="${id}"]`);
 const clicar = id => act(async () => { q(id).click(); });
+test('Cupons e pontos fica numa aba do Cardápio', () => {
+  expect(container.textContent).toContain('Cupons e pontos');
+  expect(q('painel-cupons')).toBeTruthy();
+});
 const cartoes = () => [...container.querySelectorAll('[data-testid^="product-card-"]')].map(e => e.dataset.testid.slice(13));
 
 test('filtro mostra só os itens que aparecem na loja', async () => {
