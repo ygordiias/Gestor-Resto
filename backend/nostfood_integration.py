@@ -34,6 +34,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Qu
 from pymongo.errors import DuplicateKeyError
 
 import kds_batches
+import permissoes
 import kds_cancel
 import order_numbers
 
@@ -1399,7 +1400,6 @@ def _validate_station(body: dict) -> str:
 
 # Aviso de cancelamento no KDS: cozinha, bar e garçom recebem só o que a tela usa.
 # Sem telefone, endereço, troco, pagamento, valores nem dados da plataforma.
-FULL_ORDER_ROLES = {"superadmin", "admin", "cashier"}
 KDS_CANCELLED_ORDER_FIELDS = (
     "id", "status", "is_test", "table_number", "tab_number", "created_at",
     "order_number", "business_date", "order_code",
@@ -1677,8 +1677,8 @@ def build_router(require_role, UserRole) -> APIRouter:
             {"kds_ack_pending": True, "status": "cancelled", "cancelled_at": {"$gte": since}},
             {"kds_item_cancel_pending": True, "kds_item_cancel_at": {"$gte": since}},
         ]}, {"_id": 0}).sort([("created_at", 1), ("_id", 1)]).to_list(None)  # janela de horas: sem corte
-        if current_user.get("role") in FULL_ORDER_ROLES:
-            return rows  # admin e caixa: pedido completo
+        if permissoes.ve_dados_cliente(current_user):
+            return rows  # caixa e pedidos online: pedido completo
         return [kds_cancelled_view(o) for o in rows]
 
     @router.post("/pedidos/{order_id}/cancelamento/ciente")
@@ -1693,7 +1693,7 @@ def build_router(require_role, UserRole) -> APIRouter:
             await S.db.orders.update_one({"id": order_id}, {"$set": update})
         updated = await S.db.orders.find_one({"id": order_id}, {"_id": 0})
         await S.emit_staff("kds_cancelled", {"order_id": order_id})
-        if current_user.get("role") in FULL_ORDER_ROLES:
+        if permissoes.ve_dados_cliente(current_user):
             return updated
         return kds_cancelled_view(updated)
 

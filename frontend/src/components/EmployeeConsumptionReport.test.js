@@ -8,6 +8,9 @@ const mockAvisos = [];
 jest.mock('../lib/api', () => ({ __esModule: true, default: {
   get: (url, cfg) => { mockChamadas.push([url, cfg]); return mockResposta(url, cfg); } } }));
 jest.mock('sonner', () => ({ toast: { error: (m) => mockAvisos.push(m) } }));
+// PR 3: exportar (.xlsx) é do superadmin; o gerente vê o relatório sem o botão.
+jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: global.__user }) }));
+global.__user = { id: 'u-sol', role: 'superadmin' };
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const linha = (extra) => ({ at: '2026-12-05T23:00:00+00:00', business_date: '2026-12-05', employee: 'Joana', item: 'Lanche',
@@ -95,4 +98,13 @@ test('lista longa abre aos poucos', async () => {
   expect(q('consumption-rows').querySelectorAll('tbody tr')).toHaveLength(100);
   await act(async () => botao('Mostrar mais (50 linhas)').click());
   expect(q('consumption-rows').querySelectorAll('tbody tr')).toHaveLength(150);
+});
+
+test('sem o código exportar o botão da planilha some (PR 3)', async () => {
+  global.__user = { id: 'u-ana', role: 'admin', codigos: ['relatorios', 'consumo_cadastro', 'caixa'] };
+  await act(async () => root.render(<EmployeeConsumptionReport />));
+  await consultar();
+  expect(texto(container)).toContain('Joana'); // o relatório aparece
+  expect(q('consumption-export')).toBeNull();
+  global.__user = { id: 'u-sol', role: 'superadmin' };
 });

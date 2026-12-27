@@ -19,9 +19,10 @@ ADMIN_PASSWORD = "senha-admin-kds-1"
 PHONE, ADDRESS = "16988887777", "Rua das Flores, 123"
 
 PII_KEYS = {"customer_phone", "address", "change_for", "customer_address", "latitude", "longitude"}
-KDS_ROOMS = {"role:kitchen", "role:bar", "role:waiter"}
-FULL_ROOMS = {"role:superadmin", "role:admin", "role:cashier"}
-ADMIN_ROOMS = {"role:superadmin", "role:admin"}
+# PR 3: uma só sala de pedidos por conexão (completa ou restrita) e a sala de gestão.
+KDS_ROOMS = {server.SOCKET_PEDIDOS_RESTRITA}
+FULL_ROOMS = {server.SOCKET_PEDIDOS_COMPLETA}
+ADMIN_ROOMS = {server.SOCKET_GESTAO_ROOM}
 
 
 @pytest.fixture

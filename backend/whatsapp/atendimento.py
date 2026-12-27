@@ -111,12 +111,12 @@ async def _enviar(db, conversa: dict, texto: str, autor: str, agora: datetime, *
 
 
 async def _avisar_equipe(srv, conversa_id: str) -> None:
-    """Socket só para admin e caixa (dados pessoais). Sem texto da conversa."""
+    """Socket só para quem tem Atendimento WhatsApp (dados pessoais). Sem texto da conversa."""
     db = srv.db
     aguardando = await db.whatsapp_conversas.count_documents({"aguardando": True})
     try:
         await srv.sio.emit("whatsapp_update", {"conversa_id": conversa_id, "aguardando": aguardando},
-                           room=[srv.socket_role_room(r) for r in srv.SOCKET_PII_ROLES])
+                           room=srv.socket_codigo_room("atendimento"))
     except Exception as exc:  # noqa: BLE001 - aviso em tempo real não pode derrubar o atendimento
         logger.warning("[WHATSAPP] aviso por socket falhou (%s)", type(exc).__name__)
 

@@ -12,7 +12,8 @@ import reservations
 from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
 
-ADMIN = {"id": "u-admin", "name": "Admin Bia", "email": "admin@x", "role": "admin", "is_active": True}
+# PR 3: Configurações, entrega, bot e cadastro de mesas são do superadmin.
+ADMIN = {"id": "u-admin", "name": "Admin Bia", "email": "admin@x", "role": "superadmin", "is_active": True}
 CAIXA = {"id": "u-caixa", "name": "Caixa Ana", "email": "caixa@x", "role": "cashier", "is_active": True}
 GARCOM = {"id": "u-garcom", "name": "Garçom Leo", "email": "g@x", "role": "waiter", "is_active": True}
 COZINHA = {"id": "u-coz", "name": "Cozinha Zé", "email": "c@x", "role": "kitchen", "is_active": True}

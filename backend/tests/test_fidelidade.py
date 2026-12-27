@@ -82,7 +82,8 @@ def db(monkeypatch):
     fake.categories.docs.extend([{"id": "c1", "name": "Hambúrgueres"}, {"id": "c2", "name": "Bebidas"}])
     fake.delivery_zones.docs.append({"id": "z", "name": "Centro", "fee": 5.1, "is_active": True})
     fake.users.docs.extend([
-        {"id": "adm", "name": "Admin", "email": "a@x", "role": "admin", "is_active": True},
+        {"id": "adm", "name": "Super", "email": "a@x", "role": "superadmin", "is_active": True},
+        {"id": "ger", "name": "Gerente", "email": "g@x", "role": "admin", "is_active": True},
         {"id": "cx", "name": "Caixa", "email": "c@x", "role": "cashier", "is_active": True}])
     monkeypatch.setattr(server, "db", fake)
     monkeypatch.setattr(server.store_hours, "status", lambda *a, **k: {"is_open": True, "label": ""})
@@ -796,6 +797,8 @@ def test_contas_no_gestor_sem_pin(db):
     ("GET", "config"), ("PUT", "config"), ("GET", "cupons"), ("POST", "cupons"), ("PUT", "cupons/x"),
     ("GET", "recompensas"), ("POST", "recompensas"), ("PUT", "recompensas/x"), ("POST", "exemplos"),
     ("GET", "contas?telefone=16999990000"), ("POST", "contas/16999990000/zerar-pin")])
-def test_gestor_so_admin(db, metodo, rota):
+def test_gestor_so_com_configuracoes(db, metodo, rota):
+    # PR 3: Cupons e pontos ficam em Configurações, que o gerente não tem (P1).
     assert call(metodo, f"/api/fidelidade/{rota}")[0] in (401, 403)
     assert call(metodo, f"/api/fidelidade/{rota}", token_for("cx"))[0] == 403
+    assert call(metodo, f"/api/fidelidade/{rota}", token_for("ger"))[0] == 403

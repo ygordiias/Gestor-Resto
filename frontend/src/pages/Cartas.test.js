@@ -36,14 +36,23 @@ test('página pública consulta a carta e mostra o estado em palavra', async () 
   expect(div.querySelector('a[href="/pedir"]').textContent).toContain('Peça pelo site');
 });
 
-test.each([['admin', true], ['superadmin', true], ['cashier', false], ['waiter', false], ['bar', false]])(
-  'tela da equipe: %s vê a aba Gerente = %s', async (role, gerente) => {
+// Quem gere vem do código cartas_gerir, não do perfil.
+test.each([['admin', ['cartas', 'cartas_gerir'], true], ['superadmin', [], true], ['cashier', ['cartas'], false],
+  ['waiter', ['cartas'], false], ['waiter', ['cartas', 'cartas_gerir'], true], ['admin', ['cartas'], false]])(
+  'tela da equipe: %s com %j vê a aba Gerente = %s', async (role, codigos, gerente) => {
     const get = jest.fn().mockResolvedValue({ data: { total: 300, usadas: 0, anuladas: 0, disponiveis: 300, ultimos: [] } });
-    await montar(<CartasPage api={{ get }} usuario={{ role }} />);
+    await montar(<CartasPage api={{ get }} usuario={{ role, codigos }} />);
     const abas = [...div.querySelectorAll('nav button')].map((b) => b.textContent);
     expect(abas).toContain('Bônus');
     expect(abas.includes('Gerente')).toBe(gerente);
   });
+
+test('sem o código cartas a tela não consulta nada', async () => {
+  const get = jest.fn();
+  await montar(<CartasPage api={{ get }} usuario={{ role: 'waiter', codigos: ['mesas'] }} />);
+  expect(get).not.toHaveBeenCalled();
+  expect(div.textContent).toContain('não registra cartas');
+});
 
 describe('sessão vencida', () => {
   let original;

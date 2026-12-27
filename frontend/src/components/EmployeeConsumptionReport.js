@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { Download, Search, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '../lib/api';
+import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import { apiError, brDate, brTime, money, realDay } from '../lib/employeeCredit';
 
 const PAGE = 100;
@@ -71,6 +73,9 @@ export default function EmployeeConsumptionReport() {
   const [filters, setFilters] = useState({ start: '', end: '', employee_id: '' });
   const [report, setReport] = useState(null);
   const [view, setView] = useState('rows');
+  // Exportar (.xlsx) é do superadmin (PR 3, P1); o servidor também recusa.
+  const { user } = useAuth();
+  const podeExportar = tem(user, 'exportar');
   const [busy, setBusy] = useState(''); // '' | 'query' | 'export'
 
   // Funcionários e período padrão (mês do dia de operação até hoje).
@@ -172,10 +177,12 @@ export default function EmployeeConsumptionReport() {
                 </button>
               ))}
             </div>
-            <button type="button" disabled={!!busy} onClick={download} data-testid="consumption-export"
-              className="flex min-h-11 items-center gap-2 rounded border px-3 py-2 text-sm">
-              <Download className="h-4 w-4" /> {busy === 'export' ? 'Gerando...' : 'Exportar planilha'}
-            </button>
+            {podeExportar && (
+              <button type="button" disabled={!!busy} onClick={download} data-testid="consumption-export"
+                className="flex min-h-11 items-center gap-2 rounded border px-3 py-2 text-sm">
+                <Download className="h-4 w-4" /> {busy === 'export' ? 'Gerando...' : 'Exportar planilha'}
+              </button>
+            )}
           </div>
 
           {report[view].length === 0 ? (

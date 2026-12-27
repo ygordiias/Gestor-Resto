@@ -8,15 +8,14 @@ import { Switch } from '../components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { toast } from 'sonner';
 import NostfoodPanel from '../components/NostfoodPanel';
-import PromotionsPanel from '../components/PromotionsPanel';
 import FidelidadePanel from '../components/FidelidadePanel';
 import StoreHoursPanel from '../components/StoreHoursPanel';
 import DeliveryZonesPanel from '../components/DeliveryZonesPanel';
-import { Settings, Store, Receipt, Database, Save, Loader2, Bike, Tag, Clock, MapPin, Ticket } from 'lucide-react';
+import { Settings, Store, Receipt, Database, Save, Loader2, Bike, Clock, MapPin, Ticket } from 'lucide-react';
 import { fetchComSessao } from '../lib/api';
 
 const API = process.env.REACT_APP_BACKEND_URL;
-const SELF_SAVING_TABS = ['hours', 'delivery', 'nostfood', 'promotions', 'loyalty'];
+const SELF_SAVING_TABS = ['hours', 'delivery', 'nostfood', 'loyalty'];
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -123,18 +122,15 @@ export default function SettingsPage() {
               <Bike className="h-4 w-4 mr-2" />
               NostFood
             </TabsTrigger>
-            <TabsTrigger value="promotions" data-testid="settings-tab-promotions">
-              <Tag className="h-4 w-4 mr-2" />
-              Promoções
-            </TabsTrigger>
             <TabsTrigger value="loyalty" data-testid="settings-tab-loyalty">
               <Ticket className="h-4 w-4 mr-2" />
               Cupons e pontos
             </TabsTrigger>
           </TabsList>
 
+          {/* PR 3: a ligação de produtos e as Promoções ficam em Cardápio. */}
           <TabsContent value="nostfood">
-            <NostfoodPanel />
+            <NostfoodPanel parte="conexao" />
           </TabsContent>
 
           <TabsContent value="hours">
@@ -145,9 +141,6 @@ export default function SettingsPage() {
             <DeliveryZonesPanel />
           </TabsContent>
 
-          <TabsContent value="promotions">
-            <PromotionsPanel />
-          </TabsContent>
 
           <TabsContent value="loyalty">
             <FidelidadePanel />

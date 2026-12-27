@@ -215,6 +215,10 @@ export const usersAPI = {
   delete: (id) => api.delete(`/users/${id}`),
   // "Desconectar telas": derruba todas as sessões do usuário.
   revokeSessions: (id) => api.post(`/users/${id}/revoke-sessions`),
+  // PR 3: mudanças de permissão da conta (quem, quando, antes e depois).
+  history: (id) => api.get(`/users/${id}/historico`),
+  // Áreas, códigos e modelos; `posso_liberar` = o que quem está logado pode marcar.
+  catalog: () => api.get('/permissoes/catalogo'),
 };
 
 // Aparelho fixo da Cozinha, do Bar e da Churrasqueira (backend: aparelhos.py).
@@ -414,6 +418,9 @@ export const deliveryZonesAPI = {
   // Entrega ligada, pedido mínimo e maior troco.
   getSettings: () => api.get('/delivery-settings'),
   saveSettings: (data) => api.put('/delivery-settings', data),
+  // PR 3: botão do Caixa (código entrega_ligar): só liga ou desliga, com registro.
+  setEnabled: (enabled) => api.put('/delivery-settings/ativa', { enabled }),
+  history: () => api.get('/delivery-settings/historico'),
 };
 
 export const promotionsAPI = {

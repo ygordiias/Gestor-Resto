@@ -132,25 +132,37 @@ Na `main`, a conexão **não exige autenticação** e os eventos vão para **tod
 | `item_ready` | Repassa `waiter_notification` para todos |
 | `request_cleaning` | Põe a mesa em limpeza (`{tableId}`) sem a checagem de comanda aberta que a rota HTTP faz |
 
-## Perfis
+## Permissões: códigos por tela, modelos e cargo
 
-| Perfil (`role`) | Nome na tela | Acesso |
+Cada tela (aba) e algumas ações dentro dela têm um **código** (30 no total, em 5 áreas: Salão, Caixa, Produção, Gestão e Sistema). A lista, com o nome que aparece na tela, está em `backend/permissoes.py` (`CODIGOS`).
+
+A conta guarda o **modelo** no campo `role` (o mesmo de antes do PR 3, então o código antigo ainda lê o banco) e, à parte, só os ajustes daquela pessoa: `liberados` (códigos a mais) e `retirados` (códigos a menos). Códigos da pessoa = códigos do modelo + liberados − retirados.
+
+| Modelo (`role`) | Nome na tela | Códigos de partida |
 |---|---|---|
-| `superadmin` | Superadmin | Tudo. Único que cria, altera ou desativa outro superadmin |
-| `admin` | Administrador | Tudo, menos mexer em superadmin |
-| `waiter` | Garçom | Mesas, comandas, lançamento de itens, fichas técnicas (leitura), tarefas |
-| `cashier` | Caixa | Caixa, fechamento, cortesia, pedidos online, notas, crédito de funcionário (lançar), tarefas |
-| `kitchen` | Cozinha | Painel da cozinha e da chapa, status dos itens, fichas técnicas, tarefas |
-| `bar` | Bar | Painel do bar, status dos itens, fichas técnicas, tarefas |
-| `grill` | Churrasqueira | Só o painel da churrasqueira (`/grill`) e o status dos itens. O perfil `kitchen` também acessa `/grill` até existirem usuários `grill` |
+| `superadmin` | Superadmin | Todos |
+| `admin` | Gerente | Todos, menos `configuracoes`, `financeiro`, `exportar`, `bot`, `mesas_cadastro` e `aparelhos` |
+| `waiter` | Garçom | `mesas`, `reservas`, `cartas`, `tarefas`, `fichas` |
+| `cashier` | Caixa | `mesas`, `reservas`, `caixa`, `pedidos_online`, `entrega_ligar`, `notas`, `atendimento`, `cartas`, `tarefas`, `fichas` |
+| `kitchen` | Cozinha | `cozinha`, `churrasqueira`, `tarefas`, `fichas` |
+| `bar` | Bar | `bar`, `cartas`, `tarefas`, `fichas` |
+| `grill` | Churrasqueira | `churrasqueira` |
+
+Cartas EMAÚS: `cartas` registra o drink e o bônus; `cartas_gerir` (só gestão) anula, reativa, estorna e vê contatos. Cupons e pontos do site ficam em `configuracoes`.
+
+O **cargo** não é código: superadmin, gerente (`admin`) ou equipe. Só o cargo autoriza com PIN (cancelar, estornar, cortesia, sangria); ter a tela não dá PIN. Quem muda permissões: o superadmin muda qualquer conta e qualquer código; o gerente (código `usuarios`) só contas da equipe, só modelos da equipe, e só liga ou desliga códigos de Salão, Caixa e Produção. Ninguém muda as próprias telas. Toda mudança fica em `user_audit` (quem, quando, antes e depois); ligar e desligar a entrega fica em `delivery_audit`.
+
+**Servidor:** toda rota `/api` passa por `conferir_permissao` (`server.py`), que procura a rota em `backend/rotas_permissoes.py`: público, só login, cargo de gestão ou a lista de códigos que abrem a rota. Rota que não está na tabela responde 403, e o teste `tests/test_rotas_permissoes.py` falha se alguma rota ficar sem código. Os códigos são lidos a cada pedido, então uma mudança vale na hora. O tempo real (Socket.IO) entra em salas por código (`cod:<código>`, `area:gestao`, `pedidos:completa` ou `pedidos:restrita`) e é derrubado quando as permissões da pessoa mudam; a tela reconecta e relê a conta.
+
+**Frontend:** `frontend/src/lib/permissoes.js` diz o código de cada tela e monta o menu; os códigos vêm prontos do servidor (`user.codigos`). Esconder é só conforto: quem decide é o servidor.
 
 **Sessão que não cai**, para todos os perfis: o token de acesso vale 12 horas e se renova sozinho com o `refresh_token` enquanto a tela estiver aberta (`backend/kiosk_sessions.py`, `frontend/src/lib/session.js`). Com várias abas, só uma renova por vez (`navigator.locks` ou uma trava no `localStorage`) e as outras usam o par que ela gravou; o servidor aceita o token anterior por 1 minuto. Sair em uma aba derruba as outras. Parada por 30 dias, a sessão vence. O admin derruba as sessões em Usuários › "Desconectar telas".
 
 Entrar: usuário curto (`ana.emaus`, `backend/contas.py`) ou e-mail, com limite de tentativas por conta e por IP (`backend/limite_login.py`).
 
-**Aparelho fixo** (`backend/aparelhos.py`, telas `/aparelhos` e `/ativar`): o tablet da Cozinha, do Bar ou da Churrasqueira entra com um código de uso único do superadmin, não vence e só abre as rotas da tela do setor. O superadmin vê o último uso e desconecta na hora.
+**Aparelho fixo** (`backend/aparelhos.py`, telas `/aparelhos` e `/ativar`): o tablet da Cozinha, do Bar ou da Churrasqueira entra com um código de uso único do superadmin, não vence e só abre as rotas da tela do setor. Os códigos dele são os das telas do setor (`CODIGOS_DO_APARELHO`): a Cozinha tem duas, `cozinha` e `churrasqueira` (`/kds/kitchen` e `/kds/grill`). Ele sai pela própria tela com o PIN da gestão (`POST /api/devices/sair`). O superadmin vê o último uso e desconecta na hora.
 
-As regras ficam no backend (`require_role` em `server.py`); o frontend (`App.js`, `ProtectedRoute`) só esconde as telas. O superadmin passa em qualquer `require_role`. A tabela completa de permissões por rota está em [api.md](api.md).
+A tabela de permissão por rota é `backend/rotas_permissoes.py` (veja a seção de permissões acima).
 
 O primeiro superadmin é criado no startup a partir de `INITIAL_SUPERADMIN_EMAIL` e `INITIAL_SUPERADMIN_PASSWORD`, só se ainda não existir nenhum (`bootstrap.py`). Não existe cadastro público.
 
@@ -179,7 +191,7 @@ sequenceDiagram
 
 ## Frontend
 
-- `frontend/src/App.js`: rotas e `ProtectedRoute` por perfil. `/cliente/*` é público.
+- `frontend/src/App.js`: rotas e `ProtectedRoute` pelos códigos (`lib/permissoes.js`). `/cliente/*` é público.
 - `frontend/src/lib/api.js`: axios com `REACT_APP_BACKEND_URL` + `/api`, token JWT do `localStorage`, cache local de produtos, categorias e mesas e fila de pedidos offline.
 - `frontend/src/lib/socket.js`: conexão Socket.IO e som de notificação.
 - `frontend/src/components/Layout.js`: menu lateral, notificações e rodapé de autoria.

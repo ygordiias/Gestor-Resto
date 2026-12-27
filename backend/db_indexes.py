@@ -96,6 +96,9 @@ INDEXES = [
      {"partialFilterExpression": {"wa_message_id_saida": {"$type": "string"}}}),
     ("whatsapp_conversas", [("wa_id", ASCENDING)], "whatsapp_conversas_wa_id_unique", {"unique": True}),
     ("whatsapp_conversas", [("id", ASCENDING)], "whatsapp_conversas_id_unique", {"unique": True}),
+    # PR 3: histórico de permissões (quem, quando, antes e depois) e da entrega ligada/desligada.
+    ("user_audit", [("user_id", ASCENDING), ("em", DESCENDING)], "user_audit_user_em"),
+    ("delivery_audit", [("em", DESCENDING)], "delivery_audit_em"),
 ]
 
 

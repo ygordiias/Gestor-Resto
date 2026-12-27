@@ -27,7 +27,8 @@ from bot import rotas as bot_rotas
 from bot import telefone as tel
 from whatsapp import atendimento, meta, privacidade
 
-ADMIN = {"id": "u-admin", "name": "Admin Bia", "email": "admin@x", "role": "admin", "is_active": True}
+# PR 3: Configurações, entrega, bot e cadastro de mesas são do superadmin.
+ADMIN = {"id": "u-admin", "name": "Admin Bia", "email": "admin@x", "role": "superadmin", "is_active": True}
 CAIXA = {"id": "u-caixa", "name": "Caixa Ana", "email": "caixa@x", "role": "cashier", "is_active": True}
 GARCOM = {"id": "u-garcom", "name": "Garçom Leo", "email": "g@x", "role": "waiter", "is_active": True}
 COZINHA = {"id": "u-cozinha", "name": "Cozinha", "email": "k@x", "role": "kitchen", "is_active": True}
@@ -296,7 +297,7 @@ def test_pedido_de_atendente_vai_para_fila_e_bot_fica_calado(ligado, db):
     c = conversa(db)
     assert c["modo"] == "humano" and c["aguardando"] is True and c["espera_desde"]
     assert ligado[-1]["text"]["body"] == atendimento.TEXTO_PASSOU_ABERTO
-    pii = [server.socket_role_room(r) for r in server.SOCKET_PII_ROLES]
+    pii = server.socket_codigo_room("atendimento")
     assert any(e[0] == "whatsapp_update" and e[2] == pii for e in db.eventos)
     assert all(e[2] == pii for e in db.eventos if e[0] == "whatsapp_update")  # nunca para cozinha/bar/garçom
     antes = len(ligado)

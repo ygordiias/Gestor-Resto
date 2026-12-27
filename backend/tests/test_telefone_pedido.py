@@ -67,7 +67,13 @@ def test_telefone_so_para_caixa_e_admin(db, perfil):
     pedir()
     pedido = db.orders.docs[-1]
     pedido.update(table_id="m1", tab_number=200)
-    for rota in ("/api/orders/open", f"/api/orders/{pedido['id']}", "/api/orders/table/m1", "/api/tables/m1/tabs"):
+    rotas = ["/api/orders/open", f"/api/orders/{pedido['id']}", "/api/orders/table/m1"]
+    if perfil in ("kitchen", "bar", "grill"):
+        # PR 3: comandas da mesa são das telas de Mesas e Caixa; nenhuma tela de setor usa.
+        assert call("GET", "/api/tables/m1/tabs", token_for(perfil))[0] == 403
+    else:
+        rotas.append("/api/tables/m1/tabs")
+    for rota in rotas:
         status, body = call("GET", rota, token_for(perfil))
         assert status == 200
         visto = body[0] if isinstance(body, list) else body

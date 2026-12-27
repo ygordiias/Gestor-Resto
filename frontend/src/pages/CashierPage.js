@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Layout from '../components/Layout';
 import FinancialModulesPanel from '../components/FinancialModulesPanel';
+import EntregaNoCaixa from '../components/EntregaNoCaixa';
 import CashierItemsDialog from '../components/CashierItemsDialog';
 import SplitBill from '../components/SplitBill';
 import Calculator from '../components/Calculator';
@@ -1416,6 +1417,7 @@ export default function CashierPage() {
               <HistoricoCaixa atualizar={historicoVersao} />
             </CardContent>
           </Card>
+          <EntregaNoCaixa />
           <FinancialModulesPanel />        
         </div>
       </Layout>
@@ -1428,6 +1430,7 @@ export default function CashierPage() {
         data-testid="cashier-page"
       >
         <OnlineOrderAlert alerts={onlineAlerts} status={liveStatus} onOpen={openAlertedOrder} />
+        <EntregaNoCaixa />
         <FinancialModulesPanel />
         <Calculator open={calcOpen} onOpenChange={setCalcOpen} onUse={applyCalculatorValue} />
         <CashierItemsDialog

@@ -247,8 +247,9 @@ def test_relatorio_mostra_canal_online_com_a_forma_de_pagamento(db):
 
 
 def test_financeiro_nao_cria_recebivel_e_mantem_o_canal_site(db):
+    db.users.docs.append({**ADMIN, "id": "u-super", "email": "sa@x", "role": "superadmin"})  # Financeiro: só superadmin
     fechar("w1", ("pix", 73.0))
-    st, body = call("POST", "/api/finance/receivables/sync", token=token_for(ADMIN["id"]), body={})
+    st, body = call("POST", "/api/finance/receivables/sync", token=token_for("u-super"), body={})
     assert st == 200 and body["criados"] == 0 and db.receivables.docs == []
     assert server.nostfood.is_own_site(db.orders.docs[0])
     import finance_calc

@@ -169,7 +169,7 @@ def test_cinco_erros_bloqueiam_o_aparelho_e_avisam_o_superadmin(db):
     assert db.cash_movements.docs == []
     assert sangria(device="tablet-2", pin=PIN)[0] == 200  # outro aparelho segue
     avisos = [e for e in db.sio.eventos if e[0] == "pin_blocked"]
-    assert len(avisos) == 1 and avisos[0][2] == "role:superadmin"
+    assert len(avisos) == 1 and avisos[0][2] == "cod:aparelhos"
     assert como("ana", "GET", "/api/security-alerts")[0] == 403
     pendentes = como("sol", "GET", "/api/security-alerts")[1]
     assert [(a["user_name"], a["action"]) for a in pendentes] == [("Caixa", "Sangria")]

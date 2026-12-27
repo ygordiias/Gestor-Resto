@@ -110,7 +110,8 @@ PROTECTED = [
     ("GET", "/api/orders/open", STAFF, None),
     ("GET", f"/api/orders/table/{X}", STAFF, None),
     ("GET", f"/api/orders/{X}", STAFF, None),
-    ("PUT", f"/api/orders/{X}/item/{X}/status", {"admin", "kitchen", "bar", "waiter"}, {"status": "ready"}),
+    # PR 3: o modelo Caixa traz `mesas`, que marca item entregue (pergunta ao dono no PR).
+    ("PUT", f"/api/orders/{X}/item/{X}/status", {"admin", "kitchen", "bar", "waiter", "cashier"}, {"status": "ready"}),
     ("POST", f"/api/orders/{X}/close", {"admin", "cashier"}, {"payments": []}),
     ("POST", f"/api/orders/{X}/cancel-quick", {"admin"}, None),
     ("GET", "/api/stock", {"admin"}, None),
@@ -152,10 +153,11 @@ def test_status_only_update_passes_permission(role):
     assert _call("PUT", f"/api/tables/{X}", token=_token(role), body={"status": "available"}) == 404
 
 
-@pytest.mark.parametrize("role", ["admin", "superadmin"])
-def test_admin_can_send_other_table_fields(role):
-    status = _call("PUT", f"/api/tables/{X}", token=_token(role), body={"capacity": 8})
+def test_so_o_cadastro_de_mesas_muda_outros_campos():
+    status = _call("PUT", f"/api/tables/{X}", token=_token("superadmin"), body={"capacity": 8})
     assert status == 404  # passou da permissão; mesa inexistente
+    # PR 3 (P1): o gerente perdeu mesas_cadastro; como garçom e caixa, só muda o status.
+    assert _call("PUT", f"/api/tables/{X}", token=_token("admin"), body={"capacity": 8}) == 403
 
 
 @pytest.mark.parametrize("path", ["/api/health", "/api/ping", "/api/"])

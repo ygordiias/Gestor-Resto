@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { ehAparelho, rotaDoSetor } from './lib/aparelhos';
+import { podeAbrir, telaInicial } from './lib/permissoes';
 import { paginaDeEntrada } from './lib/session';
 import { Toaster } from './components/ui/sonner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -44,8 +45,10 @@ import InvoiceHistoryPage from './pages/InvoiceHistoryPage';
 import CartasPage from './pages/CartasPage';
 import CartaPublicaPage from './pages/CartaPublicaPage';
 
-// Protected Route Component
-function ProtectedRoute({ children, allowedRoles }) {
+// Rota protegida: abre só se a pessoa tem o código da tela (lib/permissoes.js).
+// O servidor confere o mesmo código em toda rota da API; aqui é só para não mostrar
+// uma tela que daria 403.
+function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
@@ -68,41 +71,30 @@ function ProtectedRoute({ children, allowedRoles }) {
     return <Navigate to={rotaDoSetor(user.role)} replace />;
   }
 
-  if (allowedRoles && !allowedRoles.includes(user.role) && user.role !== 'superadmin') {
-    // Redirect to appropriate page based on role
-    const roleRoutes = {
-      superadmin: '/dashboard',
-      admin: '/dashboard',
-      waiter: '/tables',
-      cashier: '/cashier',
-      kitchen: '/kitchen',
-      bar: '/bar',
-      grill: '/grill',
-    };
-    return <Navigate to={roleRoutes[user.role] || '/login'} replace />;
+  if (!podeAbrir(user, location.pathname)) {
+    const destino = telaInicial(user);
+    return <Navigate to={destino === location.pathname ? '/sem-acesso' : destino} replace />;
   }
 
   return children;
 }
 
+function SemAcesso() {
+  const { user, logout } = useAuth();
+  if (!user) return <Navigate to={paginaDeEntrada()} replace />;
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center parchment-bg">
+      <p className="font-heading text-2xl">Sua conta ainda não tem nenhuma tela liberada.</p>
+      <p className="text-muted-foreground">Peça ao gerente para liberar as telas do seu trabalho em Usuários.</p>
+      <button type="button" className="underline" onClick={logout}>Sair</button>
+    </div>
+  );
+}
+
 function AppRoutes() {
   const { user } = useAuth();
 
-  // Redirect authenticated users based on role
-  const getDefaultRoute = () => {
-    if (!user) return paginaDeEntrada();
-    if (ehAparelho(user)) return rotaDoSetor(user.role);
-    const roleRoutes = {
-      superadmin: '/dashboard',
-      admin: '/dashboard',
-      waiter: '/tables',
-      cashier: '/cashier',
-      kitchen: '/kitchen',
-      bar: '/bar',
-      grill: '/grill',
-    };
-    return roleRoutes[user.role] || '/dashboard';
-  };
+  const getDefaultRoute = () => (user ? telaInicial(user) : paginaDeEntrada());
 
   return (
     <Routes>
@@ -119,12 +111,13 @@ function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       {/* Tablet fixo entra com o código de Aparelhos (sem senha). */}
       <Route path="/ativar" element={<AtivarAparelhoPage />} />
+      <Route path="/sem-acesso" element={<SemAcesso />} />
 
       {/* Endereços fixos das telas de pedidos (aparelho fixo): sem sessão, vão para /ativar. */}
       <Route
         path="/kds/kitchen"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'kitchen']}>
+          <ProtectedRoute>
             <KitchenPage />
           </ProtectedRoute>
         }
@@ -132,7 +125,7 @@ function AppRoutes() {
       <Route
         path="/kds/grill"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'kitchen', 'grill']}>
+          <ProtectedRoute>
             <GrillPage />
           </ProtectedRoute>
         }
@@ -140,7 +133,7 @@ function AppRoutes() {
       <Route
         path="/kds/bar"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'bar']}>
+          <ProtectedRoute>
             <BarPage />
           </ProtectedRoute>
         }
@@ -149,7 +142,7 @@ function AppRoutes() {
       <Route
         path="/dashboard"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <DashboardPage />
           </ProtectedRoute>
         }
@@ -158,7 +151,7 @@ function AppRoutes() {
       <Route
         path="/tables"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'waiter']}>
+          <ProtectedRoute>
             <TablesPage />
           </ProtectedRoute>
         }
@@ -167,7 +160,7 @@ function AppRoutes() {
       <Route
         path="/order/:tableId"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'waiter']}>
+          <ProtectedRoute>
             <OrderPage />
           </ProtectedRoute>
         }
@@ -176,7 +169,7 @@ function AppRoutes() {
       <Route
         path="/kitchen"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'kitchen']}>
+          <ProtectedRoute>
             <KitchenPage />
           </ProtectedRoute>
         }
@@ -185,7 +178,7 @@ function AppRoutes() {
       <Route
         path="/bar"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'bar']}>
+          <ProtectedRoute>
             <BarPage />
           </ProtectedRoute>
         }
@@ -194,7 +187,7 @@ function AppRoutes() {
       <Route
         path="/cashier"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'cashier']}>
+          <ProtectedRoute>
             <CashierPage />
           </ProtectedRoute>
         }
@@ -203,7 +196,7 @@ function AppRoutes() {
       <Route
         path="/menu"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <MenuPage />
           </ProtectedRoute>
         }
@@ -212,7 +205,7 @@ function AppRoutes() {
       <Route
         path="/stock"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <StockPage />
           </ProtectedRoute>
         }
@@ -221,7 +214,7 @@ function AppRoutes() {
       <Route
         path="/reports"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <ReportsPage />
           </ProtectedRoute>
         }
@@ -230,7 +223,7 @@ function AppRoutes() {
       <Route
         path="/aparelhos"
         element={
-          <ProtectedRoute allowedRoles={['superadmin']}>
+          <ProtectedRoute>
             <AparelhosPage />
           </ProtectedRoute>
         }
@@ -239,7 +232,7 @@ function AppRoutes() {
       <Route
         path="/users"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <UsersPage />
           </ProtectedRoute>
         }
@@ -248,7 +241,7 @@ function AppRoutes() {
       <Route
         path="/invoices"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'cashier']}>
+          <ProtectedRoute>
             <InvoicesPage />
           </ProtectedRoute>
         }
@@ -257,7 +250,7 @@ function AppRoutes() {
       <Route
         path="/settings"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <SettingsPage />
           </ProtectedRoute>
         }
@@ -265,7 +258,7 @@ function AppRoutes() {
       <Route
         path="/technical-sheets"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'waiter', 'cashier', 'kitchen', 'bar']}>
+          <ProtectedRoute>
             <TechnicalSheetsPage />
           </ProtectedRoute>
         }
@@ -273,7 +266,7 @@ function AppRoutes() {
       <Route
         path="/technical-sheets/new"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <TechnicalSheetFormPage />
           </ProtectedRoute>
         }
@@ -281,7 +274,7 @@ function AppRoutes() {
       <Route
         path="/technical-sheets/:id"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'waiter', 'cashier', 'kitchen', 'bar']}>
+          <ProtectedRoute>
             <TechnicalSheetViewPage />
           </ProtectedRoute>
         }
@@ -289,7 +282,7 @@ function AppRoutes() {
       <Route
         path="/technical-sheets/:id/edit"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <TechnicalSheetFormPage />
           </ProtectedRoute>
         }
@@ -297,7 +290,7 @@ function AppRoutes() {
       <Route
         path="/financeiro"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <FinanceiroPage />
           </ProtectedRoute>
         }
@@ -305,7 +298,7 @@ function AppRoutes() {
       <Route
         path="/cmv"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <CMVReportPage />
           </ProtectedRoute>
         }
@@ -313,7 +306,7 @@ function AppRoutes() {
       <Route
         path="/atendimento"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'cashier']}>
+          <ProtectedRoute>
             <WhatsAppPage />
           </ProtectedRoute>
         }
@@ -321,7 +314,7 @@ function AppRoutes() {
       <Route
         path="/bot"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <BotPage />
           </ProtectedRoute>
         }
@@ -329,7 +322,7 @@ function AppRoutes() {
       <Route
         path="/production"
         element={
-          <ProtectedRoute allowedRoles={['admin']}>
+          <ProtectedRoute>
             <ProductionPage />
           </ProtectedRoute>
         }
@@ -338,7 +331,7 @@ function AppRoutes() {
       <Route
         path="/grill"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'kitchen', 'grill']}>
+          <ProtectedRoute>
             <GrillPage />
           </ProtectedRoute>
         }
@@ -348,7 +341,7 @@ function AppRoutes() {
       <Route
         path="/reservations"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'cashier', 'waiter']}>
+          <ProtectedRoute>
             <ReservationsPage />
           </ProtectedRoute>
         }
@@ -358,7 +351,7 @@ function AppRoutes() {
       <Route
         path="/tasks"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'cashier', 'waiter', 'kitchen', 'bar']}>
+          <ProtectedRoute>
             <TasksPage />
           </ProtectedRoute>
         }
@@ -368,7 +361,7 @@ function AppRoutes() {
       <Route
         path="/cartas"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'cashier', 'waiter', 'bar']}>
+          <ProtectedRoute>
             <Layout title="Cartas EMAÚS">
               <CartasPage api={api} usuario={user} />
             </Layout>
@@ -380,7 +373,7 @@ function AppRoutes() {
       <Route
         path="/invoices/history"
         element={
-          <ProtectedRoute allowedRoles={['admin', 'cashier']}>
+          <ProtectedRoute>
             <InvoiceHistoryPage />
           </ProtectedRoute>
         }

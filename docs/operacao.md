@@ -148,6 +148,9 @@ Se as portas 3000 ou 8001 estiverem ocupadas (outra cópia do projeto rodando), 
 | `listar_usuarios.py` | não | Nome, e-mail, perfil e situação das contas (nunca senha) |
 | `listar_admins_sem_pin.py` | não | Admins e superadmins ativos que ainda não criaram o PIN de autorização |
 | `migrar_usuarios.py` | só com `--aplicar` | Dá a cada conta sem usuário curto um `nome.emaus` (ativos primeiro) e grava a chave do e-mail em minúsculas. E-mail repetido aparece como ATENÇÃO e fica sem chave até alguém resolver. Rodar uma vez depois do deploy do login curto: primeiro sem `--aplicar` para ver o plano |
+| `listar_gestao.py` | não | Quem hoje é admin e superadmin (vira gerente e superadmin no PR 3), se está ativo e se tem PIN (sim/não, nunca o PIN). Sai 1 se não houver superadmin ativo |
+| `migrar_permissoes.py` | só com `--aplicar` | PR 3: mostra os códigos de cada conta pelo modelo e grava `liberados: []` e `retirados: []` onde faltar. Não muda `role`. Avisa (sai 1) se faltar superadmin ativo ou houver modelo ou código desconhecido. Rodar de novo não grava nada |
+| `verificar_superadmin.py` | não | Sai 0 se há superadmin ativo, 1 se não há (antes do merge do PR 3: o gerente perde Configurações, Financeiro e Aparelhos) |
 | `checar_senhas_padrao.py` | não | Verifica se contas antigas ainda usam senha padrão |
 | `exportar_openapi.py` | só o arquivo | Gera `docs/openapi.json` |
 
