@@ -82,17 +82,18 @@ Não existe cadastro público.
 
 ## Aparelhos
 
-Tablet fixo da Cozinha, do Bar ou da Churrasqueira, sem login de pessoa (`backend/aparelhos.py`). O token do aparelho tem `sub` `device:<id>` e só abre `GET /api/auth/me`, `GET /api/orders/open`, `PUT /api/orders/{id}/item/{item_id}/status`, a confirmação de observação, `GET /api/integrations/nostfood/kds/cancelados` e a confirmação de cancelado. Qualquer outra rota responde 403 "Este aparelho só abre a tela do setor".
+Tablet fixo da Cozinha, do Bar ou da Churrasqueira, sem login de pessoa (`backend/aparelhos.py`). O token do aparelho tem `sub` `device:<id>` e só abre `GET /api/auth/me`, `GET /api/orders/open`, `PUT /api/orders/{id}/item/{item_id}/status`, a confirmação de observação, `GET /api/integrations/nostfood/kds/cancelados`, a confirmação de cancelado e `POST /api/devices/sair`. Qualquer outra rota responde 403 "Este aparelho só abre a tela do setor".
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
-| GET | `/api/devices` | superadmin | Aparelhos com setor, último uso, se espera ativar e se foi desconectado |
+| GET | `/api/devices` | superadmin | Aparelhos com setor, último uso, se espera ativar, quem gerou o código usado (`activated_by_name`) e, nos desconectados, quando e por quem (`revoked_at`, `revoked_by_name`) |
 | POST | `/api/devices` | superadmin | `{name, sector}` (`kitchen`, `bar` ou `grill`) → aparelho e `code` (só agora), que vale 10 minutos e uma vez |
 | POST | `/api/devices/{id}/code` | superadmin | Código novo para o mesmo aparelho. Derruba a sessão atual. 409 se desconectado |
-| DELETE | `/api/devices/{id}` | superadmin | Desconecta na hora: token, renovação e tempo real. Não tem volta |
+| DELETE | `/api/devices/{id}` | superadmin | Desconecta na hora: token, renovação e tempo real. Não tem volta. O registro fica como histórico |
+| POST | `/api/devices/sair` | o próprio aparelho | `{pin, device_id}`: sai com o PIN de um admin ou superadmin. Mesmo limite de erros das outras autorizações (5 erros, 5 minutos). 403 se nenhum PIN foi criado |
 | POST | `/api/devices/activate` | público | `{code}` (traço e maiúsculas não importam) → mesma resposta do login, com `user.is_device`. 401 se inválido, usado ou vencido; mesmo limite de tentativas do login (429) |
 
-A sessão do aparelho se renova como a das pessoas, mas não vence parada.
+A sessão do aparelho se renova como a das pessoas, mas não vence parada. O token de renovação imediatamente anterior continua aceito até o aparelho usar o token novo pela primeira vez, ou por no máximo 24 h depois da troca, o que vier primeiro (nas pessoas, 1 minuto): o backend pode cair logo depois da troca. O aparelho do setor Cozinha abre duas telas, `/kds/kitchen` e `/kds/grill`, com a mesma sessão; o do Bar abre `/kds/bar`. Passo a passo em [kds-aparelho-fixo.md](kds-aparelho-fixo.md).
 
 ## Cardápio
 
