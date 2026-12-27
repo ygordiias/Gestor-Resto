@@ -1,5 +1,6 @@
-// Barra de categorias: fica presa no topo, rola para o lado e acompanha a seção visível.
+// Barra de categorias com foto: rola para o lado e acompanha a seção visível.
 import React, { useEffect, useRef } from 'react';
+import Foto from './Foto';
 
 export const menosMovimento = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -18,7 +19,7 @@ export default function CategoriaNav({ categories, selected, onSelect }) {
       {categories.map(cat => (
         <button key={cat.id} type="button" className="loja-categoria" aria-current={selected === cat.id ? 'true' : undefined}
           onClick={() => onSelect(cat.id)} data-testid={`cat-${cat.id}`}>
-          {cat.name}
+          <Foto url={cat.foto} className="loja-categoria-foto" logo={40} />{cat.name}
         </button>
       ))}
     </nav>

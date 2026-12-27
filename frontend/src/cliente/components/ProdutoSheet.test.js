@@ -86,3 +86,19 @@ test('mínimo maior que 1 segura o botão; Esc fecha', async () => {
   await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
   expect(onClose).toHaveBeenCalled();
 });
+
+test('Voltar do celular fecha a folha; fechar pelo X desfaz o passo do histórico', async () => {
+  const onClose = jest.fn();
+  await act(async () => { root.render(<ProdutoSheet product={TURBINE} onAdd={() => {}} onClose={onClose} />); });
+  expect(window.history.state.folha).toBe(true);
+  await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
+  const voltar = jest.spyOn(window.history, 'back').mockImplementation(() => {});
+  root = createRoot(container);
+  await act(async () => { root.render(<ProdutoSheet product={TURBINE} onAdd={() => {}} onClose={() => {}} />); });
+  act(() => root.unmount());
+  expect(voltar).toHaveBeenCalledTimes(1);
+  voltar.mockRestore();
+  root = createRoot(container);
+});

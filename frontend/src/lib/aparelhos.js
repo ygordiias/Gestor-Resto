@@ -1,12 +1,24 @@
-// Aparelho fixo (backend: aparelhos.py): o tablet só abre a tela do setor.
+// Aparelho fixo (backend: aparelhos.py): só abre as telas do setor, cada uma em
+// um endereço fixo. A Cozinha tem duas: um computador com duas janelas.
+
+const TELA_COZINHA = { nome: 'Cozinha', rota: '/kds/kitchen' };
+const TELA_GRILL = { nome: 'Churrasqueira', rota: '/kds/grill' };
+const TELA_BAR = { nome: 'Bar', rota: '/kds/bar' };
 
 export const SETORES = [
-  { value: 'kitchen', label: 'Cozinha', rota: '/kitchen' },
-  { value: 'bar', label: 'Bar', rota: '/bar' },
-  { value: 'grill', label: 'Churrasqueira', rota: '/grill' },
+  { value: 'kitchen', label: 'Cozinha', telas: [TELA_COZINHA, TELA_GRILL] },
+  { value: 'bar', label: 'Bar', telas: [TELA_BAR] },
+  { value: 'grill', label: 'Churrasqueira', telas: [TELA_GRILL] },
 ];
 
-export const rotaDoSetor = (setor) => (SETORES.find((s) => s.value === setor) || {}).rota || '/login';
+export const telasDoSetor = (setor) => (SETORES.find((s) => s.value === setor) || {}).telas || [];
+
+// Endereço que o aparelho abre. `pedida`: a tela em que ele estava; se não for
+// do setor (ou não vier), abre a primeira do setor.
+export function rotaDoSetor(setor, pedida) {
+  const rotas = telasDoSetor(setor).map((t) => t.rota);
+  return rotas.includes(pedida) ? pedida : rotas[0] || '/login';
+}
 
 export const ehAparelho = (user) => !!user?.is_device;
 

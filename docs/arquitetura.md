@@ -134,7 +134,7 @@ Na `main`, a conexão **não exige autenticação** e os eventos vão para **tod
 
 ## Permissões: códigos por tela, modelos e cargo
 
-Cada tela (aba) e algumas ações dentro dela têm um **código** (28 no total, em 5 áreas: Salão, Caixa, Produção, Gestão e Sistema). A lista, com o nome que aparece na tela, está em `backend/permissoes.py` (`CODIGOS`).
+Cada tela (aba) e algumas ações dentro dela têm um **código** (30 no total, em 5 áreas: Salão, Caixa, Produção, Gestão e Sistema). A lista, com o nome que aparece na tela, está em `backend/permissoes.py` (`CODIGOS`).
 
 A conta guarda o **modelo** no campo `role` (o mesmo de antes do PR 3, então o código antigo ainda lê o banco) e, à parte, só os ajustes daquela pessoa: `liberados` (códigos a mais) e `retirados` (códigos a menos). Códigos da pessoa = códigos do modelo + liberados − retirados.
 
@@ -142,11 +142,13 @@ A conta guarda o **modelo** no campo `role` (o mesmo de antes do PR 3, então o 
 |---|---|---|
 | `superadmin` | Superadmin | Todos |
 | `admin` | Gerente | Todos, menos `configuracoes`, `financeiro`, `exportar`, `bot`, `mesas_cadastro` e `aparelhos` |
-| `waiter` | Garçom | `mesas`, `reservas`, `tarefas`, `fichas` |
-| `cashier` | Caixa | `mesas`, `reservas`, `caixa`, `pedidos_online`, `entrega_ligar`, `notas`, `atendimento`, `tarefas`, `fichas` |
+| `waiter` | Garçom | `mesas`, `reservas`, `cartas`, `tarefas`, `fichas` |
+| `cashier` | Caixa | `mesas`, `reservas`, `caixa`, `pedidos_online`, `entrega_ligar`, `notas`, `atendimento`, `cartas`, `tarefas`, `fichas` |
 | `kitchen` | Cozinha | `cozinha`, `churrasqueira`, `tarefas`, `fichas` |
-| `bar` | Bar | `bar`, `tarefas`, `fichas` |
+| `bar` | Bar | `bar`, `cartas`, `tarefas`, `fichas` |
 | `grill` | Churrasqueira | `churrasqueira` |
+
+Cartas EMAÚS: `cartas` registra o drink e o bônus; `cartas_gerir` (só gestão) anula, reativa, estorna e vê contatos. Cupons e pontos do site ficam em `configuracoes`.
 
 O **cargo** não é código: superadmin, gerente (`admin`) ou equipe. Só o cargo autoriza com PIN (cancelar, estornar, cortesia, sangria); ter a tela não dá PIN. Quem muda permissões: o superadmin muda qualquer conta e qualquer código; o gerente (código `usuarios`) só contas da equipe, só modelos da equipe, e só liga ou desliga códigos de Salão, Caixa e Produção. Ninguém muda as próprias telas. Toda mudança fica em `user_audit` (quem, quando, antes e depois); ligar e desligar a entrega fica em `delivery_audit`.
 
@@ -158,7 +160,7 @@ O **cargo** não é código: superadmin, gerente (`admin`) ou equipe. Só o carg
 
 Entrar: usuário curto (`ana.emaus`, `backend/contas.py`) ou e-mail, com limite de tentativas por conta e por IP (`backend/limite_login.py`).
 
-**Aparelho fixo** (`backend/aparelhos.py`, telas `/aparelhos` e `/ativar`): o tablet da Cozinha, do Bar ou da Churrasqueira entra com um código de uso único do superadmin, não vence e só abre as rotas da tela do setor. O superadmin vê o último uso e desconecta na hora.
+**Aparelho fixo** (`backend/aparelhos.py`, telas `/aparelhos` e `/ativar`): o tablet da Cozinha, do Bar ou da Churrasqueira entra com um código de uso único do superadmin, não vence e só abre as rotas da tela do setor. Os códigos dele são os das telas do setor (`CODIGOS_DO_APARELHO`): a Cozinha tem duas, `cozinha` e `churrasqueira` (`/kds/kitchen` e `/kds/grill`). Ele sai pela própria tela com o PIN da gestão (`POST /api/devices/sair`). O superadmin vê o último uso e desconecta na hora.
 
 A tabela de permissão por rota é `backend/rotas_permissoes.py` (veja a seção de permissões acima).
 

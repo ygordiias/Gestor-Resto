@@ -4,6 +4,31 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Mudado (telas da cozinha e do bar)
+- Endereços fixos `/kds/kitchen`, `/kds/grill` e `/kds/bar`. Um aparelho do setor Cozinha abre as duas primeiras ao mesmo tempo, com a mesma sessão; o código é digitado em uma janela só.
+- Sem conexão, a tela mostra "Reconectando..." em letras grandes, mantém os últimos pedidos e volta sozinha. Não vai mais para o login quando o backend cai com a sessão por renovar.
+- Aparelho fixo: a renovação perdida numa queda do backend não derruba mais a sessão. O token anterior vale até o primeiro uso do novo, ou no máximo 24 h.
+- Aparelhos: botão "Desconectar" com texto e confirmação; os desconectados mostram quem gerou o código, quando ativou, último uso e quem desconectou.
+- "Sair deste aparelho" na própria tela de pedidos, com o PIN de um administrador.
+- Ativar um aparelho num navegador em que alguém está logado agora avisa antes. As outras abas viram a tela do aparelho; antes a tela Aparelhos seguia aberta, mas "Desconectar" dava 403.
+- `scripts/kds/abrir-telas.sh` e `docs/kds-aparelho-fixo.md`: abrir as telas ao ligar o computador (Linux Mint).
+
+### Adicionado (loja online)
+- Site novo em `/pedir`: Início, Cardápio, Cupons, Pontos e Sacola, com barra de abas.
+- Cupons de desconto e pontos, desligados por padrão (Configurações > Cupons e pontos).
+- Botão "Enviar foto" no produto; dias "Só delivery" em Funcionamento.
+
+### Mudado (caixa)
+- Pedido do próprio site fecha pelo caixa, com a forma de pagamento real, e entra no fechamento. iFood, 99 e NostFood continuam como repasse.
+
+### Mudado (Cartas aos de EMAÚS)
+- Prazo único de 25/12/2026 a 15/01/2027 para as cartas e para o bônus do post. O bônus sai na hora do registro, 1 por CPF; a rota `/cartas/bonus/retirar` deixou de existir.
+
+### Adicionado (Cartas aos de EMAÚS)
+- API: telefone e nome opcionais no registro da carta e do post, guardados só com o aceite do cliente, em `cartas_contatos` (sem CPF), para divulgação do delivery. Não impede o drink. Admin lista e remove contatos; o resumo mostra a quantidade.
+- Tela "Cartas EMAÚS" (`/cartas`) para superadmin, admin, caixa, garçom e bar: lê o QR com a câmera ou o código digitado e registra 1 drink por carta e por CPF. Admin desfaz resgate e anula ou reativa faixas.
+- Página pública `/carta/:codigo`, aberta pelo QR da carta sem login. Sessão vencida no aparelho não manda o cliente para o login.
+
 ### Mudado (autorização com PIN)
 - Cancelar item ou comanda, estorno, cortesia, desconto acima de 10%, sangria, exceção de limite, estorno de consumo e "Não recebido" pedem só motivo e o PIN de um administrador. Admin logado informa só o motivo. Cortesia e sangria antes não pediam autorização.
 - Cada admin cria o próprio PIN ao entrar (4 a 6 números, único). 5 erros bloqueiam o aparelho por 5 minutos e avisam o superadmin, que pode zerar o PIN em Usuários.

@@ -21,12 +21,17 @@ Regras (persona_emaus.md e decisões do dono em 08/12/2026):
   cardápio, preço, recomendação, ingredientes, bebidas e do quadro de
   referências; perguntar pelo nome dele dá "não encontrei esse lanche", sem
   repetir o nome.
+- Promoção de Natal (carta e foto na loja), decisões do dono em 24/12/2026: só de
+  25/12/2026 a 15/01/2027, no relógio de São Paulo. Quem libera o drink é a equipe,
+  na loja: o bot não valida carta nem pede CPF.
 """
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import List, Optional
 
+from reservations import LOCAL_TZ
 from . import nomes
 
 logger = logging.getLogger("bot")
@@ -34,6 +39,12 @@ logger = logging.getLogger("bot")
 SAIDA_SEM_RESPOSTA = ("Não sei te responder isso com certeza 🙏 Posso te mandar o cardápio "
                       "ou chamar um atendente da casa: é só escrever *atendente*.")
 CHAMAR_ATENDENTE = "Se precisar, escreva *atendente* que eu chamo alguém da equipe."
+
+# Promoção de Natal: o mesmo período de cartas_emaus.py (o teste confere). O fim cobre a
+# noite de 15/01, que na loja termina na madrugada de 16/01.
+PROMO_INICIO = datetime(2026, 12, 25, 0, 0, tzinfo=LOCAL_TZ)
+PROMO_FIM = datetime(2027, 1, 16, 2, 0, tzinfo=LOCAL_TZ)
+PROMO_HORARIO = "terça a quinta, das 19h à 0h; sexta a domingo, das 19h à 1h; segunda só delivery, das 19h à 0h"  # sem horário no Gestor
 
 
 @dataclass
@@ -47,6 +58,7 @@ class Contexto:
     link_loja: Optional[str] = None
     link_reservas: Optional[str] = None
     excluidos: List[str] = field(default_factory=list)  # nomes de produtos com exclusão lógica
+    agora: Optional[datetime] = None                     # hora da pergunta (vazio = agora)
 
     def __post_init__(self):
         # Exclusão lógica (deleted): o produto sai de tudo; só o nome fica guardado
@@ -97,7 +109,7 @@ STATUS_PEDIDO = (r"\bcade (o )?meu pedido\b", r"\bstatus do (meu )?pedido\b", r"
                  r"\bonde (esta|ta) (o )?meu pedido\b", r"\bmeu pedido\b.*\b(saiu|esta|ta|vem|chega|pronto|ficou)\b",
                  r"\b(ja )?saiu (o )?meu pedido\b")
 PRECO = (r"\bquanto\b", r"\bpreco", r"\bvalor\b", r"\bcusta\b")
-HORARIO = (r"\bhorario", r"\babre\b", r"\babert", r"\bfecha", r"\bfunciona", r"\bque horas\b", r"\bhoje tem\b")
+HORARIO = (r"\bhorario", r"\babrem?\b", r"\babert", r"\bfecha", r"\bfunciona", r"\bque horas\b", r"\bhoje tem\b")
 RECOMENDA = (r"\brecomend", r"\bindica", r"\bsugest", r"\bsugere\b", r"\bqual (o )?melhor\b", r"\bo que eu peco\b",
              r"\bqual (voce|vc) (gosta|pediria)\b", r"\bnao sei o que (pedir|escolher)\b")
 BEBIDA = (r"\balcool", r"\bcerveja", r"\bchopp?\b", r"\bbebida", r"\bdrink", r"\bvinho\b", r"\bpra beber\b",
@@ -110,6 +122,22 @@ PEDIDO = (r"\bpedir\b", r"\bfazer (um )?pedido\b", r"\bencomend", r"\bdelivery\b
 CARDAPIO = (r"\bcardapio\b", r"\bmenu\b", r"\bopcoes\b", r"\bo que (voces|vcs) tem\b", r"\bquais (os )?lanches\b")
 DESPEDIDA = (r"\bobrigad", r"\bvaleu\b", r"\btchau\b", r"\bate mais\b", r"\bate logo\b", r"\bate a proxima\b", r"\bfalou\b")
 SAUDACAO = (r"^(oi|ola|oie|bom dia|boa tarde|boa noite|e ai|opa|eai|salve|paz)\b",)
+
+# Promoção de Natal. Só "drink", "foto" ou "localização" não basta: "quais drinks tem?" e
+# "qual a localização?" não são sobre a promoção.
+PROMO = (r"\bcartas?\b(?! de (drink|vinho|bebida|cardapio))", r"\bcart(ao|inha|oes) dourad", r"\bvouchers?\b",
+         r"\bvale drinks?\b", r"\bqr\b(?!.*\b(mesa|cardapio|menu|pix|pedido)\b)",
+         r"\bdrinks?\b.*\b(grat\w+|de graca|free|ganh\w+|brinde|cortesia|desconto|metade|promo\w*|50(?! reais))\b",
+         r"\b(grat\w+|ganh\w+|brinde|cortesia|desconto|metade|promo\w*|50)\b.*\bdrinks?\b",
+         r"\b(tir(ar|o|ei|ando)|post(ar|o|ei|ando)|public(ar|o|ei))\b( \w+){0,3} fotos?\b",
+         r"\b(post(ar|o|ei|ou|ando|agem)?|stor(y|ies)|fotos?)\b.*\b(marc(ar|o|ei|ando|acao)|ganh\w+|brinde|promo\w*)\b",
+         r"\b(post(ar|o|ei|ando)|marc(ar|o|ei|ando))\b.*\blocalizacao\b",
+         r"\bmarc(ar|o|ei|ando) (o |a )?(emaus|voces|vcs|instagram|insta|perfil)\b")
+# "Tem promoção?" sem dizer qual: só responde durante o período.
+PROMO_GERAL = (r"\bpromoc(ao|oes)\b", r"\bpromo\b")
+# Problema com a carta ou com o drink é reclamação: vai para a equipe.
+PROMO_PROBLEMA = (r"\bnao (me )?(aceit(ou|aram)|quis|quiseram|liber(ou|aram)|deram|recebi|veio|entregaram|funcion\w+)\b",
+                  r"\b(recus(ou|aram)|neg(ou|aram)|falt(ou|ando))\b", r"\b(veio|chegou) sem\b")
 
 # Palavras que não são nome de lanche, para "não encontrei o lanche X".
 _NAO_E_NOME = set("""o a os as um uma do da de dos das no na esse essa este esta lanche lanches nome
@@ -286,6 +314,34 @@ def _pagamento(ctx: Contexto) -> dict:
                      f"na hora do pedido. {CHAMAR_ATENDENTE}", "pagamento")
 
 
+def _promocao(ctx: Contexto) -> dict:
+    agora = (ctx.agora or datetime.now(LOCAL_TZ)).astimezone(LOCAL_TZ)
+    if agora >= PROMO_FIM:
+        return _resposta("A promoção da carta e da foto terminou em 15/01/2027 🙏 Obrigado a todos que participaram! "
+                         f"{_link(ctx)}", "promocao")
+    if agora < PROMO_INICIO:
+        return _resposta("A promoção da carta e da foto começa em 25/12/2026 e vai até 15/01/2027 🙏 "
+                         f"{CHAMAR_ATENDENTE}", "promocao")
+    natal = agora.date() == PROMO_INICIO.date()
+    linhas = ["🎁 Promoção do EMAÚS, de 25/12/2026 a 15/01/2027, na loja:"]
+    if natal:
+        linhas.append("• *Só hoje, 25/12:* drinks com 50% de desconto na loja, com ou sem carta.")
+    entrega = ("Vai 1 em cada pedido de hoje, enquanto durarem as 300" if natal
+               else "Foram entregues nos pedidos de 25/12, enquanto duraram as 300")
+    linhas += [
+        f"• *Carta dourada:* vale 1 drink sem álcool à sua escolha. {entrega}. Traga a carta original: 1 por CPF. "
+        "Pode dar de presente, mas não troca por dinheiro nem tem segunda via. Mesmo que nela esteja escrito "
+        "\"de 1 a 15 de janeiro\", vale desde 25/12.",
+        "• *Foto:* tire uma foto na loja, poste com a localização, marque o EMAÚS e mostre à equipe. Ganha 1 drink "
+        "sem álcool na hora, 1 por CPF, além do da carta.",
+        "Quem confere a carta e libera o drink é a equipe, na loja. Não precisa mandar seu CPF por aqui.",
+        f"Horário: {ctx.horario or PROMO_HORARIO}.",
+    ]
+    if ctx.link_loja:
+        linhas.append(f"Para pedir: {ctx.link_loja}")
+    return _resposta("\n".join(linhas), "promocao")
+
+
 def _nao_confirmo(ctx: Contexto) -> dict:
     return _resposta("Eu não consigo confirmar pedido, pagamento nem reserva por aqui 🙏 Quem confirma é a equipe. "
                      f"{CHAMAR_ATENDENTE}", "confirmacao")
@@ -328,6 +384,10 @@ def _classificar(t: str, ctx: Contexto) -> dict:
                          "humano", humano=True)
     if _tem(t, *ATENDENTE):
         return _resposta("Claro 🙏 Vou chamar um atendente da casa para te ajudar.", "humano", humano=True)
+    promo = _tem(t, *PROMO)
+    if promo and _tem(t, *PROMO_PROBLEMA):
+        return _resposta("Sinto muito por isso 🙏 Vou chamar um atendente da casa para te ajudar agora.",
+                         "humano", humano=True)
     if _tem(t, *STATUS_PEDIDO):
         # O texto vem das rotas (precisa do banco e do telefone): bot.rotas.status_do_pedido.
         return _resposta("Vou consultar o seu pedido 🙏", "status_pedido")
@@ -337,6 +397,8 @@ def _classificar(t: str, ctx: Contexto) -> dict:
     for padroes, funcao in ((CONFIRMAR, _nao_confirmo), (RESERVA, _reserva), (PAGAMENTO, _pagamento)):
         if _tem(t, *padroes):
             return funcao(ctx)
+    if promo:  # antes dos lanches: "sou o Pedro e ganhei uma carta"
+        return _promocao(ctx)
 
     achados = nomes.achar_na_frase(t, _nomes_conhecidos(ctx))
     pergunta_origem = _tem(t, *ORIGEM)
@@ -355,6 +417,11 @@ def _classificar(t: str, ctx: Contexto) -> dict:
         return _ingredientes(ctx, achados[0])
     if pergunta_origem and _tem(t, r"\b(chama|nome|lanche)\b"):
         return _nao_encontrado(t)
+
+    if _tem(t, *PROMO_GERAL) and not _tem(t, *BATATA, *CARDAPIO):
+        agora = (ctx.agora or datetime.now(LOCAL_TZ)).astimezone(LOCAL_TZ)
+        if PROMO_INICIO <= agora < PROMO_FIM:
+            return _promocao(ctx)
 
     for padroes, funcao in ((HORARIO, _horario), (RECOMENDA, _recomendacao), (BEBIDA, _bebidas)):
         if _tem(t, *padroes):

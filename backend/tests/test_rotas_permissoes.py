@@ -4,7 +4,8 @@
    rota que não existe). Rota nova sem código faz este teste falhar.
 2. Toda rota de /api passa por conferir_permissao.
 3. Cada modelo reproduz o acesso de antes do PR 3 (foto em fixtures/acesso_antes_pr3.json,
-   tirada do require_role de cada rota na main bf23eba), com só as diferenças aprovadas.
+   tirada do require_role de cada rota na main bf23eba;
+   as rotas de Cartas, Fidelidade, foto e /devices/sair, na main 9ac317e), com só as diferenças aprovadas.
 4. Para cada rota e cada pessoa de teste (modelos e ajustes): quem não tem o código
    recebe 403 de verdade pelo HTTP; quem tem passa na checagem.
 

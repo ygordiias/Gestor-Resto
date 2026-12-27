@@ -428,6 +428,30 @@ def test_online_order_refused(env):
     assert _close([{"method": "pix", "amount": 58.19}])[0] == 409
 
 
+# Pedido do próprio site: mesma transação do salão (test_caixa_pedido_site.py cobre o caixa).
+def test_site_order_double_click_concurrent(env):
+    env.data["orders"] = [_order(source="online", origin="web")]
+    test_double_click_concurrent(env)
+    assert _total_sales(env) == pytest.approx(158.19)
+
+
+@pytest.mark.parametrize("fail_on", ["payments.insert_many", "cash_registers.update_one"])
+def test_site_order_failure_rolls_back(env, fail_on):
+    env.data["orders"] = [_order(source="online", origin="web")]
+    test_failure_inside_transaction_rolls_back(env, fail_on)
+
+
+def test_site_order_motoboy_saiu_durante_o_fechamento(env, monkeypatch):
+    env.data["orders"] = [_order(source="online", origin="web")]
+
+    def valida(*args):
+        env.data["orders"][0]["delivery_cash"] = {"status": "out"}  # outra tela registrou a saída
+        return V(*args)
+    monkeypatch.setattr(server, "_validate_close_payments", valida)
+    assert _close([{"method": "cash", "amount": 60.0}])[0] == 409
+    assert _o(env)["is_closed"] is False and env.data["payments"] == [] and _total_sales(env) == 100.0
+
+
 def test_waiter_cannot_close(env):
     status, _ = call("POST", "/api/orders/o1/close", token=token_for(WAITER["id"]),
                      body={"payments": [{"method": "pix", "amount": 58.19}]})

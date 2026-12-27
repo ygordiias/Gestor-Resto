@@ -12,6 +12,7 @@ from jose import jwt
 import aparelhos
 from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
+from _pin import PIN, pin_hash
 
 SENHA = "senha-forte-123"
 
@@ -201,3 +202,125 @@ def test_socket_aceita_aparelho_ativo(db):
     _, sessao = aparelho_ativo(db, setor="bar")
     user = asyncio.run(server._socket_user_from_auth({"token": sessao["access_token"]}))
     assert user and user["role"] == "bar" and user["id"].startswith("device:")
+
+
+# ---------- queda do backend no meio da renovação ----------
+def renovar(token):
+    return call("POST", "/api/auth/refresh", body={"refresh_token": token})
+
+
+def test_resposta_da_renovacao_perdida_numa_queda_longa(db):
+    """O backend trocou o token e caiu antes de responder. O aparelho volta muito depois com o antigo."""
+    aparelho, sessao = aparelho_ativo(db)
+    status, perdido = renovar(sessao["refresh_token"])
+    assert status == 200
+    db.sessions.docs[0]["rotated_at"] -= timedelta(hours=9)
+    status, novo = renovar(sessao["refresh_token"])
+    assert status == 200 and call("GET", "/api/orders/open", token=novo["access_token"])[0] == 200
+    # O que se perdeu não vale mais. O novo foi usado (orders/open): o anterior também não.
+    assert renovar(perdido["refresh_token"])[0] == 401
+    assert renovar(sessao["refresh_token"])[0] == 401
+    status, seguinte = renovar(novo["refresh_token"])
+    assert status == 200
+    assert renovar(sessao["refresh_token"])[0] == 401
+
+
+def test_token_anterior_vale_no_maximo_24_h(db):
+    _, sessao = aparelho_ativo(db)
+    _, perdido = renovar(sessao["refresh_token"])
+    trocado = db.sessions.docs[0]["rotated_at"]
+    db.sessions.docs[0]["rotated_at"] = trocado - timedelta(hours=23, minutes=59)
+    assert renovar(sessao["refresh_token"])[0] == 200  # e o prazo não recomeça
+    db.sessions.docs[0]["rotated_at"] = trocado - timedelta(hours=24, minutes=1)
+    assert renovar(sessao["refresh_token"])[0] == 401
+
+
+def test_primeiro_uso_do_token_novo_encerra_o_anterior(db):
+    _, sessao = aparelho_ativo(db)
+    _, novo = renovar(sessao["refresh_token"])
+    # O token de acesso velho, ainda no prazo, não conta como uso do novo.
+    assert call("GET", "/api/orders/open", token=sessao["access_token"])[0] == 200
+    assert "prev_hash" in db.sessions.docs[0]
+    assert call("GET", "/api/orders/open", token=novo["access_token"])[0] == 200
+    assert "prev_hash" not in db.sessions.docs[0]
+    assert renovar(sessao["refresh_token"])[0] == 401
+    assert renovar(novo["refresh_token"])[0] == 200
+
+
+def test_socket_com_o_token_novo_tambem_encerra_o_anterior(db):
+    _, sessao = aparelho_ativo(db)
+    _, novo = renovar(sessao["refresh_token"])
+    assert asyncio.run(aparelhos.para_socket(jwt.get_unverified_claims(novo["access_token"])))
+    assert renovar(sessao["refresh_token"])[0] == 401
+
+
+def test_desconectar_recusa_o_token_atual_e_o_anterior(db):
+    aparelho, sessao = aparelho_ativo(db)
+    _, novo = renovar(sessao["refresh_token"])
+    assert call("DELETE", f"/api/devices/{aparelho}", token=token_for("sol"))[0] == 200
+    assert renovar(sessao["refresh_token"])[0] == 401 and renovar(novo["refresh_token"])[0] == 401
+
+
+def test_prefixo_igual_ao_da_sessao():
+    assert server.kiosk_sessions.PREFIXO_APARELHO == aparelhos.PREFIXO
+
+
+def test_duas_janelas_renovam_no_mesmo_instante(db):
+    """As duas leram o mesmo token antes da troca: nenhuma é recusada."""
+    _, sessao = aparelho_ativo(db)
+
+    async def duas():
+        return await asyncio.gather(*[server.kiosk_sessions.rotate(db, sessao["refresh_token"]) for _ in range(2)])
+    assert all(novo for _, novo in asyncio.run(duas()))
+
+
+def test_aparelho_da_cozinha_da_ciente_na_visao_do_grill(db):
+    _, sessao = aparelho_ativo(db)
+    db.orders.docs[0]["observations"] = [{"id": "obs1", "text": "sem cebola", "acks": {}}]
+    status, corpo = call("POST", "/api/orders/o1/observacao/obs1/ciente", token=sessao["access_token"], body={"station": "grill"})
+    assert status == 200, corpo
+    assert set(db.orders.docs[0]["observations"][0]["acks"]) == {"grill"}
+
+
+# ---------- histórico e sair pela própria tela ----------
+def sair(token, pin=PIN):
+    return call("POST", "/api/devices/sair", token=token, body={"pin": pin, "device_id": "navegador-1"})
+
+
+def test_desconectado_fica_no_historico(db):
+    aparelho, _ = aparelho_ativo(db)
+    assert call("DELETE", f"/api/devices/{aparelho}", token=token_for("sol"))[0] == 200
+    d = call("GET", "/api/devices", token=token_for("sol"))[1][0]
+    assert d["activated_by_name"] == "Sol" and d["activated_at"] and d["last_used_at"]
+    assert d["revoked_by_name"] == "Sol" and d["revoked_at"]
+    # Desconectar de novo não troca quem desconectou nem quando.
+    assert call("DELETE", f"/api/devices/{aparelho}", token=token_for("sol"))[1]["revoked_at"] == d["revoked_at"]
+
+
+def test_sair_pela_tela_com_o_pin_de_um_admin(db):
+    aparelho, sessao = aparelho_ativo(db)
+    next(u for u in db.users.docs if u["id"] == "ana")["pin_hash"] = pin_hash(PIN)
+    errado = "0000" if PIN != "0000" else "1111"
+    status, corpo = sair(sessao["access_token"], errado)
+    assert status == 403 and "PIN incorreto" in corpo["detail"]
+    assert call("GET", "/api/orders/open", token=sessao["access_token"])[0] == 200  # continua ligado
+    assert sair(sessao["access_token"])[0] == 200
+    assert call("GET", "/api/orders/open", token=sessao["access_token"])[0] == 401
+    assert call("POST", "/api/auth/refresh", body={"refresh_token": sessao["refresh_token"]})[0] == 401
+    d = call("GET", "/api/devices", token=token_for("sol"))[1][0]
+    assert d["id"] == aparelho and d["revoked_by_name"] == "Ana"
+
+
+def test_sair_bloqueia_depois_de_5_erros(db):
+    _, sessao = aparelho_ativo(db)
+    next(u for u in db.users.docs if u["id"] == "ana")["pin_hash"] = pin_hash(PIN)
+    errado = "0000" if PIN != "0000" else "1111"
+    assert [sair(sessao["access_token"], errado)[0] for _ in range(5)] == [403] * 4 + [429]
+    assert sair(sessao["access_token"])[0] == 429
+
+
+def test_sair_sem_nenhum_pin_criado_e_so_para_aparelho(db):
+    _, sessao = aparelho_ativo(db)
+    status, corpo = sair(sessao["access_token"])
+    assert status == 403 and "Nenhum administrador criou o PIN" in corpo["detail"]
+    assert sair(token_for("sol"))[0] == 403

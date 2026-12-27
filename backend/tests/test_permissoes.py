@@ -12,9 +12,11 @@ import permissoes as P  # noqa: E402
 
 # Cópia literal da tabela "modelo × códigos" aprovada em 22/12/2026 (plano, seção 4).
 # Mudar um modelo exige mudar aqui também, de propósito.
+# cartas e cartas_gerir (27/12/2026): tela que entrou pela main; mesmo acesso que cada perfil já tinha lá.
 APROVADA = {
     "mesas":            "w c . . . g s",
     "reservas":         "w c . . . g s",
+    "cartas":           "w c . b . g s",
     "caixa":            ". c . . . g s",
     "pedidos_online":   ". c . . . g s",
     "entrega_ligar":    ". c . . . g s",
@@ -34,6 +36,7 @@ APROVADA = {
     "cmv":              ". . . . . g s",
     "relatorios":       ". . . . . g s",
     "consumo_cadastro": ". . . . . g s",
+    "cartas_gerir":     ". . . . . g s",
     "usuarios":         ". . . . . g s",
     "configuracoes":    ". . . . . . s",
     "financeiro":       ". . . . . . s",
@@ -45,10 +48,10 @@ APROVADA = {
 COLUNAS = ["waiter", "cashier", "kitchen", "bar", "grill", "admin", "superadmin"]
 
 
-def test_sao_28_codigos_22_abas_e_6_acoes():
-    assert len(P.CODIGOS) == 28
+def test_sao_30_codigos_23_abas_e_7_acoes():
+    assert len(P.CODIGOS) == 30
     tipos = [t for _, _, t in P.CODIGOS.values()]
-    assert tipos.count("aba") == 22 and tipos.count("acao") == 6
+    assert tipos.count("aba") == 23 and tipos.count("acao") == 7
     assert set(APROVADA) == set(P.CODIGOS)
     assert all(a in P.AREAS for a, _, _ in P.CODIGOS.values())
 
@@ -68,7 +71,7 @@ def test_modelos_da_equipe_so_tem_codigos_da_equipe():
 
 def test_ajuste_por_pessoa_libera_e_retira():
     joao = {"role": "waiter", "liberados": ["caixa"], "retirados": ["reservas"]}
-    assert P.codigos(joao) == {"mesas", "caixa", "tarefas", "fichas"}
+    assert P.codigos(joao) == {"mesas", "cartas", "caixa", "tarefas", "fichas"}
     assert P.tem(joao, "caixa") and not P.tem(joao, "reservas")
     assert P.ve_dados_cliente(joao)
     assert not P.ve_dados_cliente({"role": "waiter"})
@@ -76,7 +79,7 @@ def test_ajuste_por_pessoa_libera_e_retira():
 
 def test_codigo_desconhecido_e_lixo_sao_ignorados():
     u = {"role": "waiter", "liberados": ["voar", 3, None, "bar"], "retirados": "mesas"}
-    assert P.codigos(u) == {"mesas", "reservas", "tarefas", "fichas", "bar"}
+    assert P.codigos(u) == {"mesas", "reservas", "cartas", "tarefas", "fichas", "bar"}
 
 
 def test_sem_ajustes_e_o_modelo_de_hoje():
@@ -89,8 +92,10 @@ def test_superadmin_tem_tudo_mesmo_com_retirados():
     assert P.codigos({"role": "superadmin", "retirados": ["financeiro"]}) == P.TODOS
 
 
-def test_aparelho_fixo_so_tem_o_setor():
-    assert P.codigos({"role": "kitchen", "is_device": True}) == {"cozinha"}
+def test_aparelho_fixo_so_tem_as_telas_do_setor():
+    # A Cozinha é um computador com duas telas: /kds/kitchen e /kds/grill.
+    assert P.codigos({"role": "kitchen", "is_device": True}) == {"cozinha", "churrasqueira"}
+    assert P.codigos({"role": "bar", "is_device": True}) == {"bar"}
     assert P.codigos({"role": "grill", "is_device": True, "liberados": ["caixa"]}) == {"churrasqueira"}
 
 
@@ -154,4 +159,4 @@ def test_equipe_sem_usuarios_nao_muda_ninguem():
 
 def test_catalogo_completo():
     c = P.catalogo()
-    assert len(c["codigos"]) == 28 and len(c["modelos"]) == 7 and len(c["areas"]) == 5
+    assert len(c["codigos"]) == 30 and len(c["modelos"]) == 7 and len(c["areas"]) == 5

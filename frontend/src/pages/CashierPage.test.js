@@ -56,7 +56,7 @@ jest.mock('../components/CashierBilling', () => ({
 }));
 jest.mock('../components/OnlineOrderBadge', () => ({
   OnlineOrderBadge: () => null, orderDisplayLabel: (o) => o.order_code || o.id, itemDisplayName: (i) => i.product_name,
-  isOnlineOrder: (o) => o.source === 'online', isCollectOnDelivery: () => false, isPlatformSettled: () => false, owesCash: () => false,
+  isOnlineOrder: (o) => o.source === 'online', isCollectOnDelivery: () => false, isPlatformSettled: () => false, isSiteOrder: () => false, owesCash: () => false,
 }));
 jest.mock('../components/OrderHeader', () => ({ OrderHeader: ({ order }) => <b>{order.order_code || order.id}</b> }));
 // Os componentes de ui usam o alias "@/", que o Jest do projeto não resolve.

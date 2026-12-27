@@ -29,6 +29,7 @@ from enum import Enum
 from bootstrap import ensure_initial_superadmin, require_cors_origins, require_secret_key
 import autorizacao
 import nostfood_integration as nostfood
+import product_images
 import kds_batches
 import kds_cancel
 import order_billing as billing
@@ -46,10 +47,12 @@ import permissoes
 import rotas_permissoes
 import limite_login
 import aparelhos
+import fidelidade
 import promotions
 import reservations
 import reservations_notify
 import retencao
+import memoria
 import site_catalog
 import store_hours
 import telefone
@@ -57,6 +60,7 @@ import delivery_zones
 import product_options
 import sobre
 import cmv
+from cartas_emaus import criar_router_cartas, preparar_cartas
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -145,8 +149,15 @@ async def startup_validate_db():
         # Uma falha só fica no log: não derruba o servidor.
         await db_indexes.ensure_indexes(db, logger)
 
+        # Cartas aos de EMAÚS (cartas_emaus.py): índices, chave e as 300 cartas. Não levanta
+        # erro: se falhar, fica no log e o módulo tenta de novo no primeiro uso.
+        await preparar_cartas(db)
+
         # Telefone e endereço vencidos (90 dias, retencao.py). Roda em segundo plano.
         _background_tasks["retencao"] = asyncio.create_task(retencao.rodar_sempre(lambda: db, logger))
+
+        # Memória do processo no log a cada 10 min (memoria.py).
+        _background_tasks["memoria"] = asyncio.create_task(memoria.rodar_sempre(sio, logger))
 
     except Exception as e:
         # Só o tipo do erro: a mensagem do driver pode conter o endereço do banco.
@@ -586,7 +597,7 @@ async def refresh_session(body: RefreshRequest):
         if not device:
             await kiosk_sessions.revoke(db, new_refresh)
             raise HTTPException(status_code=401, detail="Aparelho desconectado")
-        access_token, expires_in = aparelhos.token_de(device)
+        access_token, expires_in = aparelhos.token_de(device, new_refresh)
         return Token(access_token=access_token, token_type="bearer", user=public_user(aparelhos.como_usuario(device)),
                      refresh_token=new_refresh, expires_in=expires_in)
     user = await db.users.find_one({"id": session["user_id"]}, {"_id": 0})
@@ -2179,7 +2190,8 @@ async def confirm_delivery_cash_return(order_id: str, current_user: dict = Depen
     saved = await db.orders.update_one(
         {"id": order_id, "is_closed": False},
         {"$set": {"items": order.get("items", []), "delivery_cash": dc, "is_closed": True, "closed_at": now_iso,
-                  "status": OrderStatus.DELIVERED.value, "payment_status": "paid"}})
+                  "status": OrderStatus.DELIVERED.value, "payment_status": "paid",
+                  "settlement_status": nostfood.PAID_AT_REGISTER}})
     if saved.modified_count != 1:
         raise HTTPException(status_code=409, detail="Pedido já foi finalizado")
     pay = Payment(order_id=order_id, amount=recebido / 100, method="cash").model_dump()
@@ -2751,6 +2763,9 @@ async def complete_online_order(
         raise HTTPException(status_code=409, detail="Pedido cobrado na entrega: use Fechar Comanda e registre o pagamento")
     if order.get("delivery_cash"):
         raise HTTPException(status_code=409, detail="Pedido em dinheiro na entrega: confirme a volta do motoboy")
+    if nostfood.is_own_site(order):  # pago à loja, não há repasse
+        raise HTTPException(status_code=409, detail="Pedido do site é pago à loja: use Fechar Comanda e registre o "
+                                                    "pagamento. Se o botão não aparecer, atualize a tela (F5)")
     existing = await db.payments.count_documents({"order_id": order_id})
     if existing:
         raise HTTPException(status_code=409, detail="Pedido já possui pagamentos; confira antes de finalizar")
@@ -2875,16 +2890,22 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
     if order.get("is_closed"):
         raise HTTPException(status_code=409, detail="Pedido já está fechado")
     collect_on_delivery = nostfood.is_to_collect(order)
-    if order.get("source") == "online" and not collect_on_delivery:
+    own_site = nostfood.is_own_site(order)
+    if order.get("source") == "online" and not collect_on_delivery and not own_site:
         raise HTTPException(status_code=409, detail="Pedido online deve usar Finalizar pedido online (aguardando repasse)")
-    if collect_on_delivery and order.get("status") == OrderStatus.CANCELLED.value:
+    if (collect_on_delivery or own_site) and order.get("status") == OrderStatus.CANCELLED.value:
         raise HTTPException(status_code=409, detail="Pedido cancelado")
+    if own_site and order.get("delivery_cash"):
+        raise HTTPException(status_code=409, detail="Pedido em dinheiro na entrega: confirme a volta do motoboy")
     if order.get("is_test"):
         raise HTTPException(status_code=409, detail="Pedido de teste não entra no caixa: use Finalizar pedido online")
     claim_filter = (
         {"external_source": "nostfood", "payment_status": "to_collect", "status": {"$ne": "cancelled"}}
         if collect_on_delivery else {"source": {"$ne": "online"}}
     )
+    if own_site:
+        # delivery_cash None: se o motoboy saiu depois da leitura, o dinheiro entra só na volta dele.
+        claim_filter = {"source": "online", "origin": "web", "delivery_cash": None, "status": {"$ne": "cancelled"}}
 
     # Total SEMPRE o do banco, em centavos (nunca o enviado pelo navegador).
     # Com pagamento parcial, cobra só o que falta (total - já pago).
@@ -2906,6 +2927,8 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
         "status": OrderStatus.DELIVERED.value,
         "closed_by_id": current_user["id"],
     }
+    if own_site and not is_comp:
+        close_set.update({"payment_status": "paid", "settlement_status": nostfood.PAID_AT_REGISTER})
     final_entry = None
     if not is_comp:
         close_set["paid_amount"] = billing.money(billing.paid_cents(order) + total_cents)
@@ -2930,6 +2953,8 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
         async with await client.start_session() as session:
             async with session.start_transaction():
                 register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0}, session=session)
+                if own_site and not is_comp and not register:
+                    raise HTTPException(status_code=409, detail="Abra o caixa antes de receber pagamentos")
                 close_update = {"$set": close_set}
                 if final_entry:
                     close_update["$push"] = {"partial_payments": {
@@ -3669,6 +3694,13 @@ _CLOSE_PREVIEW_FIELDS = (
 )
 
 
+def _add_site_sale(acc: dict, order: dict, total_cents: int) -> None:
+    """Parte das vendas do caixa que veio do próprio site (informativo: já está no total)."""
+    if nostfood.is_own_site(order):
+        acc["orders"] += 1
+        acc["gross"] += total_cents
+
+
 def _new_adjustments() -> dict:
     return {"discount": 0, "courtesy": 0, "promo": 0, "promos": {}}
 
@@ -3750,6 +3782,7 @@ async def preview_cash_register(
     }
 
     total_sales = 0
+    site_sales = {"orders": 0, "gross": 0}
     total_change = 0
     closed_orders = 0
     warnings = []
@@ -3817,6 +3850,7 @@ async def preview_cash_register(
         total_change += change
         total_sales += order_total
         closed_orders += 1
+        _add_site_sale(site_sales, order, order_total)
         _add_adjustments(adjustments, order)
 
     initial = cents(register.get("initial_amount"))
@@ -3851,6 +3885,7 @@ async def preview_cash_register(
             for key, value in methods.items()
         },
         "total_sales": money(total_sales),
+        "site_sales": {**site_sales, "gross": money(site_sales["gross"])},  # já somado em total_sales
         "total_change": money(total_change),
         "closed_orders": closed_orders,
         "open_orders": open_orders,
@@ -3961,6 +3996,7 @@ async def close_register(
         bucket["gross"] += cents(order.get("total"))
 
     total_sales = 0
+    site_sales = {"orders": 0, "gross": 0}
     closed_orders = 0
     cancelled_orders = 0
     courtesy_orders = 0
@@ -4039,6 +4075,7 @@ async def close_register(
             total_change += change
             total_sales += order_total
             closed_orders += 1
+            _add_site_sale(site_sales, order, order_total)
             _add_adjustments(adjustments, order)
 
     # Não encerra o caixa se houver pagamentos
@@ -4082,6 +4119,7 @@ async def close_register(
             for key, value in methods.items()
         },
         "total_sales": money(total_sales),
+        "site_sales": {**site_sales, "gross": money(site_sales["gross"])},  # já somado em total_sales
         "online_completed": {
             name: {"orders": data["orders"], "gross": money(data["gross"])}
             for name, data in online_completed.items()
@@ -5160,7 +5198,7 @@ PUBLIC_RESERVATION_LIMIT_SECONDS = 3600  # por hora
 PUBLIC_MAX_PENDING_PER_PHONE = 2
 FORM_MIN_SECONDS = 4
 FORM_MAX_SECONDS = 2 * 3600
-PRIVACY_POLICY_VERSION = "2026-12-rascunho-3"
+PRIVACY_POLICY_VERSION = "2026-12-rascunho-5"
 
 
 def _reservation_or_400(data: dict) -> dict:
@@ -5771,6 +5809,9 @@ async def get_store_hours(current_user: dict = Depends(get_current_user)):
 @api_router.put("/settings/store-hours")
 async def save_store_hours(data: dict, current_user: dict = Depends(get_current_user)):
     try:
+        if isinstance(data, dict) and "delivery_only_days" not in data:
+            # Tela antiga, sem o campo: mantém os dias só de delivery já salvos.
+            data = {**data, "delivery_only_days": (await _store_hours())["delivery_only_days"]}
         hours = store_hours.normalize(data)
     except store_hours.HoursError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -6153,6 +6194,9 @@ class PublicOrderCreate(BaseModel):
     payment_method: str  # "pix" | "card" | "cash"
     change_for: Optional[float] = None
     items: List[PublicOrderItem]
+    # Fidelidade (fidelidade.py). Ignorados enquanto cupons e pontos estão desligados.
+    cupom: Optional[str] = None
+    recompensa_id: Optional[str] = None  # exige o cabeçalho X-Loja-Token
 
 async def generate_order_code():
     """Gera código curto incremental: EM-0001, EM-0002..."""
@@ -6208,6 +6252,7 @@ async def get_public_config():
     doc = await db.settings.find_one({"_id": "public_config"}, {"_id": 0}) or {}
     zones = await _public_delivery_zones()
     delivery = await _delivery_settings()
+    hours = await _store_hours()
     return {
         "restaurant_name": doc.get("restaurant_name") or "",
         "whatsapp": doc.get("whatsapp") or "",
@@ -6217,9 +6262,10 @@ async def get_public_config():
         "delivery_enabled": delivery["enabled"] and bool(zones),
         "delivery_min_order": delivery["min_order"],
         "delivery_max_change": delivery["max_change"],
-        "pickup_enabled": True,
+        # Falso na noite "só delivery" (Configurações › Funcionamento).
+        "pickup_enabled": not store_hours.delivery_only(hours),
         # Situação pelo horário único da loja (Configurações › Funcionamento).
-        "store_status": store_hours.status(await _store_hours()),
+        "store_status": store_hours.status(hours),
     }
 
 @api_router.get("/public/cardapio/categorias")
@@ -6274,6 +6320,8 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
 
     if order_data.delivery_type not in ("delivery", "retirada"):
         raise HTTPException(status_code=400, detail="Escolha entrega ou retirada")
+    if order_data.delivery_type == "retirada" and store_hours.delivery_only(await _store_hours()):
+        raise HTTPException(status_code=409, detail="Hoje atendemos só por delivery, sem retirada. Escolha entrega.")
     zone = None
     delivery_rules = await _delivery_settings()
     if order_data.delivery_type == "delivery":
@@ -6346,6 +6394,8 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         })
     # Cardápio próprio: promoção do canal "cardapio" sobre o preço do cadastro.
     await _apply_launch_promotions(order_items, "cardapio")
+    # Cupom e troca de pontos: None com tudo desligado (o padrão).
+    beneficio = await fidelidade.preparar(order_data, request, customer_phone, order_items)
     await _prepare_for_kds(order_items)
     # Acréscimos das escolhas somam depois da promoção (a promoção vale para o lanche).
     # Com promoção, soma também no preço cheio e no promocional: o desconto fica o mesmo.
@@ -6356,13 +6406,18 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
             if oi.get("promo_id"):
                 oi["promo_original_price"] = round(float(oi["promo_original_price"]) + extra, 2)
                 oi["promo_price"] = oi["unit_price"]
+    fidelidade.descontar(beneficio, order_items)
 
     subtotal = sum(i["unit_price"] * i["quantity"] for i in order_items)
+    if beneficio:
+        subtotal = round(subtotal, 2)
 
     # Taxa de entrega do bairro escolhido (retirada: sem taxa).
     delivery_fee = zone["fee"] if zone else 0.0
 
     total = subtotal + delivery_fee
+    if beneficio:
+        total = round(total, 2)
     try:
         if zone:
             delivery_zones.check_minimum(delivery_rules, subtotal)
@@ -6406,9 +6461,15 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
     }
     order_dict.update(_item_adjustment_totals(order_dict))
 
-    # Nº do pedido no Gestor, por dia de operação (order_numbers.py).
-    order_dict.update(await order_numbers.assign(db))
-    await db.orders.insert_one(order_dict)
+    # Gasta cupom e pontos antes de gravar; se a gravação falhar, devolve.
+    await fidelidade.reservar(beneficio, order_dict)
+    try:
+        # Nº do pedido no Gestor, por dia de operação (order_numbers.py).
+        order_dict.update(await order_numbers.assign(db))
+        await db.orders.insert_one(order_dict)
+    except Exception:
+        await fidelidade.desfazer(beneficio, order_dict)
+        raise
 
     # Emitir para cozinha/bar via Socket.IO
     await emit_order_updates(order_items)
@@ -6429,6 +6490,7 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
         "delivery_fee": delivery_fee,
         "status": "pending",
         "payment_status": "pending",
+        **fidelidade.resposta(beneficio),
     }
 
 def _public_order_status(order: dict) -> str:
@@ -6506,6 +6568,9 @@ register_bot_routes(api_router, lambda: db, require_role, UserRole)
 from whatsapp import atendimento as whatsapp_atendimento
 whatsapp_atendimento.register(api_router, app, sys.modules[__name__])
 
+# Foto do produto guardada no Gestor (product_images.py)
+product_images.register(api_router, lambda: db, require_role, UserRole)
+
 # PIN de autorização e avisos de bloqueio (autorizacao.py)
 autorizacao.register(api_router, sys.modules[__name__])
 
@@ -6515,8 +6580,15 @@ aparelhos.register(api_router, sys.modules[__name__])
 # Integração NostFood (iFood/99): rotas em /api/integrations/nostfood
 nostfood.register(api_router, app, sys.modules[__name__])
 
+# Cupons e pontos do site (fidelidade.py): desligados por padrão
+fidelidade.registrar(api_router, app, sys.modules[__name__])
+
 # Registrar todas as rotas na aplicação
 app.include_router(api_router, dependencies=[Depends(conferir_permissao)])
+# Cartas aos de EMAÚS: /api/public/cartas/* (sem login) e /api/cartas/* (equipe).
+# Router próprio: também passa pela tabela de códigos.
+app.include_router(criar_router_cartas(db, get_current_user), prefix="/api",
+                   dependencies=[Depends(conferir_permissao)])
 app.add_middleware(
     CORSMiddleware,
     # Token vai no cabeçalho Authorization (não em cookie): sem credentials.

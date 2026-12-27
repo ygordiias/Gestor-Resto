@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authAPI, devicesAPI } from '../lib/api';
 import socketService from '../lib/socket';
-import { marcarPinObrigatorio, semPin } from '../lib/autorizacao';
-import { REFRESH_KEY, clearSession, paginaDeEntrada, saveSession, startAutoRefresh } from '../lib/session';
+import { codigoDoAparelho, marcarPinObrigatorio, semPin } from '../lib/autorizacao';
+import { REFRESH_KEY, aoAtivarEmOutraJanela, clearSession, naCartaPublica, paginaDeEntrada, saveSession, startAutoRefresh } from '../lib/session';
 
 const AuthContext = createContext(null);
 
@@ -27,7 +27,10 @@ export function AuthProvider({ children }) {
           // Em erro de rede/servidor caído, mantém a sessão do localStorage
           // para evitar tela branca / logout indevido quando a API está fora.
           const status = err?.response?.status;
-          if (status === 401 || status === 403) {
+          // Aparelho fixo: o 401 já passou pela renovação (lib/api.js), que só
+          // apaga a sessão se o servidor recusar o aparelho.
+          const aparelho = JSON.parse(savedUser)?.is_device;
+          if (aparelho ? !localStorage.getItem('token') : status === 401 || status === 403) {
             logout();
           } else {
             console.warn('[auth] getMe falhou (mantendo sessão local):', err?.message);
@@ -66,10 +69,20 @@ export function AuthProvider({ children }) {
       onExpired: () => {
         const destino = paginaDeEntrada();
         setUser(null);
-        if (window.location.pathname !== destino) window.location.href = destino;
+        if (window.location.pathname !== destino.split('?')[0] && !naCartaPublica()) window.location.href = destino;
       },
     });
   }, [user]);
+
+  // Outra janela deste navegador ativou um aparelho fixo: a sessão é uma só, então
+  // esta vira a tela do aparelho também. Sem isso, a aba do superadmin seguia aberta
+  // mas mandava tudo como o aparelho, e "Desconectar" dava 403. Havendo uma pessoa
+  // aqui, recarrega: o tempo real também precisa trocar de sessão.
+  const pessoaAqui = !!user && !user.is_device;
+  useEffect(() => aoAtivarEmOutraJanela((aparelho) => {
+    if (pessoaAqui) window.location.href = '/';
+    else setUser(aparelho);
+  }), [pessoaAqui]);
 
   // `usuario`: usuário curto (ana.emaus) ou e-mail; o backend não diferencia maiúsculas.
   const login = async (usuario, password) => {
@@ -92,6 +105,13 @@ export function AuthProvider({ children }) {
     return response.data.user;
   };
 
+  // Aparelho fixo sai pela própria tela, com o PIN de um administrador.
+  const sairDoAparelho = async (pin) => {
+    await devicesAPI.leave(pin, codigoDoAparelho());
+    clearSession();
+    setUser(null);
+  };
+
   const logout = () => {
     let refreshToken = null;
     try { refreshToken = localStorage.getItem(REFRESH_KEY); } catch (_) { /* sem storage */ }
@@ -107,9 +127,8 @@ export function AuthProvider({ children }) {
     return novo;
   });
 
-
   return (
-    <AuthContext.Provider value={{ user, loading, login, ativarAparelho, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, loading, login, ativarAparelho, sairDoAparelho, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

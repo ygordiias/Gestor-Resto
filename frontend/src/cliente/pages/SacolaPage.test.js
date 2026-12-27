@@ -2,6 +2,7 @@ import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import SacolaPage from './SacolaPage';
 import { LojaConfigProvider } from '../LojaConfig';
+import { FidelidadeProvider, useFidelidade } from '../FidelidadeProvider';
 
 // O Jest do projeto não resolve o react-router-dom v7: a navegação é simulada.
 const mockNavigate = jest.fn();
@@ -111,10 +112,12 @@ test('sem bairro não envia e avisa; trocar para retirada dispensa endereço', a
   expect(enviado).toMatchObject({ delivery_type: 'retirada', address: null, delivery_zone_id: null });
 });
 
-test('Remover tira a linha; sacola vazia sem pedido enviado volta ao cardápio', async () => {
+test('Remover tira a linha; sacola vazia sem pedido enviado leva ao cardápio', async () => {
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   await act(async () => { q('remove-p1').click(); });
-  expect(mockNavigate).toHaveBeenCalledWith('/pedir');
+  expect(q('sacola-vazia').textContent).toMatch(/Sua sacola está vazia/);
+  await act(async () => { q('ver-cardapio').click(); });
+  expect(mockNavigate).toHaveBeenCalledWith('/pedir/cardapio');
 });
 
 const SALVO = {
@@ -245,4 +248,104 @@ test('mostra quanto falta para o mínimo e o troco que o cliente recebe', async 
   await act(async () => { type(q('input-zone'), 'z1'); q('pay-cash').click(); });
   await act(async () => { type(q('input-change'), '100'); });
   expect(q('ajuda-troco').textContent).toBe('Seu troco: R$ 27,00. Levamos troco de até R$ 50,00.');
+});
+
+test('dia só de delivery: sem retirada, e o pedido vai como entrega mesmo com retirada salva', async () => {
+  config = { ...CONFIG, pickup_enabled: false };
+  window.localStorage.setItem('emaus.cliente.v1', JSON.stringify({ ...SALVO, delivery_type: 'retirada' }));
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('delivery-retirada')).toBeNull();
+  expect(q('so-entrega')).not.toBeNull();
+  await act(async () => { q('submit-order').click(); });
+  expect(enviado).toMatchObject({ delivery_type: 'delivery', address: 'Rua das Flores, 120 — fundos' });
+});
+
+test('bairro fora da lista em dia só de delivery não oferece retirada', async () => {
+  config = { ...CONFIG, pickup_enabled: false };
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  await act(async () => { type(q('input-phone'), '16999990000'); type(q('input-name'), 'Ana'); type(q('input-address'), 'Rua A, 1'); type(q('input-zone'), 'fora'); });
+  expect(q('bairro-fora-retirada')).toBeNull();
+  await act(async () => { q('submit-order').click(); });
+  expect(q('order-error').textContent).toBe('Ainda não entregamos nesse bairro');
+  expect(enviado).toBeNull();
+});
+
+test('sem entrega e sem retirada: explica e não envia', async () => {
+  config = { ...CONFIG, delivery_enabled: false, pickup_enabled: false };
+  await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
+  expect(q('sem-formas').textContent).toMatch(/nem com retirada/);
+  expect(q('submit-order').disabled).toBe(true);
+});
+
+describe('cupom e pontos na sacola', () => {
+  const CUPOM = { codigo: 'EMAUS10', titulo: '10%', percentual: 10, minimo: 50 };
+  const TROCA = { id: 'r2', nome: 'Amós', pontos: 120, dinheiro: 20, preco: 27.9 };
+  let validar; let cabecalhos; let resposta;
+  let fid;
+  const Espia = () => { fid = useFidelidade(); return null; };
+  const json = (b, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(b) });
+  const abrir = async (itens) => {
+    await act(async () => { root.render(<FidelidadeProvider><Espia /><Sacola inicial={itens} /></FidelidadeProvider>); });
+    await act(async () => { q('delivery-retirada').click(); type(q('input-phone'), '16999990000'); type(q('input-name'), 'Ana'); });
+  };
+  const esperar = () => act(async () => { await new Promise(r => setTimeout(r, 600)); });
+  beforeEach(() => {
+    validar = () => json({ ok: true });
+    resposta = () => json({ tracking_token: 't', order_code: 'E' });
+    window.localStorage.setItem('emaus.pontos.v1', 'tk');
+    global.fetch = jest.fn((url, opts) => {
+      if (url.endsWith('/config')) return json(config);
+      if (url.endsWith('/fidelidade')) return json({ cupons_ativo: true, pontos_ativo: true, pontos_por_real: 1, cupons: [CUPOM], recompensas: [TROCA] });
+      if (url.endsWith('/pontos/eu')) return json({ telefone_mascarado: '(16) 9****-0000', nome: 'Ana', saldo: 130, extrato: [] });
+      if (url.endsWith('/cupom/validar')) return validar();
+      enviado = JSON.parse(opts.body); cabecalhos = opts.headers;
+      return resposta();
+    });
+  });
+
+  test('cupom desconta por unidade em centavos, menos do item em promoção; troca soma o dinheiro', async () => {
+    const promo = { ...LANCHE, key: 'k2', product_id: 'p2', price: 20, quantity: 1, accompaniment: null, product: { price: 20, original_price: 25 } };
+    await abrir([{ ...LANCHE, price: 33.95, product: { price: 33.95 } }, promo]);
+    await act(async () => { fid.setCupom(CUPOM); fid.setRecompensa(TROCA); });
+    expect(q('desconto').textContent).toBe('− R$ 6,80'); // 33,95 -> 3,40 por unidade, x2
+    expect(q('troca-na-sacola').textContent).toMatch(/Amós.*120 pontos.*R\$ 20,00/);
+    expect(q('total').textContent).toBe('R$ 101,10');
+    expect(q('rende').textContent).toMatch(/rende 101 pontos/);
+    expect(q('aviso-valor').textContent).toMatch(/pedido confirmado/);
+    await act(async () => { q('submit-order').click(); });
+    expect(enviado).toMatchObject({ cupom: 'EMAUS10', recompensa_id: 'r2' });
+    expect(cabecalhos['X-Loja-Token']).toBe('tk');
+    expect(fid.cupom).toBeNull();
+    expect(fid.recompensa).toBeNull();
+  });
+
+  test('abaixo do mínimo, ou recusado para o telefone, o cupom não entra no pedido', async () => {
+    await abrir([{ ...LANCHE, quantity: 1 }]);
+    await act(async () => { fid.setCupom(CUPOM); });
+    expect(q('sacola-cupom').textContent).toMatch(/Faltam R\$ 16,00 para valer/);
+    expect(q('desconto')).toBeNull();
+    act(() => root.unmount()); root = createRoot(container);
+    validar = () => json({ detail: 'Este telefone já usou este cupom' }, 400);
+    await abrir([LANCHE]);
+    await act(async () => { fid.setCupom(CUPOM); });
+    await esperar();
+    expect(q('sacola-cupom').textContent).toMatch(/já usou este cupom/);
+    await act(async () => { q('submit-order').click(); });
+    expect(enviado.cupom).toBeUndefined();
+    expect(enviado.recompensa_id).toBeUndefined();
+    expect(cabecalhos['X-Loja-Token']).toBeUndefined();
+  });
+
+  test('servidor de cupom fora não atrapalha; recusa do pedido mantém a sacola', async () => {
+    validar = () => Promise.reject(new Error('x'));
+    resposta = () => json({ detail: 'Saldo de pontos insuficiente' }, 400);
+    await abrir([LANCHE]);
+    await act(async () => { fid.setCupom(CUPOM); });
+    await esperar();
+    expect(q('desconto').textContent).toBe('− R$ 6,80');
+    await act(async () => { q('submit-order').click(); });
+    expect(q('order-error').textContent).toBe('Saldo de pontos insuficiente');
+    expect(q('cart-item-p1')).not.toBeNull();
+    expect(fid.cupom).not.toBeNull();
+  });
 });

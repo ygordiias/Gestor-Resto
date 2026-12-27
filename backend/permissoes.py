@@ -23,6 +23,7 @@ from typing import Iterable, Optional
 CODIGOS = {
     "mesas": ("salao", "Mesas e comandas", "aba"),
     "reservas": ("salao", "Reservas", "aba"),
+    "cartas": ("salao", "Cartas EMAÚS", "aba"),
     "caixa": ("caixa", "Caixa", "aba"),
     "pedidos_online": ("caixa", "Pedidos online", "aba"),
     "entrega_ligar": ("caixa", "Ligar/desligar a entrega", "acao"),
@@ -42,6 +43,7 @@ CODIGOS = {
     "cmv": ("gestao", "CMV", "aba"),
     "relatorios": ("gestao", "Relatórios", "aba"),
     "consumo_cadastro": ("gestao", "Cadastro do consumo de funcionários", "acao"),
+    "cartas_gerir": ("gestao", "Anular e estornar cartas, ver contatos", "acao"),
     "usuarios": ("gestao", "Usuários da equipe", "aba"),
     "configuracoes": ("sistema", "Configurações", "aba"),
     "financeiro": ("sistema", "Financeiro", "aba"),
@@ -72,12 +74,13 @@ def area(codigo: str) -> str:
 # Cada modelo reproduz o acesso de hoje do perfil, com duas exceções aprovadas:
 # P1: o gerente perde configuracoes, financeiro, exportar, bot e mesas_cadastro;
 # P2: o caixa ganha entrega_ligar.
+# Cartas EMAÚS (27/12/2026): mesmo acesso da main, garçom, caixa, bar e gestão; só a gestão gere.
 _EQUIPE_BASE = {"tarefas", "fichas"}
 MODELOS = {
-    "waiter": frozenset({"mesas", "reservas"} | _EQUIPE_BASE),
-    "cashier": frozenset({"mesas", "reservas", "caixa", "pedidos_online", "entrega_ligar", "notas", "atendimento"} | _EQUIPE_BASE),
+    "waiter": frozenset({"mesas", "reservas", "cartas"} | _EQUIPE_BASE),
+    "cashier": frozenset({"mesas", "reservas", "caixa", "pedidos_online", "entrega_ligar", "notas", "atendimento", "cartas"} | _EQUIPE_BASE),
     "kitchen": frozenset({"cozinha", "churrasqueira"} | _EQUIPE_BASE),  # P4: a cozinha mantém a churrasqueira
-    "bar": frozenset({"bar"} | _EQUIPE_BASE),
+    "bar": frozenset({"bar", "cartas"} | _EQUIPE_BASE),
     "grill": frozenset({"churrasqueira"}),
     "admin": TODOS - {"configuracoes", "financeiro", "exportar", "bot", "mesas_cadastro", "aparelhos"},
     "superadmin": TODOS,
@@ -103,8 +106,10 @@ TELA_INICIAL = {
 # Cargo: quem autoriza com PIN e quem libera códigos. Gestão não se ajusta por código.
 CARGOS_GESTAO = ("superadmin", "admin")
 MODELOS_DA_EQUIPE = ("waiter", "cashier", "kitchen", "bar", "grill")
-# Aparelho fixo (L2): só o código do setor, nunca o modelo inteiro.
-CODIGO_DO_APARELHO = {"kitchen": "cozinha", "bar": "bar", "grill": "churrasqueira"}
+# Aparelho fixo (L2): só os códigos das telas do setor, nunca o modelo inteiro.
+# A Cozinha é um computador com duas telas: /kds/kitchen e /kds/grill.
+CODIGOS_DO_APARELHO = {"kitchen": frozenset({"cozinha", "churrasqueira"}), "bar": frozenset({"bar"}),
+                       "grill": frozenset({"churrasqueira"})}
 # Setor das tarefas (operational_modules.py) que cada código dá.
 SETOR_DO_CODIGO = {"mesas": "service", "caixa": "cashier", "cozinha": "kitchen", "bar": "bar"}
 
@@ -133,8 +138,7 @@ def codigos(user: Optional[dict]) -> frozenset:
         return frozenset()
     role = user.get("role")
     if user.get("is_device"):
-        codigo = CODIGO_DO_APARELHO.get(role)
-        return frozenset({codigo}) if codigo else frozenset()
+        return CODIGOS_DO_APARELHO.get(role, frozenset())
     if role == "superadmin":
         return TODOS
     base = MODELOS.get(role)

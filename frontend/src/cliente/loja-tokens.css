@@ -74,24 +74,6 @@
   margin: 0;
 }
 
-/* Cabeçalho do cardápio: nome da loja das Configurações. */
-.loja-cabecalho {
-  padding: 20px 20px 8px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.loja-marca {
-  font-family: var(--loja-fonte-titulo);
-  font-weight: 800;
-  font-size: 28px;
-  letter-spacing: 0.04em;
-  line-height: 1.1;
-  margin: 0;
-}
-.loja-marca-sub { font-size: 12px; color: var(--loja-texto-suave); margin-top: 2px; }
-.loja-cabecalho-marca { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .loja-logo { flex: none; display: block; }
 
 /* Selo do horário: sempre com texto, nunca só cor. */
@@ -116,17 +98,6 @@
    as telas internas usam uma coluna mais estreita. */
 .loja-pagina { max-width: var(--loja-largura-max); margin: 0 auto; }
 .loja-coluna { max-width: var(--loja-largura); margin: 0 auto; }
-.loja-barra-fixa {
-  position: fixed;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 100%;
-  max-width: var(--loja-largura);
-  background: var(--loja-superficie);
-  border-top: 1px solid var(--loja-borda);
-}
-
 /* Busca do cardápio: lupa e campo lado a lado dentro da mesma caixa (a lupa não cobre o texto). */
 .loja-busca {
   display: flex;
@@ -155,10 +126,6 @@
 .loja-app .loja-busca input:focus-visible { outline: none; }
 .loja-so-leitor {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
-}
-
-@media (min-width: 900px) {
-  .loja-pagina .loja-cabecalho, .loja-pagina > .px-4 { padding-left: 24px; padding-right: 24px; }
 }
 
 /* Produto sem foto: logo do EMAÚS no fundo laranja-claro. */
@@ -195,93 +162,7 @@
   font-size: 12px;
 }
 
-/* Carrossel de destaques (design Main no celular, Desktop no computador). */
-.loja-destaques { padding: 16px 20px 0; }
-.loja-destaque {
-  position: relative;
-  height: 210px;
-  border-radius: var(--loja-raio-2xl);
-  overflow: hidden;
-  background: var(--loja-apoio);
-  display: flex;
-  flex-direction: column;
-}
-.loja-destaque-foto { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
-.loja-destaque-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.loja-destaque-info {
-  padding: 14px 16px;
-  background: rgba(255, 255, 255, .95);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.loja-destaque-texto { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.loja-destaque-selo {
-  align-self: flex-start;
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: .06em;
-  padding: 3px 8px;
-  border-radius: var(--loja-raio-xs);
-  background: var(--loja-destaque);
-  color: var(--loja-sobre-destaque);
-  text-transform: uppercase;
-}
-.loja-destaque-titulo {
-  font-family: var(--loja-fonte-titulo);
-  font-weight: 700;
-  font-size: 19px;
-  line-height: 1.1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.loja-destaque-sub { font-size: 12.5px; color: var(--loja-texto-2); }
-.loja-destaque-pedir {
-  flex: none;
-  height: 40px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: var(--loja-raio-sm);
-  background: var(--loja-destaque);
-  color: var(--loja-sobre-destaque);
-  font: 700 14px var(--loja-fonte-texto);
-  cursor: pointer;
-}
-.loja-destaque-pedir:hover { background: var(--loja-destaque-hover); }
-.loja-destaque-seta { display: none; }
-.loja-destaque-pontos { display: flex; justify-content: center; gap: 6px; padding-top: 10px; }
-.loja-destaque-pontos button {
-  width: 24px; height: 24px; border: 0; padding: 0; background: transparent; cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-}
-.loja-destaque-pontos span { display: block; height: 6px; width: 6px; border-radius: 3px; background: var(--loja-ponto-inativo); }
-.loja-destaque-pontos span.ativo { width: 24px; background: var(--loja-destaque); }
-
-@media (min-width: 900px) {
-  .loja-pagina > .loja-destaques { padding: 16px 24px 0; }
-  .loja-destaque { height: auto; min-height: 340px; flex-direction: row; background: var(--loja-superficie); border-radius: 22px; }
-  .loja-destaque-foto { flex: 3 1 420px; background: var(--loja-apoio); }
-  .loja-destaque-info {
-    flex: 2 1 320px; padding: 36px; background: transparent;
-    flex-direction: column; align-items: flex-start; justify-content: center; gap: 12px;
-  }
-  .loja-destaque-texto { gap: 12px; flex: none; }
-  .loja-destaque-selo { font-size: 12px; letter-spacing: .08em; padding: 5px 10px; }
-  .loja-destaque-titulo { font-weight: 800; font-size: 40px; line-height: 1.05; white-space: normal; }
-  .loja-destaque-sub { font-size: 16px; line-height: 1.5; }
-  .loja-destaque-pedir { height: 50px; padding: 0 22px; border-radius: var(--loja-raio-md); font-size: 16px; margin-top: 8px; }
-  .loja-destaque-seta {
-    position: absolute; top: 50%; margin-top: -24px; width: 48px; height: 48px; border-radius: 24px; border: 0;
-    background: rgba(255, 255, 255, .92); color: var(--loja-texto); cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-  }
-  .loja-destaque-seta.esq { left: 16px; }
-  .loja-destaque-seta.dir { right: 16px; }
-}
-
 /* Sacola (design Sacola.dc.html). */
-.loja-sacola { padding-bottom: 120px; }
 .loja-h2 { margin: 0; padding: 0; font-family: var(--loja-fonte-titulo); font-size: 20px; font-weight: 700; color: var(--loja-texto); }
 .loja-link {
   border: 0; background: transparent; padding: 0; cursor: pointer; min-height: 32px;
@@ -299,16 +180,11 @@
 .loja-input:focus { outline: none; border-color: var(--loja-destaque); box-shadow: var(--loja-anel-foco); }
 .loja-sacola-itens { padding: 16px 20px 0; display: flex; flex-direction: column; gap: 10px; }
 .loja-sacola-item { display: flex; gap: 12px; padding: 14px; border-radius: var(--loja-raio-lg); background: var(--loja-superficie); }
-.loja-sacola-qtd {
-  width: 28px; height: 28px; flex: none; border-radius: var(--loja-raio-xs); border: 1px solid var(--loja-borda);
-  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px;
-}
 .loja-sacola-item-info { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .loja-sacola-item-nome { font-weight: 700; font-size: 16px; }
 .loja-sacola-item-opcoes { font-size: 13px; color: var(--loja-texto-suave); line-height: 1.4; }
 .loja-sacola-item-obs { font-size: 13px; color: var(--loja-destaque); line-height: 1.4; }
 .loja-sacola-item-acoes { display: flex; gap: 16px; margin-top: 4px; }
-.loja-sacola-item-preco { font-weight: 700; font-size: 15px; white-space: nowrap; }
 .loja-sacola-cortesia {
   display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: var(--loja-raio-lg);
   border: 1px dashed var(--loja-destaque); font-size: 14px;
@@ -350,7 +226,6 @@
 .loja-sacola-linha { height: 1px; background: var(--loja-apoio); }
 .loja-sacola-totais > .loja-sacola-total { font-weight: 800; font-size: 18px; }
 .loja-sacola-totais > .loja-sacola-total > span:first-child { color: var(--loja-texto); }
-.loja-sacola-barra { padding: 14px 16px 24px; background: var(--loja-fundo); }
 .loja-erro {
   margin: 0 0 10px; padding: 10px 12px; border-radius: var(--loja-raio-sm);
   background: var(--loja-erro-fundo); color: var(--loja-erro-texto); font-size: 14px; font-weight: 600;
@@ -378,23 +253,7 @@
 .loja-esquecer { align-self: flex-start; min-height: 44px; }
 .loja-link { text-decoration: underline; text-underline-offset: 2px; }
 
-/* Pontos: só o visual, com "Em breve" (design Pontos.dc.html). */
-.loja-atalhos { display: flex; justify-content: flex-end; padding: 0 20px 4px; }
-@media (min-width: 900px) { .loja-pagina > .loja-atalhos { padding: 0 24px 4px; } }
-.loja-pontos-pilula {
-  height: 44px; padding: 0 12px; border-radius: var(--loja-raio-pilula); border: 1px solid var(--loja-destaque);
-  background: transparent; color: var(--loja-destaque); display: inline-flex; align-items: center; gap: 6px;
-  font: 700 14px var(--loja-fonte-texto); cursor: pointer;
-}
-.loja-pontos-pilula:hover { background: var(--loja-superficie-hover); }
-.loja-pontos-pilula-breve {
-  font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 2px 6px; border-radius: 6px;
-  background: var(--loja-apoio); color: var(--loja-aviso-texto); text-transform: uppercase;
-}
-.loja-pontos-linha {
-  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: transparent;
-  font: 600 14px var(--loja-fonte-texto); color: var(--loja-destaque); cursor: pointer; text-align: left;
-}
+/* Pontos "Em breve" (as telas com pontos ligados estão em loja-app.css). */
 .loja-pontos { padding-bottom: 40px; }
 .loja-pontos-cartao {
   margin: 16px 20px 0; padding: 22px; border-radius: 20px; background: var(--loja-destaque); color: var(--loja-sobre-destaque);
@@ -410,16 +269,6 @@
   width: 28px; height: 28px; flex: none; border-radius: 14px; border: 1px solid var(--loja-destaque);
   color: var(--loja-destaque); display: flex; align-items: center; justify-content: center; font-weight: 700; margin-top: -4px;
 }
-.loja-pontos-recompensas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.loja-pontos-recompensa { border-radius: var(--loja-raio-xl); background: var(--loja-superficie); overflow: hidden; box-shadow: var(--loja-sombra-cartao); }
-.loja-pontos-recompensa .loja-sem-foto { height: 92px; }
-.loja-pontos-recompensa-info { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
-.loja-pontos-recompensa-nome { font-weight: 700; font-size: 15px; }
-.loja-pontos-recompensa-botao {
-  height: 40px; border-radius: var(--loja-raio-sm); border: 1px solid var(--loja-borda); color: var(--loja-texto-suave);
-  display: flex; align-items: center; justify-content: center; font-size: 13px;
-}
-
 /* Aviso de loja fechada (antes vinha com as cores do tema escuro). */
 .loja-aviso-fechado {
   margin: 12px 20px; padding: 12px 14px; border-radius: var(--loja-raio-md); display: flex; align-items: center; gap: 8px;

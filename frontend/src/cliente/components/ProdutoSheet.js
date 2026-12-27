@@ -5,6 +5,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { contar, missingGroup, money, mudarQuantidade, regraDoGrupo, toggleOption, unitPrice, visibleGroups } from '../escolhas';
 import { Preco } from './ProdutoCard';
 import LogoEmaus from './LogoEmaus';
+import { menosMovimento } from './CategoriaNav';
+import { useVoltarFecha } from '../useVoltarFecha';
+import { MAXIMO_POR_ITEM } from '../sacola';
 
 const NOTES_MAX = 140;
 
@@ -22,11 +25,24 @@ function Quantidade({ valor, onMenos, onMais, menosOff, maisOff, rotulo, testId 
   );
 }
 
-export default function ProdutoSheet({ product, onClose, onAdd, inicial }) {
+export default function ProdutoSheet({ product, onClose: aoFechar, onAdd, inicial }) {
   const [selected, setSelected] = useState(inicial?.selected || {});
   const [notes, setNotes] = useState(inicial?.notes || '');
+  const [semFoto, setSemFoto] = useState(false);
   const [quantity, setQuantity] = useState(inicial?.quantity || 1);
   const folha = useRef(null);
+  const fechando = useRef(false);
+  // Desce antes de sair (só transform); sem animação disponível ou com "reduzir movimento", fecha na hora.
+  const onClose = () => {
+    if (fechando.current) return;
+    fechando.current = true;
+    if (!folha.current?.animate || menosMovimento()) { aoFechar(); return; }
+    folha.current.parentElement.classList.add('saindo');
+    const anima = folha.current.animate([{ transform: 'none' }, { transform: 'translateY(100%)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' });
+    anima.onfinish = aoFechar;
+    anima.oncancel = aoFechar;
+  };
+  useVoltarFecha(onClose);
   const groups = product.option_groups || [];
   const falta = missingGroup(groups, selected);
 
@@ -69,16 +85,17 @@ export default function ProdutoSheet({ product, onClose, onAdd, inicial }) {
         <div className="loja-folha-corpo">
           <div className="loja-folha-info">
             <div className="loja-folha-foto loja-sem-foto">
-              {product.image_url ? <img src={product.image_url} alt={product.name} /> : <LogoEmaus tamanho={96} />}
+              {product.image_url && !semFoto ? <img src={product.image_url} alt={product.name} onError={() => setSemFoto(true)} /> : <LogoEmaus tamanho={96} />}
             </div>
             <div className="loja-folha-texto">
               {product.original_price > product.price && <span className="loja-promo">PROMO</span>}
               <h2 className="loja-titulo">{product.name}</h2>
+              <Preco product={product} />
               {product.description && <p>{product.description}</p>}
               {product.accompaniment && (
                 <p className="loja-folha-acompanha" data-testid="sheet-accompaniment">Acompanha {product.accompaniment}</p>
               )}
-              <Preco product={product} />
+              <p className="loja-ajuda">Imagem meramente ilustrativa</p>
             </div>
           </div>
 
@@ -136,7 +153,7 @@ export default function ProdutoSheet({ product, onClose, onAdd, inicial }) {
               <button type="button" onClick={() => setQuantity(q => Math.max(1, q - 1))} disabled={quantity === 1}
                 aria-label="Diminuir" data-testid="sheet-minus">−</button>
               <span data-testid="sheet-qty">{quantity}</span>
-              <button type="button" onClick={() => setQuantity(q => Math.min(20, q + 1))} disabled={quantity === 20}
+              <button type="button" onClick={() => setQuantity(q => Math.min(MAXIMO_POR_ITEM, q + 1))} disabled={quantity >= MAXIMO_POR_ITEM}
                 aria-label="Aumentar" data-testid="sheet-plus">+</button>
             </span>
             <button type="button" className="loja-botao-principal" onClick={add} disabled={!!falta}

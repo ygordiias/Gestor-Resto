@@ -6,6 +6,8 @@ import { paginaDeEntrada } from './lib/session';
 import { Toaster } from './components/ui/sonner';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import ErrorBoundary from './components/ErrorBoundary';
+import Layout from './components/Layout';
+import api from './lib/api';
 import { CriarPinDialog } from './components/PinAdmin';
 
 // Pages
@@ -40,6 +42,8 @@ import AtivarAparelhoPage from './pages/AtivarAparelhoPage';
 import TasksPage from './pages/TasksPage';
 import ReservationsPage from './pages/ReservationsPage';
 import InvoiceHistoryPage from './pages/InvoiceHistoryPage';
+import CartasPage from './pages/CartasPage';
+import CartaPublicaPage from './pages/CartaPublicaPage';
 
 // Rota protegida: abre só se a pessoa tem o código da tela (lib/permissoes.js).
 // O servidor confere o mesmo código em toda rota da API; aqui é só para não mostrar
@@ -63,7 +67,7 @@ function ProtectedRoute({ children }) {
   }
 
   // Aparelho fixo: só a tela do setor (o backend recusa o resto com 403).
-  if (ehAparelho(user) && location.pathname !== rotaDoSetor(user.role)) {
+  if (ehAparelho(user) && location.pathname !== rotaDoSetor(user.role, location.pathname)) {
     return <Navigate to={rotaDoSetor(user.role)} replace />;
   }
 
@@ -90,7 +94,7 @@ function SemAcesso() {
 function AppRoutes() {
   const { user } = useAuth();
 
-  const getDefaultRoute = () => telaInicial(user);
+  const getDefaultRoute = () => (user ? telaInicial(user) : paginaDeEntrada());
 
   return (
     <Routes>
@@ -101,11 +105,39 @@ function AppRoutes() {
       {/* Página pública de reservas (link da bio) e política de privacidade: sem login */}
       <Route path="/reservar" element={<ReservarPage />} />
       <Route path="/privacidade" element={<PrivacidadePage />} />
+      {/* Carta aos de EMAÚS: o cliente abre pelo QR, sem login */}
+      <Route path="/carta/:codigo" element={<CartaPublicaPage api={api} />} />
 
       <Route path="/login" element={<LoginPage />} />
       {/* Tablet fixo entra com o código de Aparelhos (sem senha). */}
       <Route path="/ativar" element={<AtivarAparelhoPage />} />
       <Route path="/sem-acesso" element={<SemAcesso />} />
+
+      {/* Endereços fixos das telas de pedidos (aparelho fixo): sem sessão, vão para /ativar. */}
+      <Route
+        path="/kds/kitchen"
+        element={
+          <ProtectedRoute>
+            <KitchenPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/kds/grill"
+        element={
+          <ProtectedRoute>
+            <GrillPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/kds/bar"
+        element={
+          <ProtectedRoute>
+            <BarPage />
+          </ProtectedRoute>
+        }
+      />
 
       <Route
         path="/dashboard"
@@ -321,6 +353,18 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <TasksPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Carta aos de EMAÚS: resgate do drink e bônus do post */}
+      <Route
+        path="/cartas"
+        element={
+          <ProtectedRoute>
+            <Layout title="Cartas EMAÚS">
+              <CartasPage api={api} usuario={user} />
+            </Layout>
           </ProtectedRoute>
         }
       />

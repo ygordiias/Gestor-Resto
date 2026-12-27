@@ -9,6 +9,15 @@ export const AVISO_BAIRRO_FORA = 'Ainda não entregamos nesse bairro';
 // Quanto falta em produtos (sem a taxa) para o pedido mínimo da entrega.
 export const faltaParaMinimo = (config, subtotal) => Math.max(0, Math.round(((config?.delivery_min_order || 0) - subtotal) * 100) / 100);
 
+// O que a loja faz agora. pickup_enabled=false (dia só de delivery) esconde a retirada; servidor
+// antigo, sem o campo, continua com retirada.
+export const formasDeReceber = (config) => ({
+  entrega: !!config?.delivery_enabled && (config.delivery_zones || []).length > 0,
+  retirada: config?.pickup_enabled !== false,
+});
+
+export const MAXIMO_POR_ITEM = 20;
+
 // "batata 100 g" -> "Batata 100 g"
 const capitaliza = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
 
@@ -42,7 +51,9 @@ export function problema(form, { zone, total, subtotal = total, config = null })
   if (!form.customer_name.trim()) return 'Informe seu nome';
   if (form.delivery_type === 'delivery') {
     if (!form.address.trim()) return 'Informe a rua e o número para a entrega';
-    if (form.delivery_zone_id === BAIRRO_FORA) return `${AVISO_BAIRRO_FORA}. Você pode retirar no balcão.`;
+    if (form.delivery_zone_id === BAIRRO_FORA) {
+      return formasDeReceber(config).retirada ? `${AVISO_BAIRRO_FORA}. Você pode retirar no balcão.` : AVISO_BAIRRO_FORA;
+    }
     if (!zone) return 'Escolha o bairro';
     const falta = faltaParaMinimo(config, subtotal);
     if (falta) return `Faltam ${money(falta)} em produtos para o pedido mínimo da entrega`;
@@ -59,7 +70,8 @@ export function problema(form, { zone, total, subtotal = total, config = null })
   return null;
 }
 
-export function corpoDoPedido(form, cart) {
+// Cupom e recompensa só entram no corpo quando estão valendo no pedido.
+export function corpoDoPedido(form, cart, { cupom = null, recompensa = null } = {}) {
   const entrega = form.delivery_type === 'delivery';
   return {
     customer_name: form.customer_name.trim(),
@@ -77,5 +89,7 @@ export function corpoDoPedido(form, cart) {
       choices: i.choices || {},
       notes: i.notes || null,
     })),
+    ...(cupom ? { cupom: cupom.codigo } : {}),
+    ...(recompensa ? { recompensa_id: recompensa.id } : {}),
   };
 }

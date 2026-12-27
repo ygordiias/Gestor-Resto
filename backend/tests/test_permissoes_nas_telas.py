@@ -64,4 +64,4 @@ def test_salas_do_tempo_real_seguem_os_codigos():
     assert server.SOCKET_PEDIDOS_RESTRITA in cozinha and server.SOCKET_PEDIDOS_COMPLETA not in cozinha
     assert server.SOCKET_GESTAO_ROOM in server.socket_rooms_for({"id": "b", "role": "bar", "liberados": ["estoque"]})
     assert server.socket_rooms_for({"id": "t", "role": "kitchen", "is_device": True}) == [
-        "staff", "user:t", server.SOCKET_PEDIDOS_RESTRITA, "cod:cozinha"]
+        "staff", "user:t", server.SOCKET_PEDIDOS_RESTRITA, "cod:churrasqueira", "cod:cozinha"]

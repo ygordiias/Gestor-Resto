@@ -38,10 +38,12 @@ import {
   MessageCircle,
   MonitorSmartphone,
   Flame,
+  Mail,
 } from 'lucide-react';
 
 import { Logo } from './Logo';
 import { ehAparelho } from '../lib/aparelhos';
+import { SairDoAparelho } from './SairDoAparelho';
 import { avisoItemPronto, menuDe } from '../lib/permissoes';
 
 // Ícone de cada tela do menu (a lista e os códigos ficam em lib/permissoes.js).
@@ -49,7 +51,7 @@ const ICONES = {
   dashboard: LayoutDashboard, mesas: UtensilsCrossed, reservas: CalendarDays, cozinha: ChefHat, bar: Wine,
   churrasqueira: Flame, caixa: CreditCard, cardapio: BookOpen, estoque: Package, producao: Factory,
   cmv: Calculator, relatorios: BarChart3, financeiro: Wallet, usuarios: Users, aparelhos: MonitorSmartphone,
-  notas: FileText, notas_historico: FileText, tarefas: ClipboardList, atendimento: MessageCircle, bot: Bot,
+  notas: FileText, notas_historico: FileText, tarefas: ClipboardList, atendimento: MessageCircle, bot: Bot, cartas: Mail,
   fichas: ClipboardList, configuracoes: Settings,
 };
 
@@ -73,7 +75,7 @@ export default function Layout({ children, title }) {
   const [notifications, setNotifications] = useState([]);
   const isMountedRef = useRef(true);
 
-  // Menu pelos códigos da pessoa (lib/permissoes.js); aparelho fixo: só a tela do setor.
+  // Menu pelos códigos da pessoa (lib/permissoes.js); aparelho fixo: só as telas do setor.
   const userNavigation = menuDe(user).map((t) => ({ name: t.nome, href: t.rotas[0], icon: ICONES[t.id] || BookOpen }));
 
   // WhatsApp (5B): conversas esperando atendente, no menu de admin e caixa.
@@ -239,7 +241,8 @@ export default function Layout({ children, title }) {
 
             </div>
 
-            {/* Aparelho fixo não sai sozinho: quem desconecta é o superadmin (Aparelhos). */}
+            {/* Aparelho fixo: só sai com o PIN de um administrador. */}
+            <SairDoAparelho />
             {!ehAparelho(user) && (
             <Button
               variant="outline"
@@ -390,6 +393,7 @@ export default function Layout({ children, title }) {
 
             </div>
 
+            <SairDoAparelho soIcone={sidebarCollapsed} />
             {!ehAparelho(user) && (
             <Button
               variant="outline"

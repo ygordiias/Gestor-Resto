@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { abrirCriarPin } from './autorizacao';
-import { clearSession, hasRefreshToken, paginaDeEntrada, refreshSession } from './session';
+import { clearSession, hasRefreshToken, naCartaPublica, paginaDeEntrada, refreshSession } from './session';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API_URL = `${BACKEND_URL}/api`;
@@ -58,7 +58,7 @@ api.interceptors.response.use(
       const url = error.config?.url || '';
       const isAuthEndpoint = url.includes('/auth/login') || url.includes('/auth/refresh');
       const goLogin = () => {
-        if (!isAuthEndpoint && path !== '/login' && path !== '/ativar') {
+        if (!isAuthEndpoint && path !== '/login' && path !== '/ativar' && !naCartaPublica()) {
           const destino = paginaDeEntrada();
           clearSession();
           window.location.href = destino;
@@ -82,9 +82,14 @@ api.interceptors.response.use(
             return api(config);
           })
           .catch((refreshError) => {
-            // Só desloga se o servidor recusou a renovação; sem rede, mantém a tela.
-            if (refreshError?.response?.status === 401) goLogin();
-            return Promise.reject(error);
+            // Só desloga se o servidor recusou a renovação. Sem rede ou com o
+            // backend fora (502/503), quem chamou recebe esse erro, e não o 401:
+            // senão a tela que acabou de abrir entenderia "sessão inválida".
+            if (refreshError?.response?.status === 401) {
+              goLogin();
+              return Promise.reject(error);
+            }
+            return Promise.reject(refreshError);
           });
       }
       goLogin();
@@ -224,6 +229,7 @@ export const devicesAPI = {
   newCode: (id) => api.post(`/devices/${id}/code`),
   revoke: (id) => api.delete(`/devices/${id}`),
   activate: (code) => api.post('/devices/activate', { code }),
+  leave: (pin, device_id) => api.post('/devices/sair', { pin, device_id }),
 };
 
 // Categories - with offline cache
@@ -272,7 +278,12 @@ export const productsAPI = {
   // { id: { visible, reason, used_in } }: o que aparece na loja online agora.
   getSiteVisibility: () => api.get('/products/site-visibility'),
   restore: (id, reason) => api.post(`/products/${id}/restore`, { reason: reason || null }),
+  // Foto já reduzida (data:image/webp;base64,...) -> { id }; internet de celular pode demorar.
+  uploadImage: (dados) => api.post('/products/imagem', { dados }, { timeout: 60000 }),
 };
+
+// Endereço público da foto enviada, do jeito que fica gravado em image_url.
+export const productImageUrl = (id) => `${API_URL}/public/imagens/${id}`;
 
 // Tables - with offline cache
 export const tablesAPI = {
@@ -418,6 +429,21 @@ export const promotionsAPI = {
   create: (data) => api.post('/promotions', data),
   update: (id, data) => api.put(`/promotions/${id}`, data),
   setActive: (id, isActive) => api.patch(`/promotions/${id}/active`, { is_active: isActive }),
+};
+
+// Cupons e pontos do site (backend/fidelidade.py). Só admin.
+export const loyaltyAPI = {
+  getConfig: () => api.get('/fidelidade/config'),
+  saveConfig: (data) => api.put('/fidelidade/config', data),
+  listCoupons: () => api.get('/fidelidade/cupons'),
+  createCoupon: (data) => api.post('/fidelidade/cupons', data),
+  updateCoupon: (id, data) => api.put(`/fidelidade/cupons/${id}`, data),
+  listRewards: () => api.get('/fidelidade/recompensas'),
+  createReward: (data) => api.post('/fidelidade/recompensas', data),
+  updateReward: (id, data) => api.put(`/fidelidade/recompensas/${id}`, data),
+  createExamples: () => api.post('/fidelidade/exemplos'),
+  findAccounts: (telefone) => api.get('/fidelidade/contas', { params: { telefone } }),
+  resetPin: (telefone) => api.post(`/fidelidade/contas/${encodeURIComponent(telefone)}/zerar-pin`),
 };
 
 // Stock

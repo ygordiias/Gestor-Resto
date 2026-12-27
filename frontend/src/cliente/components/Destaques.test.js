@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import Destaques, { destaquesDe, INTERVALO_MS } from './Destaques';
+import Destaques, { destaquesDe, formatoDaFoto, INTERVALO_MS } from './Destaques';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -49,4 +49,51 @@ test('um destaque só: sem pontos nem setas; "Pedir" abre o produto', () => {
   expect(container.querySelector('[aria-label="Próximo destaque"]')).toBeNull();
   act(() => { q('destaque-pedir').click(); });
   expect(onPedir).toHaveBeenCalledWith(amos);
+});
+
+const toque = (tipo, x) => act(() => {
+  const e = new Event(tipo, { bubbles: true });
+  e.touches = tipo === 'touchend' ? [] : [{ clientX: x, clientY: 0 }];
+  q('destaques').dispatchEvent(e);
+});
+
+test('arrastar com o dedo troca o destaque; movimento curto volta para o mesmo', () => {
+  document.body.appendChild(container);
+  render([amos, davi]);
+  toque('touchstart', 200); toque('touchmove', 180); toque('touchend');
+  expect(q('destaque-a')).not.toBeNull();
+  toque('touchstart', 200); toque('touchmove', 100); toque('touchend');
+  expect(q('destaque-d')).not.toBeNull();
+  container.remove();
+});
+
+test('com o dedo em cima não passa sozinho; ao soltar, volta a passar', () => {
+  document.body.appendChild(container);
+  render([amos, davi]);
+  toque('touchstart', 200);
+  act(() => { jest.advanceTimersByTime(INTERVALO_MS * 2); });
+  expect(q('destaque-a')).not.toBeNull();
+  toque('touchend');
+  act(() => { jest.advanceTimersByTime(INTERVALO_MS); });
+  expect(q('destaque-d')).not.toBeNull();
+  container.remove();
+});
+
+test('a foto do próximo já fica carregando, escondida do leitor de tela; foto quebrada vira o logo', () => {
+  render([{ ...amos, image_url: '/a.jpg' }, { ...davi, image_url: '/d.jpg' }]);
+  const proxima = container.querySelector('.loja-vitrine-quadro img[src="/d.jpg"]');
+  expect(proxima.closest('[role="group"]').getAttribute('aria-hidden')).toBe('true');
+  expect(container.querySelectorAll('[data-testid="destaque-pedir"]').length).toBe(1);
+  act(() => { container.querySelector('.loja-vitrine-quadro img[src="/a.jpg"]').dispatchEvent(new Event('error')); });
+  expect(q('destaque-a').querySelector('[data-testid="logo-emaus"]')).not.toBeNull();
+});
+
+test('enquadramento conforme o formato da foto', () => {
+  expect([formatoDaFoto(1600, 900), formatoDaFoto(1200, 1200), formatoDaFoto(1080, 1350)])
+    .toEqual(['deitada', 'quadrada', 'em-pe']);
+});
+
+test('enquanto o cardápio carrega, guarda o lugar', () => {
+  act(() => root.render(<Destaques produtos={[]} carregando onPedir={() => {}} />));
+  expect(q('destaques-carregando')).not.toBeNull();
 });

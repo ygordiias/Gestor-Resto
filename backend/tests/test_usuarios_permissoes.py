@@ -83,7 +83,7 @@ def test_superadmin_cadastra_gerente_com_financeiro(db):
 def test_gerente_libera_caixa_para_o_joao_e_fica_gravado(db):
     status, u = como("ana", "PUT", "/api/users/joao", {"liberados": ["caixa"], "retirados": ["reservas"]})
     assert status == 200, u
-    assert set(u["codigos"]) == {"mesas", "caixa", "tarefas", "fichas"}
+    assert set(u["codigos"]) == {"mesas", "cartas", "caixa", "tarefas", "fichas"}
     (h,) = db.user_audit.docs
     assert h["acao"] == "permissoes" and h["user_id"] == "joao" and h["por_name"] == "Ana Gerente"
     assert h["antes"]["codigos"] == sorted(P.MODELOS["waiter"]) and h["depois"]["liberados"] == ["caixa"]

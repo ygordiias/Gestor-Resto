@@ -87,10 +87,13 @@ Fonte: `server.py` (`open_register`, `preview_cash_register`, `close_register`, 
 
 Fonte: `server.py` (`create_online_order`, `create_public_order`, `complete_online_order`, `preview_cash_register`, `close_register`).
 
-O dinheiro do pedido online **não entra na gaveta**: vem depois, por repasse da plataforma. Exceção: entrega do site paga em dinheiro (`backend/troco_delivery.py`). "Saiu para entrega" tira o troco da gaveta; "Motoboy voltou" recebe o dinheiro e fecha o pedido como venda em dinheiro.
+O dinheiro do pedido de **plataforma** (iFood, 99, NostFood pago online) **não entra na gaveta**: vem depois, por repasse. O pedido do **próprio site** (`origin = "web"`, sem `external_source`) é pago à loja: fecha por `POST /api/orders/{id}/close`, com o caixa aberto e a forma de pagamento, sem 10%, e entra em `total_sales` (`settlement_status = "paid_at_register"`). Os do site fechados antes disso continuam como repasse (`pending_platform`). Nos relatórios ele segue no canal online/site.
+
+Entrega do site em dinheiro (`backend/troco_delivery.py`): "Saiu para entrega" tira o troco da gaveta; "Motoboy voltou" recebe o dinheiro e fecha o pedido como venda em dinheiro.
 
 - Pedidos online ficam na mesma coleção `orders`, com `source = "online"` e `platform`/`origin` (`ifood`, `99food`, `other` ou `web` para o cardápio público).
-- O caixa finaliza com `POST /api/orders/{id}/complete-online`, que:
+- O caixa finaliza o de plataforma com `POST /api/orders/{id}/complete-online`, que:
+  - recusa pedido do próprio site;
   - recusa pedido cancelado, cortesia ou que já tenha pagamento no caixa;
   - dá baixa no estoque dos itens;
   - fecha o pedido com `settlement_status = "pending_platform"`, `settlement_gross = total` e `settlement_net = null`.
@@ -362,6 +365,7 @@ Fonte: `product_options.py`. Editor: Cardápio › botão **Escolhas** de cada p
 ### Horário de funcionamento da loja
 
 - Um só horário para o pedido pelo site (entrega e retirada) e para as reservas: Configurações › Funcionamento (`GET/PUT /api/settings/store-hours`, só admin). Cada dia da semana abre e fecha num horário ou fica fechado; há uma lista de datas fechadas. Fechamento depois da meia-noite pertence à mesma noite (sexta 19h–01h).
+- **Dia só de delivery** (`delivery_only_days`): a loja abre no horário, mas o site não oferece nem aceita retirada, e `/reservar` não oferece nem aceita essa noite. A madrugada conta como a noite em que a loja abriu. A entrega precisa estar ligada e com bairro ativo.
 - Fora do horário o site mostra, escrito, "Fechado agora · abre <dia> às <hora>" e **não recebe pedido** (`POST /api/public/pedido` responde 409 com o mesmo texto). Aberto, `GET /api/public/config` traz `store_status` com "Aberto agora · fecha <dia> às <hora>".
 - Sem nenhum dia marcado, o site recebe pedidos a qualquer hora (como antes) e a página de reservas fica fechada.
 - O horário que já estava nas reservas virou o horário da loja, sem precisar preencher de novo. Ao salvar, ele é gravado também nas configurações de reservas, para um rollback do deploy continuar com o mesmo horário.

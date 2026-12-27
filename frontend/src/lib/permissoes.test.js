@@ -8,7 +8,7 @@ const caixa = {
 };
 const caixaSemCaixa = { role: 'cashier', codigos: ['mesas', 'reservas'] };
 const superadmin = { role: 'superadmin', codigos: [] };
-const tablet = { role: 'kitchen', is_device: true, codigos: ['cozinha'] };
+const tablet = { role: 'kitchen', is_device: true, codigos: ['churrasqueira', 'cozinha'] };
 
 test('tem: qualquer um dos códigos; superadmin tudo', () => {
   expect(tem(garcom, 'caixa')).toBe(false);
@@ -26,7 +26,8 @@ test('menu segue os códigos, com a tela de entrada no topo', () => {
   expect(nomes[0]).toBe('Caixa');
   expect(nomes).toEqual(expect.arrayContaining(['Notas Fiscais', 'Histórico de Notas', 'Atendimento WhatsApp']));
   expect(menuDe(superadmin).map((t) => t.nome)).toContain('Configurações');
-  expect(menuDe(tablet).map((t) => t.nome)).toEqual(['Cozinha']);
+  expect(menuDe(tablet).map((t) => [t.id, t.nome, t.rotas[0]])).toEqual([
+    ['cozinha', 'Cozinha', '/kds/kitchen'], ['churrasqueira', 'Churrasqueira', '/kds/grill']]);
 });
 
 test('tela inicial pelo modelo, ou a primeira que sobrou', () => {
@@ -34,7 +35,7 @@ test('tela inicial pelo modelo, ou a primeira que sobrou', () => {
   expect(telaInicial(caixa)).toBe('/cashier');
   expect(telaInicial(caixaSemCaixa)).toBe('/tables');
   expect(telaInicial({ role: 'waiter', codigos: [] })).toBe('/sem-acesso');
-  expect(telaInicial(tablet)).toBe('/kitchen');
+  expect(telaInicial(tablet)).toBe('/kds/kitchen');
   expect(telaInicial(null)).toBe('/login');
 });
 
@@ -44,6 +45,15 @@ test('podeAbrir confere os endereços com parâmetro', () => {
   expect(podeAbrir(garcom, '/technical-sheets/abc/edit')).toBe(false);
   expect(podeAbrir(garcom, '/cashier')).toBe(false);
   expect(podeAbrir(tablet, '/tasks')).toBe(false);
+  // Aparelho fixo: só os endereços /kds/* do setor dele.
+  expect(podeAbrir(tablet, '/kds/kitchen')).toBe(true);
+  expect(podeAbrir(tablet, '/kds/grill')).toBe(true);
+  expect(podeAbrir(tablet, '/kds/bar')).toBe(false);
+  expect(podeAbrir(tablet, '/kitchen')).toBe(false);
+  // Pessoa abre /kds/* pelo código da tela.
+  expect(podeAbrir(superadmin, '/kds/bar')).toBe(true);
+  expect(podeAbrir({ role: 'grill', codigos: ['churrasqueira'] }, '/kds/grill')).toBe(true);
+  expect(podeAbrir(garcom, '/kds/kitchen')).toBe(false);
   expect(telaDoCaminho('/inexistente')).toBeNull();
 });
 

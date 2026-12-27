@@ -1,8 +1,8 @@
-// Card do cardápio (design Main no celular, Desktop no computador): foto, nome, 2 linhas de
-// descrição e preço. Tocar abre a folha do produto. memo: rolar ou buscar não redesenha os ~150.
+// Card do cardápio: nome, 2 a 3 linhas de descrição, preço e foto grande. Tocar abre a folha do
+// produto. memo: rolar ou buscar não redesenha todos.
 import React, { memo } from 'react';
 import { money } from '../escolhas';
-import LogoEmaus from './LogoEmaus';
+import Foto from './Foto';
 
 export function Preco({ product }) {
   const promo = product.original_price > product.price;
@@ -25,11 +25,12 @@ function ProdutoCard({ product, onOpen }) {
         {texto && <span className="loja-card-texto">{texto}</span>}
         <Preco product={product} />
       </span>
-      {product.image_url ? (
-        <img src={product.image_url} alt="" className="loja-card-foto" width="96" height="96" loading="lazy" decoding="async" />
-      ) : (
-        <span className="loja-card-foto loja-sem-foto" data-testid={`sem-foto-${product.id}`}><LogoEmaus tamanho={48} /></span>
-      )}
+      <span className="loja-card-quadro">
+        <Foto url={product.image_url} className="loja-card-foto" logo={56} testId={`sem-foto-${product.id}`} />
+        <span className="loja-card-mais" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+        </span>
+      </span>
     </button>
   );
 }

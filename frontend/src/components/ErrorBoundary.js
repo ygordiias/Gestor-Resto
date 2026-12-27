@@ -4,6 +4,9 @@ import React from 'react';
  * Global Error Boundary - previne "tela branca" quando um componente React lança.
  * Escopo intencionalmente mínimo. Não faz refactor, apenas um fallback seguro.
  */
+const RECARREGAR_KDS_MS = 10000;
+const telaFixa = () => /^\/kds\//.test(window.location.pathname || '');
+
 class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -17,6 +20,8 @@ class ErrorBoundary extends React.Component {
   componentDidCatch(error, errorInfo) {
     // Log para console; observabilidade real fica para tarefa futura
     console.error('[ErrorBoundary]', error, errorInfo);
+    // Tela de pedidos fixa: não há quem clique em Recarregar.
+    if (telaFixa()) setTimeout(this.handleReload, RECARREGAR_KDS_MS);
   }
 
   handleReload = () => {
@@ -59,7 +64,7 @@ class ErrorBoundary extends React.Component {
             </h1>
             <p style={{ color: '#555', marginBottom: 24 }}>
               Ocorreu um erro inesperado ao carregar a tela. Nenhum dado foi perdido.
-              Você pode recarregar a página ou voltar para o login.
+              {telaFixa() ? 'A tela recarrega sozinha em 10 segundos.' : 'Você pode recarregar a página ou voltar para o login.'}
             </p>
             <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button
@@ -77,7 +82,7 @@ class ErrorBoundary extends React.Component {
               >
                 Recarregar
               </button>
-              <button
+              {!telaFixa() && <button
                 data-testid="error-boundary-login-btn"
                 onClick={this.handleGoLogin}
                 style={{
@@ -91,7 +96,7 @@ class ErrorBoundary extends React.Component {
                 }}
               >
                 Ir para Login
-              </button>
+              </button>}
             </div>
             {this.state.error && (
               <details style={{ marginTop: 24, textAlign: 'left', color: '#888', fontSize: 12 }}>

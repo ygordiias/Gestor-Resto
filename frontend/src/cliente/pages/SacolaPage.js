@@ -1,16 +1,20 @@
-// Sacola (design Sacola.dc.html): itens, cortesia, seus dados, entrega ou retirada,
-// pagamento, totais e "Confirmar pedido · R$" fixo embaixo. Substitui carrinho + finalização.
+// Sacola: itens, cortesia, cupom e pontos, seus dados, entrega ou retirada, pagamento, totais e
+// "Confirmar pedido · R$". Quem calcula e confere tudo é o servidor, no envio do pedido.
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import LojaTopo from '../components/LojaTopo';
 import StoreStatusBanner, { storeIsClosed } from '../components/StoreStatusBanner';
 import ProdutoSheet from '../components/ProdutoSheet';
 import FooterTecnoDias from '../components/FooterTecnoDias';
-import AtalhoPontos from '../components/AtalhoPontos';
+import Foto from '../components/Foto';
+import { Bilhete, Estrela } from '../components/Icones';
 import { useLojaConfig } from '../LojaConfig';
+import { useFidelidade, validarCupom } from '../FidelidadeProvider';
+import { descontoDoCupom, faltaParaCupom, pontosDoPedido } from '../fidelidade';
 import { money } from '../escolhas';
 import { loja } from '../rotas';
-import { AVISO_BAIRRO_FORA, BAIRRO_FORA, corpoDoPedido, cortesias, faltaParaMinimo, parseTroco, problema } from '../sacola';
+import {
+  AVISO_BAIRRO_FORA, BAIRRO_FORA, corpoDoPedido, cortesias, faltaParaMinimo, formasDeReceber, MAXIMO_POR_ITEM, parseTroco, problema,
+} from '../sacola';
 import { formatarTelefone, problemaTelefone } from '../../lib/telefone';
 import { apagarDados, esquecerDados, ESQUECER_TEXTO, lerDados, salvarDados } from '../dadosCliente';
 import { guardarPedido } from '../pedidosDoAparelho';
@@ -32,11 +36,36 @@ function IconeLocal() {
   );
 }
 
-export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, clearCart }) {
+// O servidor diz se este telefone ainda pode usar o cupom, antes de enviar. Sem resposta (rede, limite
+// de tentativas), segue: o pedido confere de novo.
+function useRecusaDoCupom(cupom, subtotal, telefone) {
+  const [recusa, setRecusa] = useState({ chave: '', motivo: '' });
+  const telefoneOk = problemaTelefone(telefone) ? '' : telefone;
+  const chave = cupom && !faltaParaCupom(cupom, subtotal) ? [cupom.codigo, subtotal, telefoneOk].join('|') : '';
+  useEffect(() => {
+    if (!chave) return undefined;
+    let vivo = true;
+    const t = setTimeout(() => {
+      validarCupom({ codigo: cupom.codigo, subtotal, ...(telefoneOk ? { telefone: telefoneOk } : {}) })
+        .then(() => vivo && setRecusa({ chave, motivo: '' }))
+        .catch(e => vivo && setRecusa({ chave, motivo: e.status === 400 ? e.message : '' }));
+    }, 500);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [chave]); // eslint-disable-line react-hooks/exhaustive-deps
+  return chave && recusa.chave === chave ? recusa.motivo : '';
+}
+
+const nada = () => {};
+
+export default function SacolaPage({
+  cart, cartTotal, removeLine, replaceLine, clearCart, changeQuantity = nada, tipoInicial = null, onTipo = nada, rascunho = null,
+}) {
   const navigate = useNavigate();
   const config = useLojaConfig();
   const zones = config?.delivery_zones || [];
-  const entregaDisponivel = !!config?.delivery_enabled && zones.length > 0;
+  const { entrega: entregaDisponivel, retirada: retiradaDisponivel } = formasDeReceber(config);
+  const semFormas = !entregaDisponivel && !retiradaDisponivel;
+  const fid = useFidelidade();
   // Próximo pedido: vem preenchido com o que ficou salvo neste aparelho (tudo editável).
   const [salvo, setSalvo] = useState(() => lerDados());
   const [form, setForm] = useState(() => ({
@@ -44,7 +73,9 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
     address: '', complement: '', delivery_zone_id: '', payment_method: 'pix', change_for: '',
     ...(salvo || {}),
     ...(salvo?.customer_phone ? { customer_phone: formatarTelefone(salvo.customer_phone) } : {}),
+    ...(rascunho?.current || {}),
   }));
+  useEffect(() => { if (rascunho) rascunho.current = form; }, [form, rascunho]);
   // Erro do telefone embaixo do campo: só depois de sair dele ou de tentar enviar.
   const [conferirTelefone, setConferirTelefone] = useState(false);
   const campoTelefone = useRef(null);
@@ -62,27 +93,33 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
   // Padrão do design: Entrega, quando a loja entrega; senão, retirada no balcão.
   useEffect(() => {
     if (!escolheuTipo.current && config) {
-      const preferido = salvo?.delivery_type === 'retirada' ? 'retirada' : 'delivery';
+      const preferido = (tipoInicial || salvo?.delivery_type) === 'retirada' ? 'retirada' : 'delivery';
       setForm(prev => ({ ...prev, delivery_type: entregaDisponivel ? preferido : 'retirada' }));
     }
-  }, [config, entregaDisponivel, salvo]);
+  }, [config, entregaDisponivel, salvo, tipoInicial]);
 
-  useEffect(() => {
-    if (cart.length === 0 && !sent.current) navigate(loja());
-  }, [cart, navigate]);
-
-  const trocarTipo = (tipo) => { 
+  const trocarTipo = (tipo) => {
     escolheuTipo.current = true;
+    onTipo(tipo);
     setError('');
     setForm(prev => ({ ...prev, delivery_type: tipo,
       delivery_zone_id: prev.delivery_zone_id === BAIRRO_FORA ? '' : prev.delivery_zone_id }));
   };
-  const entrega = form.delivery_type === 'delivery';
+  // Só o que a loja faz agora vale, mesmo que a tela tenha ficado aberta de um dia para o outro.
+  const tipo = entregaDisponivel && retiradaDisponivel ? form.delivery_type : entregaDisponivel ? 'delivery' : 'retirada';
+  const entrega = tipo === 'delivery';
   const zone = zones.find(z => z.id === form.delivery_zone_id);
   const taxa = entrega && zone ? zone.fee : 0;
-  const total = cartTotal + taxa;
+  // Cupom e troca de pontos: prévia com a mesma conta do servidor, em centavos por item.
+  const { cupom, recompensa, conta } = fid;
+  const recusaCupom = useRecusaDoCupom(cupom, cartTotal, form.customer_phone);
+  const faltaCupom = cupom ? faltaParaCupom(cupom, cartTotal) : 0;
+  const desconto = cupom && !faltaCupom && !recusaCupom ? descontoDoCupom(cart, cupom.percentual) : 0;
+  const troca = recompensa ? Number(recompensa.dinheiro || 0) : 0;
+  const produtos = Math.round((cartTotal - desconto + troca) * 100) / 100;
+  const total = Math.round((produtos + taxa) * 100) / 100;
   const bairroFora = entrega && form.delivery_zone_id === BAIRRO_FORA;
-  const faltaMinimo = entrega ? faltaParaMinimo(config, cartTotal) : 0;
+  const faltaMinimo = entrega ? faltaParaMinimo(config, produtos) : 0;
   const pagaCom = form.payment_method === 'cash' ? parseTroco(form.change_for) : null;
   const trocoMaximo = entrega ? config?.delivery_max_change || 0 : 0;
   const fechada = storeIsClosed(config);
@@ -102,7 +139,9 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
 
   const confirmar = async (e) => {
     e.preventDefault();
-    const erro = problema(form, { zone, total, subtotal: cartTotal, config });
+    if (semFormas) return;
+    const pedido = { ...form, delivery_type: tipo };
+    const erro = problema(pedido, { zone, total, subtotal: produtos, config });
     if (erro) {
       setError(erro);
       if (problemaTelefone(form.customer_phone)) { setConferirTelefone(true); campoTelefone.current?.focus(); }
@@ -113,37 +152,54 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
     try {
       const res = await fetch(`${API}/api/public/pedido`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(corpoDoPedido(form, cart)),
+        headers: { 'Content-Type': 'application/json', ...(recompensa && fid.token ? { 'X-Loja-Token': fid.token } : {}) },
+        body: JSON.stringify(corpoDoPedido(pedido, cart, { cupom: desconto > 0 ? cupom : null, recompensa })),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || 'Não foi possível enviar o pedido. Tente de novo.');
+      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Não foi possível enviar o pedido. Tente de novo.');
       sent.current = true;
-      if (lembrar) salvarDados(form); else apagarDados();
+      if (lembrar) salvarDados(pedido); else apagarDados();
+      if (rascunho) rascunho.current = null;
+      fid.setCupom(null);
+      fid.setRecompensa(null);
       guardarPedido({ token: data.tracking_token, codigo: data.order_code });
       clearCart();
       navigate(loja(`/confirmacao/${data.tracking_token}`));
     } catch (err) {
       setError(err.message);
+      if (recompensa) fid.recarregarConta(); // saldo mudou ou a sessão venceu
     } finally {
       setSending(false);
     }
   };
 
-  if (cart.length === 0) return null;
+  if (cart.length === 0) {
+    if (sent.current) return null;
+    return (
+      <main className="loja-sacola" data-testid="sacola-vazia">
+        <h1 className="loja-titulo loja-sacola-titulo">Sacola</h1>
+        <div className="loja-vazio">
+          <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="var(--loja-destaque)" strokeWidth="1.6"
+            strokeLinejoin="round" aria-hidden="true"><path d="M5 8h14l1 13H4zM8.5 8a3.5 3.5 0 017 0" /></svg>
+          <p>{recompensa ? `Sua troca (${recompensa.nome}) está separada. Escolha pelo menos um item pago para levar junto.` : 'Sua sacola está vazia.'}</p>
+          <button type="button" className="loja-botao" onClick={() => navigate(loja('/cardapio'))} data-testid="ver-cardapio">Ver o cardápio</button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <>
     <form onSubmit={confirmar} className="loja-sacola" noValidate>
-      <LojaTopo titulo="Sua sacola" onVoltar={() => navigate(loja())} />
+      <h1 className="loja-titulo loja-sacola-titulo">Sacola</h1>
       <StoreStatusBanner config={config} />
 
       <section className="loja-sacola-itens" aria-label="Itens da sacola">
         {cart.map(item => (
           <div key={item.key} className="loja-sacola-item" data-testid={`cart-item-${item.product_id}`}>
-            <div className="loja-sacola-qtd" aria-label={`${item.quantity} unidade(s)`}>{item.quantity}×</div>
+            <Foto url={item.image_url} className="loja-sacola-foto" logo={40} />
             <div className="loja-sacola-item-info">
-              <div className="loja-sacola-item-nome">{item.name}</div>
+              <div className="loja-sacola-item-nome"><span className="loja-so-leitor">{item.quantity}×</span>{item.name}</div>
               {item.option_names?.length > 0 && (
                 <div className="loja-sacola-item-opcoes">{item.option_names.join(' · ')}</div>
               )}
@@ -156,10 +212,34 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
                 <button type="button" className="loja-link loja-link-suave" onClick={() => removeLine(item.key)}
                   data-testid={`remove-${item.product_id}`}>Remover</button>
               </div>
+              <div className="loja-sacola-item-pe">
+                <span className="loja-sacola-item-preco">{money(item.price * item.quantity)}</span>
+                <span className="loja-qtd loja-qtd-caixa">
+                  <button type="button" onClick={() => changeQuantity(item.key, -1)} data-testid={`menos-${item.product_id}`}
+                    aria-label={item.quantity === 1 ? `Remover ${item.name}` : `Diminuir ${item.name}`}>−</button>
+                  <span aria-live="polite">{item.quantity}</span>
+                  <button type="button" onClick={() => changeQuantity(item.key, 1)} disabled={item.quantity >= MAXIMO_POR_ITEM}
+                    aria-label={`Aumentar ${item.name}`} data-testid={`mais-${item.product_id}`}>+</button>
+                </span>
+              </div>
             </div>
-            <div className="loja-sacola-item-preco">{money(item.price * item.quantity)}</div>
           </div>
         ))}
+
+        {recompensa && (
+          <div className="loja-sacola-item" data-testid="troca-na-sacola">
+            <Foto url={recompensa.image_url} className="loja-sacola-foto" logo={40} />
+            <div className="loja-sacola-item-info">
+              <div className="loja-sacola-item-nome">{recompensa.nome}</div>
+              <div className="loja-sacola-item-opcoes">Troca: {recompensa.pontos} pontos</div>
+              <div className="loja-sacola-item-pe">
+                <span className="loja-sacola-item-preco">{troca > 0 ? money(troca) : 'Grátis'}</span>
+                <button type="button" className="loja-link loja-link-suave" onClick={() => fid.setRecompensa(null)}
+                  data-testid="tirar-troca">Remover</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {cortesias(cart).map(c => (
           <div key={c.nome} className="loja-sacola-cortesia" data-testid="cortesia">
@@ -168,8 +248,35 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
           </div>
         ))}
 
-        <button type="button" className="loja-link loja-sacola-mais" onClick={() => navigate(loja())}
+        <button type="button" className="loja-link loja-sacola-mais" onClick={() => navigate(loja('/cardapio'))}
           data-testid="add-more">+ Adicionar mais itens</button>
+
+        {fid.cupons_ativo && (
+          <button type="button" className="loja-sacola-cupom" onClick={() => navigate(loja('/cupons'))} data-testid="sacola-cupom">
+            <Bilhete />
+            <span>
+              <strong>{cupom ? `Cupom ${cupom.codigo}` : 'Tem cupom?'}</strong>
+              <span>{!cupom ? 'Escolha um para este pedido'
+                : faltaCupom > 0 ? `Faltam ${money(faltaCupom)} para valer`
+                  : recusaCupom || (desconto > 0 ? `Você economiza ${money(desconto)}` : 'Não vale para itens em promoção')}</span>
+            </span>
+            <em>{cupom ? 'Mudar' : 'Ver'}</em>
+          </button>
+        )}
+        {cupom && (
+          <button type="button" className="loja-link loja-link-suave loja-esquecer" onClick={() => fid.setCupom(null)}
+            data-testid="tirar-cupom">Tirar o cupom</button>
+        )}
+        {fid.pontos_ativo && (
+          <button type="button" className="loja-sacola-pontos" onClick={() => navigate(loja('/pontos'))} data-testid="pontos-sacola">
+            <Estrela />
+            <span>
+              <strong>{recompensa ? `${recompensa.pontos} pontos usados` : 'Use seus pontos'}</strong>
+              <span>{conta ? `Saldo: ${conta.saldo - (recompensa?.pontos || 0)} pontos` : 'Entre na sua conta para trocar'}</span>
+            </span>
+            <em>{conta ? 'Trocar' : 'Entrar'}</em>
+          </button>
+        )}
       </section>
 
       <section className="loja-sacola-secao">
@@ -182,7 +289,9 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
             onBlur={() => { if (form.customer_phone) setConferirTelefone(true); }} data-testid="input-phone" />
         </label>
         {erroTelefone && <p id="telefone-erro" className="loja-erro" data-testid="phone-error">{erroTelefone}</p>}
-        <p id="telefone-ajuda" className="loja-ajuda">Usamos só para falar sobre este pedido.</p>
+        <p id="telefone-ajuda" className="loja-ajuda">{fid.pontos_ativo || fid.cupons_ativo
+          ? 'Usamos só para falar sobre este pedido e para seus cupons e pontos.'
+          : 'Usamos só para falar sobre este pedido.'}</p>
         <label className="loja-campo">Nome
           <input className="loja-input" autoComplete="name" placeholder="Seu nome"
             value={form.customer_name} onChange={e => set('customer_name', e.target.value)} data-testid="input-name" />
@@ -200,19 +309,24 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
       </section>
 
       <section className="loja-sacola-secao">
-        <h2 className="loja-h2">{entregaDisponivel ? 'Como você quer receber?' : 'Retirada no balcão'}</h2>
-        {entregaDisponivel && (
+        <h2 className="loja-h2">{semFormas ? 'Entrega e retirada' : !entregaDisponivel ? 'Retirada no balcão' : retiradaDisponivel ? 'Como você quer receber?' : 'Entrega'}</h2>
+        {entregaDisponivel && !retiradaDisponivel && <p className="loja-ajuda" data-testid="so-entrega">Agora estamos só com entrega, sem retirada no balcão.</p>}
+        {entregaDisponivel && retiradaDisponivel && (
           <div className="loja-tipo" role="radiogroup" aria-label="Como você quer receber?">
-            {[['delivery', 'Entrega'], ['retirada', 'Retirada']].map(([tipo, nome]) => (
-              <label key={tipo} className={form.delivery_type === tipo ? 'marcada' : ''}>
-                <input type="radio" name="tipo" checked={form.delivery_type === tipo} onChange={() => trocarTipo(tipo)}
-                  data-testid={`delivery-${tipo}`} />
+            {[['delivery', 'Entrega'], ['retirada', 'Retirada']].map(([id, nome]) => (
+              <label key={id} className={tipo === id ? 'marcada' : ''}>
+                <input type="radio" name="tipo" checked={tipo === id} onChange={() => trocarTipo(id)}
+                  data-testid={`delivery-${id}`} />
                 {nome}
               </label>
             ))}
           </div>
         )}
-        {cartaoEndereco ? (
+        {semFormas ? (
+          <div className="loja-sacola-aviso" role="status" data-testid="sem-formas">
+            <p><strong>Agora não estamos com entrega nem com retirada.</strong> Sua sacola continua aqui: tente de novo mais tarde.</p>
+          </div>
+        ) : cartaoEndereco ? (
           <div className="loja-sacola-cartao" data-testid="endereco-salvo">
             <IconeLocal />
             <div>
@@ -238,9 +352,11 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
             </label>
             {bairroFora && (
               <div className="loja-sacola-aviso" role="status" data-testid="bairro-fora">
-                <p><strong>{AVISO_BAIRRO_FORA}.</strong> Você pode retirar o pedido no balcão.</p>
-                <button type="button" className="loja-link" onClick={() => trocarTipo('retirada')}
-                  data-testid="bairro-fora-retirada">Retirar no balcão</button>
+                <p><strong>{AVISO_BAIRRO_FORA}.</strong>{retiradaDisponivel && ' Você pode retirar o pedido no balcão.'}</p>
+                {retiradaDisponivel && (
+                  <button type="button" className="loja-link" onClick={() => trocarTipo('retirada')}
+                    data-testid="bairro-fora-retirada">Retirar no balcão</button>
+                )}
               </div>
             )}
           </>
@@ -273,7 +389,7 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
         )}
       </section>
 
-      <fieldset className="loja-sacola-secao loja-sacola-pagamento">
+      {!semFormas && <fieldset className="loja-sacola-secao loja-sacola-pagamento">
         <legend className="loja-h2">{entrega ? 'Pagamento na entrega' : 'Pagamento na retirada'}</legend>
         {PAGAMENTOS.map(m => (
           <label key={m.key} className="loja-opcao">
@@ -292,27 +408,35 @@ export default function SacolaPage({ cart, cartTotal, removeLine, replaceLine, c
             </span>
           </label>
         )}
-      </fieldset>
+      </fieldset>}
 
       <section className="loja-sacola-totais" aria-label="Resumo">
-        <div><span>Subtotal</span><span>{money(cartTotal)}</span></div>
+        <div><span>Itens</span><span>{money(cartTotal + troca)}</span></div>
+        {desconto > 0 && (
+          <div className="loja-sacola-desconto"><span>Cupom {cupom.codigo}</span><span data-testid="desconto">− {money(desconto)}</span></div>
+        )}
         {entrega && (
           <div><span>Taxa de entrega{zone ? ` (${zone.name})` : ''}</span>
             <span>{zone ? money(taxa) : bairroFora ? 'não atendido' : 'escolha o bairro'}</span></div>
         )}
         <div className="loja-sacola-linha" />
         <div className="loja-sacola-total"><span>Total</span><span data-testid="total">{money(total)}</span></div>
-        <AtalhoPontos variante="sacola" />
+        {fid.pontos_ativo && (
+          <strong data-testid="rende">Este pedido rende {pontosDoPedido(produtos, fid.pontos_por_real)} pontos{conta ? '' : ' para quem tem conta'}</strong>
+        )}
+        {(desconto > 0 || recompensa) && (
+          <p className="loja-ajuda" data-testid="aviso-valor">O valor final é o que aparece no pedido confirmado.
+            {recompensa && conta && ` A troca vale com o telefone da conta (${conta.telefone_mascarado}).`}</p>
+        )}
       </section>
 
-      <FooterTecnoDias />
-
-      <div className="loja-barra-fixa loja-sacola-barra">
+      <div className="loja-sacola-enviar">
         {error && <p className="loja-erro" role="alert" data-testid="order-error">{error}</p>}
-        <button type="submit" className="loja-botao-principal" disabled={sending || fechada} data-testid="submit-order">
-          {sending ? 'Enviando…' : fechada ? 'Loja fechada agora' : `Confirmar pedido · ${money(total)}`}
+        <button type="submit" className="loja-botao-principal" disabled={sending || fechada || semFormas} data-testid="submit-order">
+          {sending ? 'Enviando…' : fechada ? 'Loja fechada agora' : semFormas ? 'Sem entrega nem retirada agora' : `Confirmar pedido · ${money(total)}`}
         </button>
       </div>
+      <FooterTecnoDias />
     </form>
 
       {editando && (

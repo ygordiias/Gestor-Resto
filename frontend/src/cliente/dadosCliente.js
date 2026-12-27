@@ -1,6 +1,7 @@
 // Dados do cliente guardados só neste aparelho (localStorage), para o próximo pedido vir preenchido.
 // Nada disso vai para o servidor além do próprio pedido.
 import { esquecerPedidos } from './pedidosDoAparelho';
+import { apagarSessao } from './sessaoPontos';
 
 // "Esquecer" apaga os dados pessoais e também os links dos pedidos (pedidosDoAparelho.js).
 export const ESQUECER_TEXTO = 'Esquecer meus dados e pedidos neste aparelho';
@@ -37,6 +38,7 @@ export function apagarDados() {
 
 export function esquecerDados() {
   esquecerPedidos();
+  apagarSessao(); // sai também da conta de pontos (FidelidadeProvider.js)
   apagarDados();
 }
 

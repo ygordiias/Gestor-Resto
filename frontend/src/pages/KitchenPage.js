@@ -19,6 +19,7 @@ import { batchItemFilter, batchTiming, byOldest, splitBatches } from '../lib/kit
 import BatchLines from '../components/BatchLines';
 import { OrderHeader } from '../components/OrderHeader';
 import { ConnectionIndicator } from '../components/ConnectionIndicator';
+import { AvisoReconectando } from '../components/AvisoReconectando';
 import { toast } from 'sonner';
 
 import ItemOptions from '../components/ItemOptions';
@@ -192,6 +193,7 @@ export default function KitchenPage() {
       }
 
       applyOrders(response.data);
+      return true;
     } catch (error) {
       console.error(
         'Erro ao carregar pedidos da cozinha:',
@@ -201,6 +203,7 @@ export default function KitchenPage() {
       if (mounted.current) {
         setLoading(false);
       }
+      return false; // useKdsLive: mostra "Reconectando" e tenta de novo
     }
   }, [applyOrders]);
 
@@ -697,6 +700,7 @@ export default function KitchenPage() {
         <div className="p-8 text-center text-xl">
           Carregando pedidos...
         </div>
+        <AvisoReconectando status={connection} />
       </Layout>
     );
   }
@@ -707,6 +711,7 @@ export default function KitchenPage() {
         className="space-y-4"
         data-testid="kitchen-page"
       >
+        <AvisoReconectando status={connection} />
 
         {/* INDICADORES */}
         <div className="grid grid-cols-3 gap-2 sm:gap-4">

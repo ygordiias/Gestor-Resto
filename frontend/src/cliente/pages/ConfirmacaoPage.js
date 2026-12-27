@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { CheckCircle, MessageCircle, Search } from 'lucide-react';
+import { MessageCircle, Search } from 'lucide-react';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 import { fetchPedido, PEDIDO_NAO_ENCONTRADO, statusLabel } from '../pedidoPublico';
 import { siteWhatsAppMessage, trackingLinkFromToken } from '../../lib/siteOrderLink';
 import { money } from '../escolhas';
 import { loja } from '../rotas';
 import LinkDoPedido from '../components/LinkDoPedido';
+import { CriarContaPontos } from '../components/ContaPontos';
+import { Certo } from '../components/Icones';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -62,22 +64,14 @@ export default function ConfirmacaoPage() {
 
   return (
     <>
-      <div className="px-4 py-8 text-center emaus-fade-in">
-        <div className="inline-flex items-center justify-center w-20 h-20 rounded-full mb-4"
-          style={{ background: 'rgba(74, 222, 128, 0.15)' }}>
-          <CheckCircle size={44} style={{ color: 'var(--emaus-success)' }} />
-        </div>
-        <h1 className="emaus-title text-2xl font-bold mb-1">Pedido Confirmado!</h1>
-        <p className="text-4xl font-bold my-3" style={{ color: 'var(--emaus-gold)' }}
-          data-testid="order-code">
-          {order.order_code}
-        </p>
-        <p className="text-sm" style={{ color: 'var(--emaus-text-muted)' }}>
-          Acompanhe pelo link abaixo ou pelo topo do cardápio, neste aparelho
-        </p>
-      </div>
+      <header className="loja-faixa loja-faixa-laranja loja-recebido">
+        <Certo t={44} />
+        <h1 className="loja-titulo">Paz! Pedido recebido.</h1>
+        <p className="loja-recebido-codigo" data-testid="order-code">{order.order_code}</p>
+        <p>Acompanhe pelo link abaixo ou pelo Início, neste aparelho.</p>
+      </header>
 
-      <div className="px-4 space-y-3">
+      <div className="px-4 pt-4 space-y-3">
         {/* Resumo */}
         <div className="rounded-xl p-4"
           style={{ background: 'var(--emaus-bg-card)', border: '1px solid var(--emaus-border)' }}>
@@ -96,6 +90,8 @@ export default function ConfirmacaoPage() {
             <span style={{ color: 'var(--emaus-gold)' }}>{money(order.total)}</span>
           </div>
         </div>
+
+        <CriarContaPontos trackingToken={codigo} />
 
         <LinkDoPedido link={trackingLinkFromToken(codigo)} />
 

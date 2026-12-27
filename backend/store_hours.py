@@ -3,7 +3,8 @@
 Guardado em settings {_id: "store_hours"} com `schedule` (1 = segunda ... 7 = domingo,
 cada dia {"open": "HH:MM", "close": "HH:MM"} ou None = fechado) e `closed_dates`
 (AAAA-MM-DD). Fechamento depois da meia-noite vale para a mesma noite
-(sexta 19:00 às 01:00 = aberto até 01:00 de sábado).
+(sexta 19:00 às 01:00 = aberto até 01:00 de sábado). `delivery_only_days` (1 a 7) são os
+dias em que a loja abre só para entrega: sem retirada e sem reserva pelo site.
 
 Compatibilidade (rollback): o mesmo horário é espelhado em settings
 {_id: "reservations"}, de onde a versão anterior lê. Enquanto "store_hours" não
@@ -19,13 +20,21 @@ LOOKAHEAD_DAYS = 14
 HoursError = reservations.ReservationError
 
 
+def _delivery_only_days(value) -> list:
+    if not isinstance(value, list) or any(isinstance(d, bool) or not isinstance(d, int) or not 1 <= d <= 7
+                                          for d in value):
+        raise HoursError("Dias só de delivery inválidos (use 1 = segunda a 7 = domingo)")
+    return sorted(set(value))
+
+
 def normalize(data: dict) -> dict:
-    """Valida e devolve {"schedule", "closed_dates"}; erro vira HoursError com mensagem para o usuário."""
+    """Valida e devolve {"schedule", "closed_dates", "delivery_only_days"}; erro vira HoursError com mensagem para o usuário."""
     if not isinstance(data, dict):
         raise HoursError("Dados inválidos")
     return {
         "schedule": reservations._schedule(data.get("schedule")),
         "closed_dates": reservations._closed_dates(data.get("closed_dates") or []),
+        "delivery_only_days": _delivery_only_days(data.get("delivery_only_days") or []),
     }
 
 
@@ -34,10 +43,11 @@ def from_docs(store_doc, reservations_doc) -> dict:
     for doc in (store_doc, reservations_doc):
         if doc and isinstance(doc.get("schedule"), dict):
             try:
-                return normalize({"schedule": doc["schedule"], "closed_dates": doc.get("closed_dates") or []})
+                return normalize({"schedule": doc["schedule"], "closed_dates": doc.get("closed_dates") or [],
+                                  "delivery_only_days": doc.get("delivery_only_days") or []})
             except HoursError:
                 continue
-    return {"schedule": {str(d): None for d in range(1, 8)}, "closed_dates": []}
+    return {"schedule": {str(d): None for d in range(1, 8)}, "closed_dates": [], "delivery_only_days": []}
 
 
 def is_configured(hours: dict) -> bool:
@@ -57,6 +67,21 @@ def _interval(hours: dict, night: date):
     if end <= start:
         end += timedelta(days=1)
     return start, end
+
+
+def delivery_only(hours: dict, now: datetime = None) -> bool:
+    """A noite atual é só de delivery? A madrugada conta como a noite em que abriu; com a
+    loja fechada, vale a próxima abertura (é para ela que o cliente está olhando o site)."""
+    days = hours.get("delivery_only_days") or []
+    if not days:
+        return False
+    now = (now or reservations.now_local()).astimezone(reservations.LOCAL_TZ)
+    for offset in range(-1, LOOKAHEAD_DAYS + 1):
+        night = now.date() + timedelta(days=offset)
+        span = _interval(hours, night)
+        if span and now < span[1]:
+            return night.isoweekday() in days
+    return now.isoweekday() in days  # sem horário configurado: o dia do calendário
 
 
 def _when(moment: datetime, now: datetime) -> str:

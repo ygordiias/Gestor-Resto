@@ -1,17 +1,17 @@
 // Permissão por aba (PR 3). A fonte é o backend (permissoes.py): o servidor manda em
 // `user.codigos` tudo o que a pessoa abre (modelo + liberados − retirados) e confere o
 // código em toda rota. Aqui ficam só as telas, o código de cada uma e a ordem do menu.
-import { ehAparelho, rotaDoSetor } from './aparelhos';
+import { ehAparelho, rotaDoSetor, telasDoSetor } from './aparelhos';
 
 // Telas do menu, na ordem em que aparecem. `codigos`: abre com QUALQUER um deles.
-// `rotas`: os endereços da tela (o primeiro é o do menu).
+// `rotas`: os endereços da tela (o primeiro é o do menu; /kds/* são os do aparelho fixo).
 export const TELAS = [
   { id: 'dashboard', nome: 'Dashboard', codigos: ['dashboard'], rotas: ['/dashboard'] },
   { id: 'mesas', nome: 'Mesas', codigos: ['mesas'], rotas: ['/tables', '/order/:tableId'] },
   { id: 'reservas', nome: 'Reservas', codigos: ['reservas'], rotas: ['/reservations'] },
-  { id: 'cozinha', nome: 'Cozinha', codigos: ['cozinha'], rotas: ['/kitchen'] },
-  { id: 'bar', nome: 'Bar', codigos: ['bar'], rotas: ['/bar'] },
-  { id: 'churrasqueira', nome: 'Churrasqueira', codigos: ['churrasqueira'], rotas: ['/grill'] },
+  { id: 'cozinha', nome: 'Cozinha', codigos: ['cozinha'], rotas: ['/kitchen', '/kds/kitchen'] },
+  { id: 'bar', nome: 'Bar', codigos: ['bar'], rotas: ['/bar', '/kds/bar'] },
+  { id: 'churrasqueira', nome: 'Churrasqueira', codigos: ['churrasqueira'], rotas: ['/grill', '/kds/grill'] },
   { id: 'caixa', nome: 'Caixa', codigos: ['caixa', 'pedidos_online'], rotas: ['/cashier'] },
   { id: 'cardapio', nome: 'Cardápio', codigos: ['cardapio'], rotas: ['/menu'] },
   { id: 'estoque', nome: 'Estoque', codigos: ['estoque'], rotas: ['/stock'] },
@@ -24,6 +24,7 @@ export const TELAS = [
   { id: 'notas', nome: 'Notas Fiscais', codigos: ['notas'], rotas: ['/invoices'] },
   { id: 'notas_historico', nome: 'Histórico de Notas', codigos: ['notas'], rotas: ['/invoices/history'] },
   { id: 'tarefas', nome: 'Tarefas', codigos: ['tarefas', 'tarefas_gerir'], rotas: ['/tasks'] },
+  { id: 'cartas', nome: 'Cartas EMAÚS', codigos: ['cartas'], rotas: ['/cartas'] },
   { id: 'atendimento', nome: 'Atendimento WhatsApp', codigos: ['atendimento'], rotas: ['/atendimento'] },
   { id: 'bot', nome: 'Bot EMAÚS', codigos: ['bot'], rotas: ['/bot'] },
   { id: 'fichas', nome: 'Fichas Tecnicas', codigos: ['fichas', 'fichas_editar'],
@@ -73,14 +74,16 @@ export function telaDoCaminho(caminho) {
 }
 
 export function podeAbrir(user, caminho) {
-  if (ehAparelho(user)) return caminho === rotaDoSetor(user.role);
+  if (ehAparelho(user)) return telasDoSetor(user.role).some((t) => t.rota === caminho);
   const tela = telaDoCaminho(caminho);
   return !!tela && tem(user, tela.codigos);
 }
 
 export function menuDe(user) {
   if (!user) return [];
-  if (ehAparelho(user)) return TELAS.filter((t) => t.rotas[0] === rotaDoSetor(user.role));
+  if (ehAparelho(user)) {
+    return telasDoSetor(user.role).map(({ nome, rota }) => ({ ...telaDoCaminho(rota), nome, rotas: [rota] }));
+  }
   const telas = TELAS.filter((t) => tem(user, t.codigos));
   // A tela de entrada do modelo vem primeiro (ex.: o caixa vê Caixa no topo).
   const inicio = telas.findIndex((t) => t.rotas[0] === TELA_INICIAL[user.role]);
