@@ -17,6 +17,8 @@ const erroDe = (err, padrao) => {
   return typeof d === 'string' ? d : padrao;
 };
 
+const dataHora = (iso) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
 // Aparelhos fixos (só superadmin): cadastra o tablet, mostra o código de ativação,
 // o último uso e desconecta na hora.
 export default function AparelhosPage() {
@@ -86,15 +88,17 @@ export default function AparelhosPage() {
   };
 
   const ativos = aparelhos.filter((a) => !a.revoked_at);
-  const desligados = aparelhos.filter((a) => a.revoked_at);
+  const desligados = aparelhos.filter((a) => a.revoked_at)
+    .sort((a, b) => String(b.revoked_at).localeCompare(String(a.revoked_at)));
 
   return (
     <Layout title="Aparelhos">
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground max-w-xl">
-            Tablet fixo da Cozinha, do Bar ou da Churrasqueira. Ele entra com um código, não vence e só
-            abre a tela do setor. Para ativar, abra <strong>/ativar</strong> no tablet.
+            Tablet ou computador fixo da Cozinha, do Bar ou da Churrasqueira. Ele entra com um código, não
+            vence e só abre as telas do setor. Para ativar, abra <strong>/ativar</strong> nele. O da Cozinha
+            abre duas janelas: <strong>/kds/kitchen</strong> e <strong>/kds/grill</strong>.
           </p>
           <Button onClick={() => setNovoAberto(true)} data-testid="aparelho-novo">
             <Plus className="h-4 w-4 mr-2" /> Novo aparelho
@@ -127,14 +131,14 @@ export default function AparelhosPage() {
                   <p className="text-sm text-muted-foreground" data-testid={`aparelho-uso-${a.id}`}>
                     Último uso: {haQuanto(a.last_used_at)}
                   </p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button variant="outline" size="sm" className="flex-1" onClick={() => gerarCodigo(a)}
                       data-testid={`aparelho-codigo-${a.id}`}>
                       <KeyRound className="h-4 w-4 mr-2" /> Código novo
                     </Button>
-                    <Button variant="outline" size="sm" className="text-destructive" onClick={() => setDesconectar(a)}
-                      title="Desconectar" aria-label={`Desconectar ${a.name}`} data-testid={`aparelho-desconectar-${a.id}`}>
-                      <MonitorX className="h-4 w-4" />
+                    <Button variant="destructive" size="sm" className="flex-1" onClick={() => setDesconectar(a)}
+                      aria-label={`Desconectar ${a.name}`} data-testid={`aparelho-desconectar-${a.id}`}>
+                      <MonitorX className="h-4 w-4 mr-2" /> Desconectar
                     </Button>
                   </div>
                 </CardContent>
@@ -144,11 +148,18 @@ export default function AparelhosPage() {
         )}
 
         {desligados.length > 0 && (
-          <details className="text-sm text-muted-foreground">
+          <details open className="text-sm text-muted-foreground" data-testid="aparelhos-desconectados">
             <summary className="cursor-pointer">Desconectados ({desligados.length})</summary>
-            <ul className="mt-2 space-y-1">
+            <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {desligados.map((a) => (
-                <li key={a.id}>{a.name} · {a.sector_label} · desconectado {haQuanto(a.revoked_at)}</li>
+                <li key={a.id} className="rounded-lg border p-3" data-testid={`aparelho-desligado-${a.id}`}>
+                  <p className="font-medium text-foreground">{a.name} · {a.sector_label}</p>
+                  <p>{a.activated_at
+                    ? `Ativado em ${dataHora(a.activated_at)}, com o código de ${a.activated_by_name || '?'}`
+                    : 'Nunca foi ativado'}</p>
+                  <p>Último uso: {a.last_used_at ? dataHora(a.last_used_at) : 'nunca'}</p>
+                  <p>Desconectado em {dataHora(a.revoked_at)} por {a.revoked_by_name || '?'}</p>
+                </li>
               ))}
             </ul>
           </details>
@@ -198,7 +209,8 @@ export default function AparelhosPage() {
         <DialogContent>
           <DialogHeader><DialogTitle>Desconectar {desconectar?.name}?</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">
-            O tablet sai na hora e não volta. Para usar de novo, cadastre outro aparelho.
+            A tela de <strong>{desconectar?.name}</strong> sai na hora e vai pedir um código novo. Para usar de
+            novo, cadastre outro aparelho. O registro fica em Desconectados.
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDesconectar(null)}>Voltar</Button>

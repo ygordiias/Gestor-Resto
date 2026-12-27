@@ -82,9 +82,14 @@ api.interceptors.response.use(
             return api(config);
           })
           .catch((refreshError) => {
-            // Só desloga se o servidor recusou a renovação; sem rede, mantém a tela.
-            if (refreshError?.response?.status === 401) goLogin();
-            return Promise.reject(error);
+            // Só desloga se o servidor recusou a renovação. Sem rede ou com o
+            // backend fora (502/503), quem chamou recebe esse erro, e não o 401:
+            // senão a tela que acabou de abrir entenderia "sessão inválida".
+            if (refreshError?.response?.status === 401) {
+              goLogin();
+              return Promise.reject(error);
+            }
+            return Promise.reject(refreshError);
           });
       }
       goLogin();
@@ -210,6 +215,10 @@ export const usersAPI = {
   delete: (id) => api.delete(`/users/${id}`),
   // "Desconectar telas": derruba todas as sessões do usuário.
   revokeSessions: (id) => api.post(`/users/${id}/revoke-sessions`),
+  // PR 3: mudanças de permissão da conta (quem, quando, antes e depois).
+  history: (id) => api.get(`/users/${id}/historico`),
+  // Áreas, códigos e modelos; `posso_liberar` = o que quem está logado pode marcar.
+  catalog: () => api.get('/permissoes/catalogo'),
 };
 
 // Aparelho fixo da Cozinha, do Bar e da Churrasqueira (backend: aparelhos.py).
@@ -220,6 +229,7 @@ export const devicesAPI = {
   newCode: (id) => api.post(`/devices/${id}/code`),
   revoke: (id) => api.delete(`/devices/${id}`),
   activate: (code) => api.post('/devices/activate', { code }),
+  leave: (pin, device_id) => api.post('/devices/sair', { pin, device_id }),
 };
 
 // Categories - with offline cache
@@ -411,6 +421,9 @@ export const deliveryZonesAPI = {
   // Entrega ligada, pedido mínimo e maior troco.
   getSettings: () => api.get('/delivery-settings'),
   saveSettings: (data) => api.put('/delivery-settings', data),
+  // PR 3: botão do Caixa (código entrega_ligar): só liga ou desliga, com registro.
+  setEnabled: (enabled) => api.put('/delivery-settings/ativa', { enabled }),
+  history: () => api.get('/delivery-settings/historico'),
 };
 
 export const promotionsAPI = {

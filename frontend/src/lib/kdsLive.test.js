@@ -1,7 +1,8 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConnectionIndicator, OFFLINE_RED_MS } from '../components/ConnectionIndicator';
-import { KDS_POLL_MS, useKdsLive } from './kdsLive';
+import { AvisoReconectando, ESPERA_AVISO_MS } from '../components/AvisoReconectando';
+import { KDS_POLL_MS, KDS_RETRY_MS, useKdsLive } from './kdsLive';
 
 // socketService falso: guarda os ouvintes para o teste disparar.
 jest.mock('./socket', () => {
@@ -101,4 +102,36 @@ describe('indicador', () => {
     act(() => jest.advanceTimersByTime(OFFLINE_RED_MS + 5000));
     expect(estado().dataset.state).toBe('offline-long');
   });
+});
+
+test('busca que falha conta como sem conexão, mesmo com o socket ligado, e tenta a cada 5 s até voltar', async () => {
+  let fora = true;
+  const pedidos = jest.fn(async () => !fora);
+  const visto = [];
+  act(() => root.render(<Painel refreshers={[pedidos, () => {}]} onStatus={(s) => visto.push(s)} />));
+  act(() => socketService.statusFns.forEach((fn) => fn({ connected: true, offlineSince: null })));
+  act(() => socketService.connectFns.forEach((fn) => fn()));
+  await flush(); await flush();
+  expect(visto.at(-1).connected).toBe(false);
+  expect(visto.at(-1).offlineSince).not.toBeNull();
+  act(() => jest.advanceTimersByTime(KDS_RETRY_MS));
+  await flush(); await flush();
+  expect(pedidos).toHaveBeenCalledTimes(2);
+  fora = false;
+  act(() => jest.advanceTimersByTime(KDS_RETRY_MS));
+  await flush(); await flush();
+  expect(pedidos).toHaveBeenCalledTimes(3);
+  expect(visto.at(-1).connected).toBe(true);
+});
+
+test('"Reconectando..." aparece em texto depois de 3 s e some ao voltar', () => {
+  const aviso = () => container.querySelector('[data-testid="kds-reconectando"]');
+  const desde = Date.now();
+  act(() => root.render(<AvisoReconectando status={{ connected: false, offlineSince: desde }} />));
+  expect(aviso()).toBeNull();
+  act(() => jest.advanceTimersByTime(ESPERA_AVISO_MS));
+  expect(aviso().textContent).toContain('Reconectando...');
+  expect(aviso().getAttribute('role')).toBe('alert');
+  act(() => root.render(<AvisoReconectando status={{ connected: true, offlineSince: null }} />));
+  expect(aviso()).toBeNull();
 });

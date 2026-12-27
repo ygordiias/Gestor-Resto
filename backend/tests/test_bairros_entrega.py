@@ -8,7 +8,8 @@ import pytest
 from _fake_mongo import FakeDB
 from _offline_app import call, server, token_for
 
-ADMIN = {"id": "u-admin", "name": "Admin Bia", "email": "admin@x", "role": "admin", "is_active": True}
+# PR 3: Configurações, entrega, bot e cadastro de mesas são do superadmin.
+ADMIN = {"id": "u-admin", "name": "Admin Bia", "email": "admin@x", "role": "superadmin", "is_active": True}
 CAIXA = {"id": "u-caixa", "name": "Caixa Ana", "email": "caixa@x", "role": "cashier", "is_active": True}
 IP = {"x-forwarded-for": "203.0.113.20"}
 
@@ -167,8 +168,9 @@ def test_regras_padrao_so_admin_e_sem_apagar_o_resto(db):
     assert admin("GET", "/api/delivery-settings")[1] == {"enabled": True, "min_order": 0.0, "max_change": 0.0}
     assert regras(min_order=30)[0] == 200
     assert regras(max_change=50)[1] == {"enabled": True, "min_order": 30.0, "max_change": 50.0}
-    for metodo in ("GET", "PUT"):
-        assert call(metodo, "/api/delivery-settings", token=token_for(CAIXA["id"]), body={})[0] == 403
+    # PR 3 (P2): o caixa vê o estado da entrega (para o botão de ligar/desligar), mas não muda as regras.
+    assert call("GET", "/api/delivery-settings", token=token_for(CAIXA["id"]))[0] == 200
+    assert call("PUT", "/api/delivery-settings", token=token_for(CAIXA["id"]), body={})[0] == 403
     assert regras(min_order=-1)[0] == 400 and regras(enabled="sim")[0] == 400
 
 

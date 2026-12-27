@@ -57,7 +57,8 @@ test('formatPhone', () => {
   expect(formatPhone('1699990000')).toBe('(16) 9999-0000');
 });
 
-test('lista com quem espera, aviso de desligado e simulação para admin', async () => {
+test('lista com quem espera, aviso de desligado e simulação para quem tem o Bot', async () => {
+  global.__user = { id: 'u-admin', role: 'superadmin' }; // PR 3: simulação = código bot (superadmin)
   await act(async () => root.render(<WhatsAppPage />));
   expect(q('whatsapp-desligado').textContent).toContain('Use a simulação');
   expect(q('whatsapp-aguardando').textContent).toBe('1 esperando atendente');
@@ -86,8 +87,14 @@ test('fora da janela de 24 h: resposta bloqueada com aviso', async () => {
 });
 
 test('caixa não vê a simulação', async () => {
-  global.__user = { id: 'u-caixa', role: 'cashier' };
+  global.__user = { id: 'u-caixa', role: 'cashier', codigos: ['caixa', 'atendimento'] };
   await act(async () => root.render(<WhatsAppPage />));
   expect(q('whatsapp-simular')).toBeNull();
   expect(q('whatsapp-desligado').textContent).not.toContain('simulação');
+});
+
+test('gerente também não vê a simulação (Bot só com o superadmin, PR 3)', async () => {
+  global.__user = { id: 'u-ana', role: 'admin', codigos: ['caixa', 'atendimento', 'dashboard', 'usuarios'] };
+  await act(async () => root.render(<WhatsAppPage />));
+  expect(q('whatsapp-simular')).toBeNull();
 });

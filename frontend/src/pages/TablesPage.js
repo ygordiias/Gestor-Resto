@@ -10,6 +10,7 @@ import { Label } from '../components/ui/label';
 import { tablesAPI, ordersAPI, reservationsAPI } from '../lib/api';
 import { cn, getTableStatusColor, getTableStatusLabel, formatCurrency } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import socketService from '../lib/socket';
 import { toast } from 'sonner';
 import {
@@ -53,9 +54,8 @@ export default function TablesPage() {
   const { user } = useAuth();
   const isMountedRef = useRef(true);
 
-  const canManage =
-    user?.role === 'admin' ||
-    user?.role === 'superadmin';
+  // Criar e excluir mesas: mesas_cadastro (PR 3, só o superadmin no modelo).
+  const canManage = tem(user, 'mesas_cadastro');
 
   const handleCreateTable = async () => {
     const num = parseInt(newTable.number);
@@ -553,9 +553,7 @@ export default function TablesPage() {
                     {/* Botão de solicitar limpeza para mesas disponíveis */}
                     {table.status === 'available' &&
                       (
-                        user?.role === 'waiter' ||
-                        user?.role === 'admin' ||
-                        user?.role === 'superadmin'
+                        tem(user, 'mesas')
                       ) && (
                         <Button
                           variant="outline"
@@ -729,7 +727,7 @@ export default function TablesPage() {
           onOpenChange={(open) => { if (!open) setMoveTable(null); }}
           table={moveTable}
           tables={tables}
-          canMerge={['admin', 'superadmin', 'cashier'].includes(user?.role)}
+          canMerge={tem(user, 'caixa')}
           onDone={() => fetchData()}
         />
 

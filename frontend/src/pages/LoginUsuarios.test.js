@@ -18,6 +18,8 @@ jest.mock('../lib/api', () => ({
     getAll: () => Promise.resolve({ data: mockUsuarios }),
     create: (d) => { mockCriados.push(d); return Promise.resolve({ data: d }); },
     update: () => Promise.resolve({}),
+    catalog: () => Promise.resolve({ data: { areas: [], codigos: [], modelos: [], posso_liberar: [],
+      posso_dar_cargo: mockEu?.role !== 'admin' } }), // PR 3: só o superadmin dá cargo
   },
   authorizationAPI: {},
 }));

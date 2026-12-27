@@ -34,6 +34,8 @@ python backend/scripts/exportar_openapi.py
 
 O **superadmin passa em todas**. As regras são aplicadas no backend; o frontend só esconde telas.
 
+> **Desde o PR 3 (permissões por tela):** quem decide é o código da tela, não o perfil. A tabela que vale é `backend/rotas_permissoes.py` (rota → códigos), conferida a cada pedido. A coluna "Permissão" abaixo mostra o perfil de cada rota antes do PR 3; a diferença é que o gerente (`admin`) não tem mais Configurações, Financeiro, Exportar, Bot, cadastro de mesas e Aparelhos. Veja [arquitetura.md](arquitetura.md#permissões-códigos-por-tela-modelos-e-cargo).
+
 ## Sistema
 
 | Método | Rota | Permissão | Descrição |
@@ -74,7 +76,9 @@ O commit vem de `RENDER_GIT_COMMIT` (o Render define em cada deploy), depois de 
 | POST | `/api/security-alerts/seen` | superadmin | Marca os avisos como vistos |
 | GET | `/api/users` | admin | Lista contas (sem senha nem PIN; admins trazem `has_pin`) |
 | POST | `/api/users` | admin | Cria conta com `username` (ex.: `ana.emaus`: letras, números e pontos, 3 a 40) e/ou `email`; pelo menos um dos dois. 409 se já usado. Senha com pelo menos 8 caracteres. Só superadmin cria superadmin |
-| PUT | `/api/users/{id}` | admin | Altera só `name`, `username`, `email`, `role`, `password`, `is_active`. `username` ou `email` vazio (`null`) apaga, mas a conta fica com pelo menos um. Ninguém muda o próprio perfil nem se desativa. Só superadmin mexe em superadmin |
+| PUT | `/api/users/{id}` | `usuarios` | Altera só `name`, `username`, `email`, `role` (modelo), `liberados`, `retirados`, `password`, `is_active`. Trocar o modelo sem mandar os ajustes zera os ajustes. `username` ou `email` vazio (`null`) apaga, mas a conta fica com pelo menos um. Ninguém muda as próprias telas nem se desativa. O gerente só mexe em contas e modelos da equipe e só em códigos de Salão, Caixa e Produção (403 com o motivo). Mudança de permissão vai para o histórico e derruba o tempo real da pessoa |
+| GET | `/api/users/{id}/historico` | `usuarios` | Últimas 30 mudanças de permissão: `acao`, `por_name`, `em`, `antes` e `depois` (`role`, `liberados`, `retirados`, `codigos`) |
+| GET | `/api/permissoes/catalogo` | `usuarios` | Áreas, códigos e modelos para a tela de usuário; `posso_liberar` (o que quem está logado pode marcar) e `posso_dar_cargo` |
 | DELETE | `/api/users/{id}` | admin | **Desativa** a conta (não apaga), para preservar o histórico |
 | POST | `/api/users/{id}/revoke-sessions` | admin | "Desconectar telas": derruba todas as sessões e conexões em tempo real do usuário. Trocar a senha pelo `PUT` faz o mesmo |
 
@@ -82,17 +86,18 @@ Não existe cadastro público.
 
 ## Aparelhos
 
-Tablet fixo da Cozinha, do Bar ou da Churrasqueira, sem login de pessoa (`backend/aparelhos.py`). O token do aparelho tem `sub` `device:<id>` e só abre `GET /api/auth/me`, `GET /api/orders/open`, `PUT /api/orders/{id}/item/{item_id}/status`, a confirmação de observação, `GET /api/integrations/nostfood/kds/cancelados` e a confirmação de cancelado. Qualquer outra rota responde 403 "Este aparelho só abre a tela do setor".
+Tablet fixo da Cozinha, do Bar ou da Churrasqueira, sem login de pessoa (`backend/aparelhos.py`). O token do aparelho tem `sub` `device:<id>` e só abre `GET /api/auth/me`, `GET /api/orders/open`, `PUT /api/orders/{id}/item/{item_id}/status`, a confirmação de observação, `GET /api/integrations/nostfood/kds/cancelados`, a confirmação de cancelado e `POST /api/devices/sair`. Qualquer outra rota responde 403 "Este aparelho só abre a tela do setor".
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
-| GET | `/api/devices` | superadmin | Aparelhos com setor, último uso, se espera ativar e se foi desconectado |
+| GET | `/api/devices` | superadmin | Aparelhos com setor, último uso, se espera ativar, quem gerou o código usado (`activated_by_name`) e, nos desconectados, quando e por quem (`revoked_at`, `revoked_by_name`) |
 | POST | `/api/devices` | superadmin | `{name, sector}` (`kitchen`, `bar` ou `grill`) → aparelho e `code` (só agora), que vale 10 minutos e uma vez |
 | POST | `/api/devices/{id}/code` | superadmin | Código novo para o mesmo aparelho. Derruba a sessão atual. 409 se desconectado |
-| DELETE | `/api/devices/{id}` | superadmin | Desconecta na hora: token, renovação e tempo real. Não tem volta |
+| DELETE | `/api/devices/{id}` | superadmin | Desconecta na hora: token, renovação e tempo real. Não tem volta. O registro fica como histórico |
+| POST | `/api/devices/sair` | o próprio aparelho | `{pin, device_id}`: sai com o PIN de um admin ou superadmin. Mesmo limite de erros das outras autorizações (5 erros, 5 minutos). 403 se nenhum PIN foi criado |
 | POST | `/api/devices/activate` | público | `{code}` (traço e maiúsculas não importam) → mesma resposta do login, com `user.is_device`. 401 se inválido, usado ou vencido; mesmo limite de tentativas do login (429) |
 
-A sessão do aparelho se renova como a das pessoas, mas não vence parada.
+A sessão do aparelho se renova como a das pessoas, mas não vence parada. O token de renovação imediatamente anterior continua aceito até o aparelho usar o token novo pela primeira vez, ou por no máximo 24 h depois da troca, o que vier primeiro (nas pessoas, 1 minuto): o backend pode cair logo depois da troca. O aparelho do setor Cozinha abre duas telas, `/kds/kitchen` e `/kds/grill`, com a mesma sessão; o do Bar abre `/kds/bar`. Passo a passo em [kds-aparelho-fixo.md](kds-aparelho-fixo.md).
 
 ## Cardápio
 
@@ -152,11 +157,11 @@ A sessão do aparelho se renova como a das pessoas, mas não vence parada.
 | POST | `/api/orders/{id}/close` | caixa | `{payments: [{method, amount}]}`. Fecha a comanda do salão e o **pedido do próprio site** (`origin: web`; exige caixa aberto, 409 sem ele) (veja [regras-de-negocio.md](regras-de-negocio.md#fechamento-da-comanda)) |
 | POST | `/api/orders/{id}/delivery/dispatch` | caixa | "Saiu para entrega" do pedido do site. Em dinheiro, tira o troco da gaveta; nas outras formas só registra a saída |
 | POST | `/api/orders/{id}/delivery/return` | caixa | "Motoboy voltou": recebe e fecha o pedido. `{method}` opcional, se o cliente pagou de outra forma. O valor é sempre calculado no servidor |
-| GET | `/api/deliveries/settlement` | caixa | Entregas do site: para sair, na rua, falta receber e recebido no caixa aberto, por forma (voucher por bandeira) |
+| GET | `/api/deliveries/settlement` | código `caixa` | Entregas do site: para sair, na rua, falta receber e recebido no caixa aberto, por forma (voucher por bandeira) |
 | POST | `/api/orders/online` | caixa | Lança pedido do iFood, 99Food ou outro: `{platform, external_order_number, delivery_type, items}` |
 | POST | `/api/orders/{id}/complete-online` | caixa | Finaliza pedido de plataforma sem pagamento no caixa (aguardando repasse). Pedido do próprio site: 409, use `close` |
 
-Para admin e caixa, o pedido do site traz `charge: {text, amount, collect}`: o aviso de cobrança pronto, calculado no servidor (`backend/cobranca.py`).
+Para quem tem o código `caixa` ou `pedidos_online`, o pedido do site traz `charge: {text, amount, collect}`: o aviso de cobrança pronto, calculado no servidor (`backend/cobranca.py`).
 
 Formas de pagamento aceitas: `cash`, `pix`, `credit`, `debit`, `voucher` e `card` (só para histórico antigo).
 
@@ -274,6 +279,10 @@ O fechamento do caixa (`/api/cash-register/preview` e `/close`) traz `site_sales
 | POST | `/api/delivery-zones` | admin | Cria `{name, fee, is_active?}`. 409 "Esse bairro já está cadastrado" (sem acento e caixa) |
 | PUT | `/api/delivery-zones/{id}` | admin | Altera nome, taxa ou situação (campos não enviados ficam). Pedidos antigos não mudam |
 | DELETE | `/api/delivery-zones/{id}` | admin | Exclui o bairro. Pedidos antigos guardam cópia do bairro e da taxa |
+| GET | `/api/delivery-settings` | `configuracoes`, `entrega_ligar` | Entrega ligada, pedido mínimo e maior troco |
+| PUT | `/api/delivery-settings` | `configuracoes` | Salva as regras da entrega. Ligar ou desligar por aqui também vai para o registro |
+| PUT | `/api/delivery-settings/ativa` | `configuracoes`, `entrega_ligar` | Botão do Caixa: só `{enabled: true\|false}` (qualquer outro campo: 400). Grava em `delivery_audit` quem ligou ou desligou, quando e de que tela |
+| GET | `/api/delivery-settings/historico` | `configuracoes`, `entrega_ligar` | Últimas 20 vezes que a entrega foi ligada ou desligada |
 
 ## Reservas
 
@@ -297,7 +306,7 @@ Fonte: `reservations.py`, `server.py` (`/api/reservations`, `/api/public/reserva
 ## Cartas aos de EMAÚS
 
 Fonte: `cartas_emaus.py`. 300 cartas, 1 drink por carta e por CPF, retirada de 25/12/2026 a 15/01/2027. Bônus do post feito na loja, com localização e marcação: 1 drink na hora por CPF, no mesmo prazo.
-Equipe: superadmin, admin, caixa, garçom e bar. Erros: `detail = {codigo, mensagem}`. Tablet fixo do Bar não acessa (só a tela do setor).
+Equipe: quem tem o código `cartas` (superadmin, gerente, caixa, garçom e bar). Linhas "admin": código `cartas_gerir`. Erros: `detail = {codigo, mensagem}`. Tablet fixo do Bar não acessa (só a tela do setor).
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
@@ -325,7 +334,7 @@ Contato: opcional, nunca impede o drink. Só é guardado com `aceita_contato: tr
 
 ## Fidelidade do site (cupons e pontos)
 
-Fonte: `fidelidade.py`. Nasce desligada (`settings/fidelidade`). Desligada, os campos `cupom` e `recompensa_id` do pedido são ignorados e nada muda. Sessão do cliente: cabeçalho `X-Loja-Token` (30 dias). Erros em português no `detail`; as rotas públicas têm limite por IP (429).
+Fonte: `fidelidade.py`. As rotas do Gestor pedem o código `configuracoes`. Nasce desligada (`settings/fidelidade`). Desligada, os campos `cupom` e `recompensa_id` do pedido são ignorados e nada muda. Sessão do cliente: cabeçalho `X-Loja-Token` (30 dias). Erros em português no `detail`; as rotas públicas têm limite por IP (429).
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|

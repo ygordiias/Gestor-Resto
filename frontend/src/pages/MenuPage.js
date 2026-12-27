@@ -22,6 +22,8 @@ import { DeleteReasonDialog, DeletedItemsList } from '../components/SoftDelete';
 import { COST_SOURCE_LABEL } from '../lib/cmv';
 import { cn, formatCurrency } from '../lib/utils';
 import { toast } from 'sonner';
+import PromotionsPanel from '../components/PromotionsPanel';
+import NostfoodPanel from '../components/NostfoodPanel';
 import { buildProductPayload, SELO_MAX } from '../lib/productForm';
 import { 
   Plus, 
@@ -354,12 +356,15 @@ export default function MenuPage() {
     <Layout title="Cardápio">
       <div className="space-y-6" data-testid="menu-page">
         <Tabs defaultValue="products">
-          <TabsList className="w-full sm:w-auto overflow-x-auto justify-start">
+          <TabsList className="w-full sm:w-auto h-auto flex-wrap justify-start">
             <TabsTrigger value="products">Produtos</TabsTrigger>
             <TabsTrigger value="categories">Categorias</TabsTrigger>
             <TabsTrigger value="deleted" data-testid="tab-deleted">
               Excluídos{deletedProducts.length ? ` (${deletedProducts.length})` : ''}
             </TabsTrigger>
+            {/* PR 3 (decisão 1): saíram de Configurações e vieram para o Cardápio. */}
+            <TabsTrigger value="promotions" data-testid="menu-tab-promotions">Promoções</TabsTrigger>
+            <TabsTrigger value="nostfood" data-testid="menu-tab-nostfood">Ligação NostFood</TabsTrigger>
           </TabsList>
 
           <TabsContent value="products" className="space-y-4">
@@ -680,6 +685,13 @@ export default function MenuPage() {
               onRestore={handleRestoreProduct}
               emptyText="Nenhum produto excluído."
             />
+          </TabsContent>
+          <TabsContent value="promotions">
+            <PromotionsPanel />
+          </TabsContent>
+
+          <TabsContent value="nostfood">
+            <NostfoodPanel parte="ligacao" />
           </TabsContent>
         </Tabs>
 

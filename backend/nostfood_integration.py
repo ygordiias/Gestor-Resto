@@ -34,6 +34,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Qu
 from pymongo.errors import DuplicateKeyError
 
 import kds_batches
+import permissoes
 import kds_cancel
 import order_numbers
 
@@ -69,7 +70,7 @@ except Exception:  # sem base de fusos no sistema: Brasil não tem horário de v
 # Preenchido por register(): o módulo server (lido sempre na hora da chamada,
 # para os testes poderem trocar server.db, server.sio etc.).
 S = None
-_state = {"indexes_ok": False, "poll_task": None, "last_poll_at": None,
+_state = {"indexes_ok": False, "poll_task": None, "http_client": None, "last_poll_at": None,
           "last_poll_result": None, "last_poll_error": None}
 _locks: dict = {}
 _background: set = set()
@@ -702,13 +703,32 @@ def _check_outbound(method: str, route: str, params: Optional[dict], body: Optio
         _block("NOSTFOOD_BASE_URL precisa ser https:// (a chave da API vai no cabeçalho)")
 
 
+def _http_client():
+    """Cliente único da NostFood: criado no startup, fechado no shutdown. Sem startup, na primeira chamada.
+
+    Criar um por chamada carrega de novo todos os certificados TLS (~0,7 MB), que ficam presos até o
+    coletor de lixo do Python passar."""
+    client = _state.get("http_client")
+    if client is None or client.is_closed:
+        import httpx
+        # follow_redirects=False: um redirecionamento nunca leva a chave para outro endereço.
+        client = _state["http_client"] = httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS, follow_redirects=False)
+    return client
+
+
+async def _close_http_client() -> None:
+    client = _state.get("http_client")
+    _state["http_client"] = None
+    if client is not None:
+        await client.aclose()
+
+
 async def _http_send(method: str, url: str, params: Optional[dict], body: Optional[dict], headers: dict) -> dict:
-    import httpx
-    # follow_redirects=False: um redirecionamento nunca leva a chave para outro endereço.
-    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS, follow_redirects=False) as client:
-        r = await client.request(method, url, params=params or None, json=body if body else None, headers=headers)
-        r.raise_for_status()
-        return r.json()
+    client = _http_client()
+    client.cookies.clear()  # como antes: nenhum cookie passa de uma chamada para a outra
+    r = await client.request(method, url, params=params or None, json=body if body else None, headers=headers)
+    r.raise_for_status()
+    return r.json()
 
 
 async def nostfood_request(method: str, route: str, params: Optional[dict] = None,
@@ -1123,6 +1143,8 @@ async def cancel_external(external_id, order_number, reason, origin) -> str:
     if order.get("status") == "cancelled":
         return "already_cancelled"
     if order.get("is_closed"):
+        if order.get("nostfood_cancelled_after_close"):
+            return "cancelled_after_close"  # já marcado e avisado: o polling passa aqui a cada ciclo
         await S.db.orders.update_one({"id": order["id"]}, {"$set": {
             "nostfood_status": "cancelado", "nostfood_cancelled_after_close": True,
             "nostfood_cancel_reason": reason}})
@@ -1378,7 +1400,6 @@ def _validate_station(body: dict) -> str:
 
 # Aviso de cancelamento no KDS: cozinha, bar e garçom recebem só o que a tela usa.
 # Sem telefone, endereço, troco, pagamento, valores nem dados da plataforma.
-FULL_ORDER_ROLES = {"superadmin", "admin", "cashier"}
 KDS_CANCELLED_ORDER_FIELDS = (
     "id", "status", "is_test", "table_number", "tab_number", "created_at",
     "order_number", "business_date", "order_code",
@@ -1656,8 +1677,8 @@ def build_router(require_role, UserRole) -> APIRouter:
             {"kds_ack_pending": True, "status": "cancelled", "cancelled_at": {"$gte": since}},
             {"kds_item_cancel_pending": True, "kds_item_cancel_at": {"$gte": since}},
         ]}, {"_id": 0}).sort([("created_at", 1), ("_id", 1)]).to_list(None)  # janela de horas: sem corte
-        if current_user.get("role") in FULL_ORDER_ROLES:
-            return rows  # admin e caixa: pedido completo
+        if permissoes.ve_dados_cliente(current_user):
+            return rows  # caixa e pedidos online: pedido completo
         return [kds_cancelled_view(o) for o in rows]
 
     @router.post("/pedidos/{order_id}/cancelamento/ciente")
@@ -1672,7 +1693,7 @@ def build_router(require_role, UserRole) -> APIRouter:
             await S.db.orders.update_one({"id": order_id}, {"$set": update})
         updated = await S.db.orders.find_one({"id": order_id}, {"_id": 0})
         await S.emit_staff("kds_cancelled", {"order_id": order_id})
-        if current_user.get("role") in FULL_ORDER_ROLES:
+        if permissoes.ve_dados_cliente(current_user):
             return updated
         return kds_cancelled_view(updated)
 
@@ -1710,6 +1731,7 @@ def register(api_router: APIRouter, app, server_module):
         await get_enabled_at()
         if not _api_key():
             logger.warning("[NOSTFOOD] NOSTFOOD_API_KEY ausente: polling e status de volta não funcionam")
+        _http_client()
         _state["poll_task"] = asyncio.create_task(_poll_loop())
         logger.info(f"[NOSTFOOD] integração ligada; polling a cada {poll_seconds()} s")
 
@@ -1717,6 +1739,7 @@ def register(api_router: APIRouter, app, server_module):
         task = _state.get("poll_task")
         if task:
             task.cancel()
+        await _close_http_client()
 
     app.add_event_handler("startup", _startup)
     app.add_event_handler("shutdown", _shutdown)

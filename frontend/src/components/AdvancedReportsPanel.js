@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import api from '../lib/api';
 import { toast } from 'sonner';
 import { CalendarDays, Download, Search, SlidersHorizontal } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 
 const brMoney = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v || 0));
 const today = () => new Date().toLocaleDateString('sv-SE', {timeZone:'America/Sao_Paulo'});
@@ -10,6 +12,9 @@ const safeCsv = (v) => { const raw = String(v ?? ''); const val = /^[\s]*[=+@-]/
 const getErr = e => typeof e?.response?.data?.detail === 'string' ? e.response.data.detail : 'Erro ao consultar os relatórios';
 
 export default function AdvancedReportsPanel() {
+  // Exportar é do superadmin (PR 3, P1). O CSV sai do navegador: só o botão some.
+  const { user } = useAuth();
+  const podeExportar = tem(user, 'exportar');
   const [filters, setFilters] = useState({start: monthStart(), end: today(), channel:'all', payment:'all', group_by:'day', search:''});
   const [metric, setMetric] = useState('gross_total');
   const [result, setResult] = useState(null);
@@ -63,7 +68,7 @@ export default function AdvancedReportsPanel() {
           ['Ticket médio',brMoney(summary.avg_ticket)], ['Presenciais sem conciliação',summary.unreconciled_local_orders],
         ].map(([label,value])=><div className="p-3 border rounded-lg" key={label}><div className="text-xs text-muted-foreground">{label}</div><div className="font-semibold text-lg mt-1 break-words">{value}</div></div>)}
       </div>
-      <div className="flex justify-between gap-2 flex-wrap items-center"><label className="text-sm">Tipo para destacar<select className="ml-2 border rounded p-2 bg-background" value={metric} onChange={e=>setMetric(e.target.value)}>{Object.entries(metricNames).map(([v,n])=><option value={v} key={v}>{n}</option>)}</select></label><button onClick={download} className="border rounded px-3 py-2 flex items-center gap-2 text-sm"><Download className="w-4 h-4"/> Exportar CSV</button></div>
+      <div className="flex justify-between gap-2 flex-wrap items-center"><label className="text-sm">Tipo para destacar<select className="ml-2 border rounded p-2 bg-background" value={metric} onChange={e=>setMetric(e.target.value)}>{Object.entries(metricNames).map(([v,n])=><option value={v} key={v}>{n}</option>)}</select></label>{podeExportar && <button onClick={download} className="border rounded px-3 py-2 flex items-center gap-2 text-sm" data-testid="advanced-export"><Download className="w-4 h-4"/> Exportar CSV</button>}</div>
       <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-muted/50"><tr>{['Período','Pedidos','Produtos','Taxa 10%','Total','Presencial','Online'].map(x=><th className="px-3 py-2 text-left whitespace-nowrap" key={x}>{x}</th>)}</tr></thead><tbody>{result.rows.length ? result.rows.map(row=><tr key={row.period} className="border-b"><td className="px-3 py-2">{row.period}</td><td className={`px-3 py-2 ${metric==='orders'?'font-bold':''}`}>{row.orders}</td><td className={`px-3 py-2 whitespace-nowrap ${metric==='product_sales'?'font-bold':''}`}>{brMoney(row.product_sales)}</td><td className={`px-3 py-2 whitespace-nowrap ${metric==='service_fee'?'font-bold':''}`}>{brMoney(row.service_fee)}</td><td className={`px-3 py-2 whitespace-nowrap ${metric==='gross_total'?'font-bold':''}`}>{brMoney(row.gross_total)}</td><td className={`px-3 py-2 whitespace-nowrap ${metric==='local_total'?'font-bold':''}`}>{brMoney(row.local_total)}</td><td className={`px-3 py-2 whitespace-nowrap ${metric==='online_total'?'font-bold':''}`}>{brMoney(row.online_total)}</td></tr>) : <tr><td className="p-4" colSpan={7}>Nenhum pedido encontrado para os filtros.</td></tr>}</tbody></table></div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div><h3 className="font-semibold mb-2">Produtos mais vendidos</h3><div className="overflow-x-auto max-h-72"><table className="w-full text-sm"><thead><tr className="border-b"><th className="text-left py-2">Produto</th><th className="text-right">Qtde.</th><th className="text-right">Valor</th></tr></thead><tbody>{result.top_products.map(p=><tr key={p.name} className="border-b"><td className="py-2">{p.name}</td><td className="text-right">{p.quantity}</td><td className="text-right whitespace-nowrap">{brMoney(p.revenue)}</td></tr>)}</tbody></table></div></div>

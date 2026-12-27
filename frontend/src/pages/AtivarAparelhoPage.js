@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -14,13 +14,14 @@ import { codigoCompleto, formatarCodigo, rotaDoSetor } from '../lib/aparelhos';
 export default function AtivarAparelhoPage() {
   const { ativarAparelho, user } = useAuth();
   const navigate = useNavigate();
+  const tela = useSearchParams()[0].get('tela'); // a tela em que esta janela estava
   const [codigo, setCodigo] = useState('');
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
 
   useEffect(() => {
-    if (user?.is_device) navigate(rotaDoSetor(user.role), { replace: true });
-  }, [user, navigate]);
+    if (user?.is_device) navigate(rotaDoSetor(user.role, tela), { replace: true });
+  }, [user, navigate, tela]);
 
   const enviar = async (e) => {
     e.preventDefault();
@@ -29,7 +30,7 @@ export default function AtivarAparelhoPage() {
     setErro('');
     try {
       const aparelho = await ativarAparelho(codigo);
-      navigate(rotaDoSetor(aparelho.role), { replace: true });
+      navigate(rotaDoSetor(aparelho.role, tela), { replace: true });
     } catch (err) {
       const detail = err?.response?.data?.detail;
       setErro(typeof detail === 'string' ? detail : 'Sem conexão. Confira a internet e tente de novo.');
@@ -67,6 +68,12 @@ export default function AtivarAparelhoPage() {
                 data-testid="ativar-codigo"
               />
             </div>
+            {user && !user.is_device && (
+              <p className="rounded border-2 border-amber-500 p-3 text-sm font-medium" role="alert" data-testid="ativar-aviso-sessao">
+                Atenção: {user.name} está usando o sistema neste navegador. Ativar aqui transforma o navegador
+                inteiro em tela de pedidos e tira {user.name} do sistema. Ative só no computador da cozinha ou do bar.
+              </p>
+            )}
             {erro && <p className="text-sm text-destructive" role="alert" data-testid="ativar-erro">{erro}</p>}
             <Button type="submit" className="w-full h-12" disabled={!codigoCompleto(codigo) || enviando} data-testid="ativar-enviar">
               {enviando ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Ativando...</> : 'Ativar'}

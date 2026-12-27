@@ -14,6 +14,7 @@ import {
   PIN_RE, abrirCriarPin, aoPedirCriarPin, ehAdmin, marcarPinObrigatorio, pinObrigatorio, semPin,
 } from '../lib/autorizacao';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import socketService from '../lib/socket';
 import { toast } from 'sonner';
 
@@ -104,7 +105,7 @@ const hora = (iso) => new Date(iso).toLocaleString('pt-BR', {
 // Avisos no alto de todas as telas (Layout): criar o PIN e, para o superadmin, aparelhos bloqueados.
 export default function PinAvisos() {
   const { user } = useAuth();
-  const superadmin = user?.role === 'superadmin';
+  const superadmin = tem(user, 'aparelhos'); // avisos de bloqueio: código Aparelhos
   const [bloqueios, setBloqueios] = useState([]);
 
   const carregar = useCallback(() => {

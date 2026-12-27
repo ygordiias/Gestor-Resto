@@ -9,6 +9,7 @@ import { Badge } from '../components/ui/badge';
 import api from '../lib/api';
 import socketService from '../lib/socket';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 
 const errorText = e => {
   const d = e?.response?.data?.detail;
@@ -40,7 +41,7 @@ export function ConversationBadges({ c }) {
 
 export default function WhatsAppPage() {
   const { user } = useAuth();
-  const isAdmin = ['admin', 'superadmin'].includes(user?.role);
+  const isAdmin = tem(user, 'bot'); // simulação do atendimento: código do Bot
   const [status, setStatus] = useState(null);
   const [conversas, setConversas] = useState([]);
   const [selecionada, setSelecionada] = useState(null);

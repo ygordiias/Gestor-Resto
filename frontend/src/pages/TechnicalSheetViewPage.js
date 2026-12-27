@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button';
 import { toast } from 'sonner';
 import { ArrowLeft, Pencil, Printer, Loader2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import { Logo } from '../components/Logo';
 import { fetchComSessao } from '../lib/api';
 
@@ -19,7 +20,7 @@ export default function TechnicalSheetViewPage() {
   const [sheet, setSheet] = useState(null);
   const [restaurant, setRestaurant] = useState(null);
   const [loading, setLoading] = useState(true);
-  const canEdit = ['superadmin', 'admin'].includes(user?.role);
+  const canEdit = tem(user, 'fichas_editar');
 
   useEffect(() => {
     const loads = [

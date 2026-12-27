@@ -37,92 +37,22 @@ import {
   Bot,
   MessageCircle,
   MonitorSmartphone,
+  Flame,
   Mail,
 } from 'lucide-react';
 
 import { Logo } from './Logo';
-import { SETORES, ehAparelho } from '../lib/aparelhos';
+import { ehAparelho } from '../lib/aparelhos';
+import { SairDoAparelho } from './SairDoAparelho';
+import { avisoItemPronto, menuDe } from '../lib/permissoes';
 
-const adminNavigation = [
-  { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-  { name: 'Mesas', href: '/tables', icon: UtensilsCrossed },
-  { name: 'Reservas', href: '/reservations', icon: CalendarDays },
-  { name: 'Cozinha', href: '/kitchen', icon: ChefHat },
-  { name: 'Bar', href: '/bar', icon: Wine },
-  { name: 'Caixa', href: '/cashier', icon: CreditCard },
-  { name: 'Cardápio', href: '/menu', icon: BookOpen },
-  { name: 'Estoque', href: '/stock', icon: Package },
-  { name: 'Produção', href: '/production', icon: Factory },
-  { name: 'CMV', href: '/cmv', icon: Calculator },
-  { name: 'Relatórios', href: '/reports', icon: BarChart3 },
-  { name: 'Financeiro', href: '/financeiro', icon: Wallet },
-  { name: 'Usuários', href: '/users', icon: Users },
-  { name: 'Notas Fiscais', href: '/invoices', icon: FileText },
-  { name: 'Histórico de Notas', href: '/invoices/history', icon: FileText },
-  { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
-  { name: 'Cartas EMAÚS', href: '/cartas', icon: Mail },
-  { name: 'Atendimento WhatsApp', href: '/atendimento', icon: MessageCircle },
-  { name: 'Bot EMAÚS', href: '/bot', icon: Bot },
-  {
-    name: 'Fichas Tecnicas',
-    href: '/technical-sheets',
-    icon: ClipboardList,
-  },
-  { name: 'Configurações', href: '/settings', icon: Settings },
-];
-
-const navigation = {
-  superadmin: adminNavigation,
-  admin: adminNavigation,
-
-  waiter: [
-    { name: 'Mesas', href: '/tables', icon: UtensilsCrossed },
-    { name: 'Reservas', href: '/reservations', icon: CalendarDays },
-    { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
-    { name: 'Cartas EMAÚS', href: '/cartas', icon: Mail },
-    {
-      name: 'Fichas Tecnicas',
-      href: '/technical-sheets',
-      icon: ClipboardList,
-    },
-  ],
-
-  cashier: [
-    { name: 'Caixa', href: '/cashier', icon: CreditCard },
-    { name: 'Atendimento WhatsApp', href: '/atendimento', icon: MessageCircle },
-    { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
-    { name: 'Cartas EMAÚS', href: '/cartas', icon: Mail },
-    { name: 'Histórico de Notas', href: '/invoices/history', icon: FileText },
-    { name: 'Mesas', href: '/tables', icon: UtensilsCrossed },
-    { name: 'Reservas', href: '/reservations', icon: CalendarDays },
-    { name: 'Notas Fiscais', href: '/invoices', icon: FileText },
-    {
-      name: 'Fichas Tecnicas',
-      href: '/technical-sheets',
-      icon: ClipboardList,
-    },
-  ],
-
-  kitchen: [
-    { name: 'Cozinha', href: '/kitchen', icon: ChefHat },
-    { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
-    {
-      name: 'Fichas Tecnicas',
-      href: '/technical-sheets',
-      icon: ClipboardList,
-    },
-  ],
-
-  bar: [
-    { name: 'Bar', href: '/bar', icon: Wine },
-    { name: 'Tarefas', href: '/tasks', icon: ClipboardList },
-    { name: 'Cartas EMAÚS', href: '/cartas', icon: Mail },
-    {
-      name: 'Fichas Tecnicas',
-      href: '/technical-sheets',
-      icon: ClipboardList,
-    },
-  ],
+// Ícone de cada tela do menu (a lista e os códigos ficam em lib/permissoes.js).
+const ICONES = {
+  dashboard: LayoutDashboard, mesas: UtensilsCrossed, reservas: CalendarDays, cozinha: ChefHat, bar: Wine,
+  churrasqueira: Flame, caixa: CreditCard, cardapio: BookOpen, estoque: Package, producao: Factory,
+  cmv: Calculator, relatorios: BarChart3, financeiro: Wallet, usuarios: Users, aparelhos: MonitorSmartphone,
+  notas: FileText, notas_historico: FileText, tarefas: ClipboardList, atendimento: MessageCircle, bot: Bot, cartas: Mail,
+  fichas: ClipboardList, configuracoes: Settings,
 };
 
 export default function Layout({ children, title }) {
@@ -145,14 +75,8 @@ export default function Layout({ children, title }) {
   const [notifications, setNotifications] = useState([]);
   const isMountedRef = useRef(true);
 
-  // Aparelho fixo (lib/aparelhos.js): só a tela do setor; o resto o backend recusa.
-  const userNavigation = ehAparelho(user)
-    ? SETORES.filter(s => s.value === user.role).map(s => ({ name: s.label, href: s.rota, icon: s.value === 'bar' ? Wine : ChefHat }))
-    : user?.role === 'superadmin'
-      ? [...adminNavigation.slice(0, adminNavigation.findIndex(i => i.href === '/users') + 1),
-         { name: 'Aparelhos', href: '/aparelhos', icon: MonitorSmartphone },
-         ...adminNavigation.slice(adminNavigation.findIndex(i => i.href === '/users') + 1)]
-      : navigation[user?.role] || [];
+  // Menu pelos códigos da pessoa (lib/permissoes.js); aparelho fixo: só as telas do setor.
+  const userNavigation = menuDe(user).map((t) => ({ name: t.nome, href: t.rotas[0], icon: ICONES[t.id] || BookOpen }));
 
   // WhatsApp (5B): conversas esperando atendente, no menu de admin e caixa.
   const seesWhatsapp = userNavigation.some(item => item.href === '/atendimento');
@@ -186,11 +110,7 @@ export default function Layout({ children, title }) {
     const handleWaiterNotification = (data) => {
       if (!isMountedRef.current) return;
 
-      if (
-        user?.role === 'waiter' ||
-        user?.role === 'admin' ||
-        user?.role === 'superadmin'
-      ) {
+      if (avisoItemPronto(user)) {
         playNotificationSound();
 
         const newNotification = {
@@ -224,7 +144,7 @@ export default function Layout({ children, title }) {
       isMountedRef.current = false;
       socketService.off('waiter_notification');
     };
-  }, [user?.role]);
+  }, [user]);
 
   const handleLogout = () => {
     socketService.disconnect();
@@ -321,7 +241,8 @@ export default function Layout({ children, title }) {
 
             </div>
 
-            {/* Aparelho fixo não sai sozinho: quem desconecta é o superadmin (Aparelhos). */}
+            {/* Aparelho fixo: só sai com o PIN de um administrador. */}
+            <SairDoAparelho />
             {!ehAparelho(user) && (
             <Button
               variant="outline"
@@ -472,6 +393,7 @@ export default function Layout({ children, title }) {
 
             </div>
 
+            <SairDoAparelho soIcone={sidebarCollapsed} />
             {!ehAparelho(user) && (
             <Button
               variant="outline"
@@ -533,11 +455,7 @@ export default function Layout({ children, title }) {
           </div>
 
           {/* Notificações */}
-          {(
-            user?.role === 'waiter' ||
-            user?.role === 'admin' ||
-            user?.role === 'superadmin'
-          ) && notifications.length > 0 && (
+          {avisoItemPronto(user) && notifications.length > 0 && (
 
             <div className="relative">
 

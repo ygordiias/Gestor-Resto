@@ -1,5 +1,5 @@
 // Carta aos de EMAÚS: tela da equipe (rota /cartas)
-// Props: api (instância axios, baseURL já com /api) e usuario (objeto com `role`).
+// Props: api (instância axios, baseURL já com /api) e usuario (com `role` e `codigos`).
 // Dependência extra: jsqr.
 //
 // Privacidade: CPF, telefone e nome ficam só na memória desta tela, durante o atendimento.
@@ -8,9 +8,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from "react-dom";
 import jsQR from "jsqr";
 import { MSG_INVALIDO, formatarTelefone, telefoneValido } from "../lib/telefone";
+import { tem } from "../lib/permissoes";
 
-const PERFIS_EQUIPE = ["superadmin", "admin", "cashier", "waiter", "bar"];
-const PERFIS_GERENTE = ["superadmin", "admin"];
 const TOTAL_PADRAO = 300;
 const ESPERA_MS = 15000;
 
@@ -1946,10 +1945,10 @@ function Contatos({ api, onFeito }) {
 /* ------------------------------------------------------------------ */
 
 export default function CartasPage({ api, usuario }) {
-  const perfil = usuario?.role;
-  const gerente = PERFIS_GERENTE.includes(perfil);
-  // Sem o perfil em mãos, quem decide é o servidor.
-  const permitido = !perfil || PERFIS_EQUIPE.includes(perfil);
+  // Anular, estornar e contatos: código cartas_gerir (lib/permissoes.js).
+  const gerente = tem(usuario, "cartas_gerir");
+  // Sem a conta em mãos, quem decide é o servidor.
+  const permitido = !usuario?.role || tem(usuario, "cartas");
   const [aba, setAba] = useState("ler");
   const [etapa, setEtapa] = useState("ler");
   const [resumo, setResumo] = useState(null);

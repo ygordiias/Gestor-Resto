@@ -75,6 +75,28 @@ def test_caixa_recebe_o_aviso_e_o_garcom_nao(db):  # noqa: F811
     assert "charge" not in db.orders.docs[0]
 
 
+@pytest.mark.parametrize("pessoa, ve_cobranca, ve_acerto", [
+    ({"role": "waiter", "liberados": ["caixa"]}, True, 200),
+    ({"role": "waiter", "liberados": ["pedidos_online"]}, True, 403),
+    ({"role": "cashier", "retirados": ["caixa"]}, True, 403),  # ainda tem pedidos_online
+    ({"role": "cashier", "retirados": ["caixa", "pedidos_online"]}, False, 403),
+    ({"role": "admin"}, True, 200), ({"role": "admin", "retirados": ["caixa", "pedidos_online"]}, False, 403),
+    ({"role": "kitchen"}, False, 403),
+])
+def test_cobranca_e_acerto_seguem_o_codigo_nao_o_cargo(db, pessoa, ve_cobranca, ve_acerto):  # noqa: F811
+    db.orders.docs[0].update(payment_method="credit", customer_name="Joana Prado", customer_phone="16988887777",
+                             address="Rua das Flores, 123")
+    db.users.docs.append({"id": "u-x", "name": "Xis", "email": "x@x", "is_active": True, **pessoa})
+    st, lista = call("GET", "/api/orders/open", token=token_for("u-x"))
+    assert st == 200 and ("charge" in lista[0]) is ve_cobranca and ("customer_phone" in lista[0]) is ve_cobranca
+    assert ("address" in lista[0]) is ve_cobranca and (lista[0]["customer_name"] == "Joana Prado") is ve_cobranca
+    assert call("GET", "/api/deliveries/settlement", token=token_for("u-x"))[0] == ve_acerto
+    # A mesma regra no tempo real: a sala da pessoa é a completa ou a restrita, nunca as duas.
+    salas = server.socket_rooms_for({"id": "u-x", **pessoa})
+    assert (server.SOCKET_PEDIDOS_COMPLETA in salas) is ve_cobranca
+    assert (server.SOCKET_PEDIDOS_RESTRITA in salas) is not ve_cobranca
+
+
 def test_acerto_do_motoboy_separa_cada_forma(db):  # noqa: F811
     db.orders.docs[:] = [
         pedido("a", payment_method="credit"), pedido("b", payment_method="cash", change_for=100),

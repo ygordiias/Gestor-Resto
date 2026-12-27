@@ -26,6 +26,9 @@ jest.mock('../components/ui/dialog', () => ({ Dialog: ({ open, children }) => (o
   DialogContent: p => mockPassa(p), DialogHeader: p => mockPassa(p), DialogTitle: p => mockPassa(p), DialogFooter: p => mockPassa(p) }));
 jest.mock('../components/ui/tabs', () => ({ Tabs: p => mockPassa(p), TabsList: p => mockPassa(p), TabsTrigger: p => mockPassa(p), TabsContent: p => mockPassa(p) }));
 jest.mock('../components/RecipeDialog', () => () => null);
+// PR 3: as abas Promoções e Ligação NostFood vieram para o Cardápio (testadas nos próprios painéis).
+jest.mock('../components/PromotionsPanel', () => () => null);
+jest.mock('../components/NostfoodPanel', () => () => null);
 jest.mock('../components/ProductOptionsDialog', () => () => null);
 jest.mock('../components/SoftDelete', () => ({ DeleteReasonDialog: () => null, DeletedItemsList: () => null }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));

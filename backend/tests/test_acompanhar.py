@@ -71,6 +71,11 @@ def test_aviso_vai_so_para_a_sala_do_pedido_e_sem_dados(db, monkeypatch):  # noq
     asyncio.run(server.emit_orders("order_updated", dict(db.orders.docs[0], customer_phone="16999990000")))
     asyncio.run(server.emit_staff("order_closed", {"order_id": "w1"}))
     asyncio.run(server.emit_staff("tables_updated", []))
+    # Equipe: completo só na sala completa; a restrita não leva telefone.
+    equipe = {e[2]: e[1] for e in eventos if e[0] == "order_updated"}
+    assert set(equipe) == {server.SOCKET_PEDIDOS_COMPLETA, server.SOCKET_PEDIDOS_RESTRITA}
+    assert "customer_phone" in equipe[server.SOCKET_PEDIDOS_COMPLETA]
+    assert "customer_phone" not in equipe[server.SOCKET_PEDIDOS_RESTRITA]
     publicos = [e for e in eventos if e[3] == "/acompanhar"]
     assert publicos == [("mudou", {}, "pedido:w1", "/acompanhar")] * 2
 

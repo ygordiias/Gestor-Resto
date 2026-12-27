@@ -33,7 +33,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 
 | Dado | Perfis com acesso pela API |
 |---|---|
-| Pedidos com dados do cliente | admin e caixa. Garçom, cozinha, bar e churrasqueira recebem o pedido sem telefone, endereço e troco, e só com o primeiro nome |
+| Pedidos com dados do cliente | quem tem o código `caixa` ou `pedidos_online` (nos modelos: gerente, caixa e superadmin). Os outros recebem o pedido sem telefone, endereço e troco, e só com o primeiro nome |
 | CPF das notas | ninguém pela API: `GET /api/invoices` e `POST /api/invoices` devolvem o CPF mascarado (`***.456.***-**`) e o histórico paginado não devolve o CPF. O banco guarda o CPF completo |
 | Conversas do WhatsApp **[branch]** | admin e caixa. O aviso em tempo real (`whatsapp_update`) vai só para admin e caixa e não leva texto. O bot responde o status do pedido só para o mesmo telefone e sem endereço nem itens |
 | Contas de usuário | admin e superadmin (sem senha) |
@@ -57,7 +57,7 @@ Inventário dos dados pessoais que o Gestor guarda, quem acessa, por quanto temp
 - `SECRET_KEY` obrigatória (mínimo 32 caracteres), sem valor padrão.
 - Conta desativada perde o acesso na hora, mesmo com token válido.
 - Login com limite de tentativas: 5 por conta e IP em 15 minutos, 30 por conta e 50 por IP. A resposta não diz se a conta existe ("Usuário ou senha incorretos").
-- Token de renovação guardado só como hash, trocado a cada uso; o anterior vale só mais 1 minuto. "Desconectar telas", troca de senha ou de perfil e desativar a conta derrubam todas as sessões.
+- Token de renovação guardado só como hash, trocado a cada uso; o anterior vale só mais 1 minuto (no aparelho fixo, até o primeiro uso do novo ou no máximo 24 h). "Desconectar telas", troca de senha ou de perfil e desativar a conta derrubam todas as sessões.
 - Aparelho fixo: código de uso único (10 minutos, só o hash no banco), só as rotas da tela do setor, desconexão na hora pelo superadmin.
 - Sem cadastro público. Só superadmin mexe em superadmin. Ninguém muda o próprio perfil nem se desativa.
 - Cancelamento, estorno, cortesia, desconto acima de 10% e sangria exigem o PIN de um admin, com motivo, e gravam quem autorizou e quem operou. O PIN é guardado só como bcrypt de um HMAC com a `SECRET_KEY`; 5 erros bloqueiam o aparelho por 5 minutos e avisam o superadmin.

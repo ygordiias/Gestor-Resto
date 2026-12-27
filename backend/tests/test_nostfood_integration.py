@@ -20,7 +20,8 @@ from _offline_app import call, server, token_for
 import nostfood_integration as nf
 
 SECRET = "segredo-de-teste-nostfood"
-ADMIN = {"id": "u-admin", "name": "Admin", "email": "a@x", "role": "admin", "is_active": True}
+# PR 3: Configurações, entrega, bot e cadastro de mesas são do superadmin.
+ADMIN = {"id": "u-admin", "name": "Admin", "email": "a@x", "role": "superadmin", "is_active": True}
 CASHIER = {"id": "u-caixa", "name": "Caixa", "email": "c@x", "role": "cashier", "is_active": True}
 KITCHEN = {"id": "u-coz", "name": "Cozinheiro", "email": "k@x", "role": "kitchen", "is_active": True}
 T_ADMIN, T_CASHIER, T_KITCHEN = token_for(ADMIN["id"]), token_for(CASHIER["id"]), token_for(KITCHEN["id"])

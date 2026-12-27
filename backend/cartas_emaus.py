@@ -66,6 +66,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pymongo import DESCENDING
 from pymongo.errors import BulkWriteError, DuplicateKeyError, PyMongoError
 
+import permissoes
 from telefone import normalizar as normalizar_telefone
 
 log = logging.getLogger("cartas_emaus")
@@ -77,9 +78,6 @@ INICIO = datetime(2026, 12, 25, 0, 0, tzinfo=BRASILIA)
 FIM = datetime(2027, 1, 16, 2, 0, tzinfo=BRASILIA)
 INICIO_TEXTO = "2026-12-25"
 FIM_TEXTO = "2027-01-15"
-
-PERFIS_EQUIPE = frozenset({"superadmin", "admin", "cashier", "waiter", "bar"})
-PERFIS_GESTAO = frozenset({"superadmin", "admin"})
 
 SEED_PADRAO = Path(__file__).with_name("cartas_seed.json")
 ID_CHAVE = "chave_cpf"
@@ -207,10 +205,12 @@ def _campo(usuario, *nomes):
     return None
 
 
-def _exigir_perfil(usuario, perfis):
+def _exigir_codigo(usuario, codigo):
+    """O mesmo código da tabela (rotas_permissoes.py), conferido de novo aqui."""
     papel = _campo(usuario, "role")
-    papel = getattr(papel, "value", papel)  # aceita Enum
-    if papel not in perfis:
+    pessoa = {c: _campo(usuario, c) for c in ("liberados", "retirados", "is_device")}
+    pessoa["role"] = getattr(papel, "value", papel)  # aceita Enum
+    if not permissoes.tem(pessoa, codigo):
         raise _erro(403, "SEM_PERMISSAO", "Seu perfil não tem permissão para esta ação.")
 
 
@@ -464,7 +464,7 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
 
     @router.post("/cartas/resgatar")
     async def resgatar_carta(request: Request, usuario=Depends(get_current_user)):
-        _exigir_perfil(usuario, PERFIS_EQUIPE)
+        _exigir_codigo(usuario, "cartas")
         dados = await corpo(request)
         resgates = db["cartas_resgates"]
         with _banco_protegido():
@@ -527,7 +527,7 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
 
     @router.get("/cartas/resumo")
     async def resumo_cartas(usuario=Depends(get_current_user)):
-        _exigir_perfil(usuario, PERFIS_EQUIPE)
+        _exigir_codigo(usuario, "cartas")
         with _banco_protegido():
             await garantir_preparo()
             total = await db["cartas"].count_documents({})
@@ -550,7 +550,7 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
 
     @router.post("/cartas/anular")
     async def anular_cartas(request: Request, usuario=Depends(get_current_user)):
-        _exigir_perfil(usuario, PERFIS_GESTAO)
+        _exigir_codigo(usuario, "cartas_gerir")
         dados = await corpo(request)
         faixa, motivo = faixa_e_motivo(dados, "Escreva o motivo da anulação.")
         por_id, por_nome = _autor(usuario)
@@ -578,7 +578,7 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
 
     @router.post("/cartas/reativar")
     async def reativar_cartas(request: Request, usuario=Depends(get_current_user)):
-        _exigir_perfil(usuario, PERFIS_GESTAO)
+        _exigir_codigo(usuario, "cartas_gerir")
         dados = await corpo(request)
         faixa, motivo = faixa_e_motivo(dados, "Escreva o motivo da reativação.")
         por_id, por_nome = _autor(usuario)
@@ -598,7 +598,7 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
 
     @router.post("/cartas/estornar")
     async def estornar_carta(request: Request, usuario=Depends(get_current_user)):
-        _exigir_perfil(usuario, PERFIS_GESTAO)
+        _exigir_codigo(usuario, "cartas_gerir")
         dados = await corpo(request)
         numero = _inteiro(dados.get("numero"))
         motivo = _texto(dados.get("motivo"), 300)
@@ -649,7 +649,7 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
 
     @router.post("/cartas/bonus/registrar")
     async def registrar_bonus(request: Request, usuario=Depends(get_current_user)):
-        _exigir_perfil(usuario, PERFIS_EQUIPE)
+        _exigir_codigo(usuario, "cartas")
         dados = await corpo(request)
         with _banco_protegido():
             await garantir_preparo()
@@ -684,7 +684,7 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
 
     @router.post("/cartas/bonus/estornar")
     async def estornar_bonus(request: Request, usuario=Depends(get_current_user)):
-        _exigir_perfil(usuario, PERFIS_GESTAO)
+        _exigir_codigo(usuario, "cartas_gerir")
         dados = await corpo(request)
         motivo = _texto(dados.get("motivo"), 300)
         if not motivo:
@@ -710,7 +710,7 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
 
     @router.get("/cartas/contatos")
     async def listar_contatos(response: Response, usuario=Depends(get_current_user)):
-        _exigir_perfil(usuario, PERFIS_GESTAO)
+        _exigir_codigo(usuario, "cartas_gerir")
         response.headers["Cache-Control"] = "no-store"
         with _banco_protegido():
             docs = await db["cartas_contatos"].find({}).sort(
@@ -722,7 +722,7 @@ def criar_router_cartas(db, get_current_user, *, agora=None, seed=None):
 
     @router.post("/cartas/contatos/remover")
     async def remover_contato(request: Request, usuario=Depends(get_current_user)):
-        _exigir_perfil(usuario, PERFIS_GESTAO)
+        _exigir_codigo(usuario, "cartas_gerir")
         telefone = _telefone((await corpo(request)).get("telefone"))
         with _banco_protegido():
             # delete_many: se o índice único faltou, não sobra cópia de quem pediu para sair.

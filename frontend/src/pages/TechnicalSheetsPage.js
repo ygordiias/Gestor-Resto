@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import Layout from '../components/Layout';
 import { Card, CardContent } from '../components/ui/card';
 import { Button } from '../components/ui/button';
@@ -17,7 +18,7 @@ export default function TechnicalSheetsPage() {
   const [sheets, setSheets] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const canEdit = ['superadmin', 'admin'].includes(user?.role);
+  const canEdit = tem(user, 'fichas_editar');
 
   useEffect(() => {
     fetchComSessao(`${API}/api/technical-sheets`)

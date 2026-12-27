@@ -23,6 +23,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+
+import permissoes
 from pymongo.errors import DuplicateKeyError
 
 import contas
@@ -79,8 +81,10 @@ def is_admin(user: dict) -> bool:
 
 
 def user_view(user: dict) -> dict:
-    """Usuário para a API: sem senha nem hash do PIN; admin leva `has_pin`."""
+    """Usuário para a API: sem senha nem hash do PIN; admin leva `has_pin`.
+    `codigos`: tudo o que a pessoa abre agora (modelo + liberados − retirados)."""
     view = {k: v for k, v in user.items() if k not in PRIVATE_USER_FIELDS and k != "_id"}
+    view["codigos"] = sorted(permissoes.codigos(user))
     if is_admin(user):
         view["has_pin"] = bool(user.get("pin_hash"))
     return view
@@ -151,7 +155,7 @@ async def _avisar_bloqueio(user: dict, what: str) -> None:
              "user_id": user.get("id"), "user_name": user.get("name"), "seen_by": []}
     await S.db.security_alerts.insert_one(dict(aviso))
     logger.warning("[PIN] bloqueado por excesso de erros: conta %s (%s)", user.get("id"), what)
-    await S.sio.emit("pin_blocked", _alerta_view(aviso), room=S.socket_role_room("superadmin"))
+    await S.sio.emit("pin_blocked", _alerta_view(aviso), room=S.socket_codigo_room("aparelhos"))
 
 
 def _alerta_view(aviso: dict) -> dict:

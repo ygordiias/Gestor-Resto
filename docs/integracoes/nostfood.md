@@ -28,7 +28,10 @@ Travas da função de saída:
 
 ### Entradas: rotas em `/api/integrations/nostfood`
 
-O superadmin passa em todas as rotas com login (regra geral do `require_role`).
+O superadmin passa em todas as rotas com login. Desde o PR 3 a coluna "Quem pode" vale pelo
+código da tela (`backend/rotas_permissoes.py`): `/status`, `/simular`, `/testes` e `/perdas` pedem
+`configuracoes` (só o superadmin no modelo); `/produtos-sem-ligacao`, `/ligacoes` e `/ligar-produto`
+pedem `cardapio` (a aba "Ligação NostFood" fica no Cardápio, e o gerente usa).
 Sem token, a resposta é 403 `Not authenticated` (padrão do FastAPI 0.110). Com token
 inválido, a resposta é 401. Nos dois casos o corpo tem só `detail`.
 

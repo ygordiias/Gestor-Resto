@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Layout from '../components/Layout';
 import FinancialModulesPanel from '../components/FinancialModulesPanel';
+import EntregaNoCaixa from '../components/EntregaNoCaixa';
 import CashierItemsDialog from '../components/CashierItemsDialog';
 import SplitBill from '../components/SplitBill';
 import Calculator from '../components/Calculator';
@@ -62,6 +63,7 @@ import {
   owesCash,
 } from '../components/OnlineOrderBadge';
 import { useAuth } from '../contexts/AuthContext';
+import { tem } from '../lib/permissoes';
 import { OrderHeader } from '../components/OrderHeader';
 import { orderTitle } from '../lib/orderIdentity';
 import { itemOptionLines } from '../lib/itemOptions';
@@ -686,6 +688,7 @@ const CASHIER_POLL_MS = 30000;
 export default function CashierPage() {
   const { user } = useAuth();
   const isAdmin = ['admin', 'superadmin'].includes(user?.role);
+  const podeEntregas = tem(user, 'caixa'); // saída, volta e acerto do motoboy mexem na gaveta
   const [orders, setOrders] = useState([]);
     // Configuração da impressora térmica
   const [paperWidth, setPaperWidth] = useState(() => {
@@ -1416,6 +1419,7 @@ export default function CashierPage() {
               <HistoricoCaixa atualizar={historicoVersao} />
             </CardContent>
           </Card>
+          <EntregaNoCaixa />
           <FinancialModulesPanel />        
         </div>
       </Layout>
@@ -1428,6 +1432,7 @@ export default function CashierPage() {
         data-testid="cashier-page"
       >
         <OnlineOrderAlert alerts={onlineAlerts} status={liveStatus} onOpen={openAlertedOrder} />
+        <EntregaNoCaixa />
         <FinancialModulesPanel />
         <Calculator open={calcOpen} onOpenChange={setCalcOpen} onUse={applyCalculatorValue} />
         <CashierItemsDialog
@@ -1488,7 +1493,7 @@ export default function CashierPage() {
                   >
                     Calculadora (F2)
                   </Button>
-                  <EntregasPainel pedidos={orders} register={register} onMudou={fetchData} />
+                  {podeEntregas && <EntregasPainel pedidos={orders} register={register} onMudou={fetchData} />}
                   <Button
                     size="sm"
                     variant="outline"
@@ -1827,7 +1832,7 @@ export default function CashierPage() {
                   )}
 
                   <CopySiteOrderLink order={selectedOrder} />
-                  <EntregaAcoes order={selectedOrder} register={register} onDone={refreshBilling} />
+                  {podeEntregas && <EntregaAcoes order={selectedOrder} register={register} onDone={refreshBilling} />}
 
                   {owesCash(selectedOrder) && !selectedOrder.is_closed && (
                     <Button
