@@ -1,12 +1,13 @@
 // Dados do cliente guardados só neste aparelho (localStorage), para o próximo pedido vir preenchido.
 // Nada disso vai para o servidor além do próprio pedido.
 import { esquecerPedidos } from './pedidosDoAparelho';
+import { ruaENumero } from './sacola';
 import { apagarSessao } from './sessaoPontos';
 
 // "Esquecer" apaga os dados pessoais e também os links dos pedidos (pedidosDoAparelho.js).
 export const ESQUECER_TEXTO = 'Esquecer meus dados e pedidos neste aparelho';
 const CHAVE = 'emaus.cliente.v1';
-const CAMPOS = ['customer_name', 'customer_phone', 'address', 'complement', 'delivery_zone_id', 'delivery_type'];
+const CAMPOS = ['customer_name', 'customer_phone', 'address', 'number', 'cep', 'complement', 'delivery_zone_id', 'delivery_type'];
 const MAX = 200;
 
 const limpa = (obj) => Object.fromEntries(CAMPOS
@@ -52,5 +53,5 @@ export const primeiroNome = (nome) => (nome || '').trim().split(/\s+/)[0] || '';
 export function enderecoResumo(dados, zonas) {
   if (!dados || dados.delivery_type === 'retirada') return dados ? 'Retirada no balcão' : '';
   const bairro = (zonas || []).find(z => z.id === dados.delivery_zone_id)?.name;
-  return [dados.address, bairro].filter(Boolean).join(' · ');
+  return [ruaENumero(dados), bairro].filter(Boolean).join(' · ');
 }

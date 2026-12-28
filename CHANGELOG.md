@@ -4,6 +4,12 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (endereço e dados na sacola do site)
+- A rua acha o bairro: com 3 letras aparecem as ruas de São Carlos (ViaCEP) com bairro e CEP; o toque preenche rua, CEP, bairro e taxa. O CEP também preenche tudo. Se o ViaCEP não responder, o endereço é preenchido à mão.
+- O bairro do CEP é comparado com os bairros de entrega sem acento e com as abreviações abertas (Jd., Vl., Pq.). Sem par na lista: "Não entregamos em ... ainda", e o cliente ainda pode escolher outro na lista.
+- Número em campo próprio, obrigatório na entrega (aceita "s/n").
+- Quem entrou nos pontos encontra nome e telefone da conta (telefone travado, com "Não é você? Sair") e o último endereço: "Entregar no mesmo endereço?". Sem conta, vale o último endereço do aparelho.
+
 ### Mudado (bebidas do pedido do site)
 - Lata, garrafa, 2 L e água de pedido do site ficam com o caixa e não aparecem mais no bar. Suco e drink preparado continuam no bar. Salão e aplicativos não mudam.
 - "PEGAR BEBIDAS: 1x Coca-Cola 350ml" no painel Entregas, no pedido aberto no Caixa e na comanda impressa.

@@ -52,6 +52,7 @@ beforeEach(() => {
   root = createRoot(container);
   global.fetch = jest.fn((url, opts) => {
     if (url.endsWith('/api/public/config')) return Promise.resolve({ ok: true, json: () => Promise.resolve(config) });
+    if (url.startsWith('https://viacep')) return Promise.reject(new Error('sem ViaCEP'));
     enviado = JSON.parse(opts.body);
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ tracking_token: 'tok-123', order_code: 'EM-0007' }) });
   });
@@ -124,7 +125,7 @@ test('sem bairro não envia e avisa; trocar para retirada dispensa endereço', a
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   await act(async () => { type(q('input-phone'), '16999990000'); type(q('input-name'), 'Ana'); });
   await confirmar();
-  expect(q('order-error').textContent).toMatch(/rua e o número/);
+  expect(q('order-error').textContent).toMatch(/Informe a rua/);
   expect(enviado).toBeNull();
 
   await act(async () => { q('delivery-retirada').click(); });
@@ -159,19 +160,23 @@ test('por padrão lembra os dados neste aparelho depois do pedido', async () => 
   });
 });
 
-test('próximo pedido vem preenchido, com o cartão do endereço e "Alterar" para editar', async () => {
+test('próximo pedido vem preenchido, com "Entregar no mesmo endereço?" e "Usar outro"', async () => {
   window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   expect(q('input-name').value).toBe('Ana');
   expect(q('input-phone').value).toBe('(16) 98888-0000');
-  expect(q('endereco-salvo').textContent).toMatch(/Rua das Flores, 120.*Centro/);
+  expect(q('endereco-salvo').textContent).toMatch(/Entregar no mesmo endereço\?.*Rua das Flores, 120.*Centro/);
   expect(q('input-complement').value).toBe('fundos');
   expect(q('total').textContent).toMatch(/73,00/);
   await act(async () => { q('alterar-endereco').click(); });
-  expect(q('input-address').value).toBe('Rua das Flores, 120');
-  await act(async () => { type(q('input-address'), 'Rua Nova, 1'); });
+  expect(q('input-address').value).toBe('');
+  expect(q('input-complement').value).toBe('');
+  await act(async () => { type(q('input-address'), 'Rua Nova'); type(q('input-zone'), 'z1'); });
   await confirmar();
-  expect(enviado.address).toBe('Rua Nova, 1 — fundos');
+  expect(q('order-error').textContent).toMatch(/Informe o número/);
+  await act(async () => { type(q('input-number'), '1'); });
+  await confirmar();
+  expect(enviado.address).toBe('Rua Nova, 1');
 });
 
 test('desmarcar "Lembrar" não guarda nada; "Esquecer meus dados" apaga e limpa os campos', async () => {
@@ -248,7 +253,7 @@ test('Entrega e Retirada sempre visíveis; bairro fora da lista oferece retirada
   await act(async () => { type(q('input-zone'), 'z1'); });
   expect(q('tempo-entrega').textContent).toBe('Tempo estimado para Centro: cerca de 40 min');
   await act(async () => { type(q('input-zone'), 'fora'); });
-  expect(q('bairro-fora').textContent).toContain('Ainda não entregamos nesse bairro');
+  expect(q('bairro-fora').textContent).toContain('Não entregamos nesse bairro ainda');
   await act(async () => { q('bairro-fora-retirada').click(); });
   expect(q('delivery-retirada').checked).toBe(true);
   expect(q('delivery-delivery')).not.toBeNull();
@@ -287,7 +292,7 @@ test('bairro fora da lista em dia só de delivery não oferece retirada', async 
   await act(async () => { type(q('input-phone'), '16999990000'); type(q('input-name'), 'Ana'); type(q('input-address'), 'Rua A, 1'); type(q('input-zone'), 'fora'); });
   expect(q('bairro-fora-retirada')).toBeNull();
   await confirmar();
-  expect(q('order-error').textContent).toBe('Ainda não entregamos nesse bairro');
+  expect(q('order-error').textContent).toBe('Não entregamos nesse bairro ainda');
   expect(enviado).toBeNull();
 });
 
@@ -301,7 +306,7 @@ test('sem entrega e sem retirada: explica e não envia', async () => {
 describe('cupom e pontos na sacola', () => {
   const CUPOM = { codigo: 'EMAUS10', titulo: '10%', percentual: 10, minimo: 50 };
   const TROCA = { id: 'r2', nome: 'Amós', pontos: 120, dinheiro: 20, preco: 27.9 };
-  let validar; let cabecalhos; let resposta;
+  let validar; let cabecalhos; let resposta; let eu;
   let fid;
   const Espia = () => { fid = useFidelidade(); return null; };
   const json = (b, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(b) });
@@ -313,11 +318,14 @@ describe('cupom e pontos na sacola', () => {
   beforeEach(() => {
     validar = () => json({ ok: true });
     resposta = () => json({ tracking_token: 't', order_code: 'E' });
+    eu = { telefone_mascarado: '(16) 9****-0000', nome: 'Ana', saldo: 130, extrato: [] };
     window.localStorage.setItem('emaus.pontos.v1', 'tk');
     global.fetch = jest.fn((url, opts) => {
       if (url.endsWith('/config')) return json(config);
       if (url.endsWith('/fidelidade')) return json({ cupons_ativo: true, pontos_ativo: true, pontos_por_real: 1, cupons: [CUPOM], recompensas: [TROCA] });
-      if (url.endsWith('/pontos/eu')) return json({ telefone_mascarado: '(16) 9****-0000', nome: 'Ana', saldo: 130, extrato: [] });
+      if (url.endsWith('/pontos/eu')) return json(eu);
+      if (url.endsWith('/pontos/sair')) return json({ ok: true });
+      if (url.startsWith('https://viacep')) return json([]);
       if (url.endsWith('/cupom/validar')) return validar();
       enviado = JSON.parse(opts.body); cabecalhos = opts.headers;
       return resposta();
@@ -338,6 +346,57 @@ describe('cupom e pontos na sacola', () => {
     expect(cabecalhos['X-Loja-Token']).toBe('tk');
     expect(fid.cupom).toBeNull();
     expect(fid.recompensa).toBeNull();
+  });
+
+  const logado = async () => { await act(async () => { root.render(<FidelidadeProvider><Espia /><Sacola inicial={[LANCHE]} /></FidelidadeProvider>); }); };
+  const CONTA = { nome: 'Bia Conta', telefone: '16977776666', ultimo_endereco: { address: 'Rua Episcopal, 1800 — apto 3', delivery_zone_id: 'z1' } };
+
+  test('logado: nome, telefone travado e último endereço da conta; o pedido sai com eles', async () => {
+    eu = { ...eu, ...CONTA };
+    await logado();
+    expect(q('input-name').value).toBe('Bia Conta');
+    expect(q('input-phone').value).toBe('(16) 97777-6666');
+    expect(q('input-phone').readOnly).toBe(true);
+    expect(q('endereco-salvo').textContent).toMatch(/mesmo endereço\?Rua Episcopal, 1800Centro/);
+    expect(q('input-complement').value).toBe('apto 3');
+    await confirmar();
+    expect(enviado).toMatchObject({ customer_name: 'Bia Conta', address: 'Rua Episcopal, 1800 — apto 3', delivery_zone_id: 'z1' });
+    expect(enviado.customer_phone.replace(/\D/g, '')).toBe('16977776666');
+    expect(enviado.mexeu).toBeUndefined();
+  });
+
+  test('"Não é você? Sair" limpa tudo da conta, solta o telefone e encerra a sessão', async () => {
+    eu = { ...eu, ...CONTA };
+    await logado();
+    await act(async () => { q('nao-sou-eu').click(); });
+    expect(['input-name', 'input-phone', 'input-address', 'input-complement', 'input-zone'].map(id => q(id).value)).toEqual(['', '', '', '', '']);
+    expect(q('input-phone').readOnly).toBe(false);
+    expect(window.localStorage.getItem('emaus.pontos.v1')).toBeNull();
+    expect(global.fetch.mock.calls.some(([url]) => url.endsWith('/pontos/sair'))).toBe(true);
+  });
+
+  test('aparelho com dados de outra pessoa: vale a conta; ao sair, voltam os do aparelho', async () => {
+    window.localStorage.setItem('emaus.cliente.v1', JSON.stringify(SALVO));
+    eu = { ...eu, ...CONTA, ultimo_endereco: null };
+    await logado();
+    expect(q('input-name').value).toBe('Bia Conta');
+    expect(q('endereco-salvo')).toBeNull();
+    expect(q('input-address').value).toBe('');
+    await act(async () => { q('nao-sou-eu').click(); });
+    expect(q('input-phone').value).toBe('(16) 98888-0000');
+    expect(q('endereco-salvo').textContent).toMatch(/Rua das Flores, 120/);
+  });
+
+  test('o que a pessoa já digitou não é trocado quando a conta chega depois', async () => {
+    let soltar; const espera = new Promise(r => { soltar = r; });
+    const antes = global.fetch;
+    global.fetch = jest.fn((url, opts) => (url.endsWith('/pontos/eu') ? espera.then(() => json({ ...eu, ...CONTA })) : antes(url, opts)));
+    await logado();
+    await act(async () => { type(q('input-name'), 'Beatriz'); type(q('input-address'), 'Rua Nova, 9'); });
+    await act(async () => { soltar(); });
+    expect(q('input-phone').value).toBe('(16) 97777-6666');
+    expect(q('input-name').value).toBe('Beatriz');
+    expect(q('input-address').value).toBe('Rua Nova, 9');
   });
 
   test('abaixo do mínimo, ou recusado para o telefone, o cupom não entra no pedido', async () => {

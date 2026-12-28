@@ -573,6 +573,25 @@ def _nome(valor) -> str:
     return " ".join(valor.split())[:60] if isinstance(valor, str) else ""
 
 
+async def _ultimo_endereco(conta: dict):
+    """Endereço da última entrega feita com a sessão da conta, ou do pedido que criou a conta.
+
+    Pedido de outra pessoa com este telefone não conta, nem o de antes de o PIN ser zerado.
+    """
+    entrega = {"customer_phone": conta["telefone"], "delivery_type": "delivery", "status": {"$ne": "cancelled"}}
+    campos = {"_id": 0, "address": 1, "delivery_zone": 1, "created_at": 1}
+    pedido = await S.db.orders.find_one(
+        {**entrega, "fidelidade.com_conta": True, "fidelidade.cadastro_recusado": {"$ne": True}},
+        campos, sort=[("created_at", -1)])
+    if not pedido and conta.get("pedido_origem"):
+        pedido = await S.db.orders.find_one({**entrega, "id": conta["pedido_origem"]}, campos)
+    if not pedido or not pedido.get("address"):  # a retenção apaga o endereço dos pedidos antigos
+        return None
+    if conta.get("pin_zerado_em") and _data(pedido["created_at"]) <= _data(conta["pin_zerado_em"]):
+        return None
+    return {"address": pedido["address"], "delivery_zone_id": (pedido.get("delivery_zone") or {}).get("id")}
+
+
 async def _hash_do_pin_novo(pin) -> str:
     if not isinstance(pin, str) or not _PIN.fullmatch(pin):
         raise _erro("O PIN precisa ter 6 números.")
@@ -663,6 +682,8 @@ async def confirmar_cadastro(request: Request, pedido: dict) -> None:
             if not await S.db.pontos_contas.find_one(
                     {"telefone": sessao["telefone"], "pin_hash": cadastro["pin_hash"]}, {"_id": 1}):
                 await S.db.pontos_sessoes.delete_many(do_cadastro)  # já tinha conta: vale o PIN de lá
+                # Pode ser outra pessoa: este endereço não aparece para o dono da conta.
+                await S.db.orders.update_one({"id": pedido["id"]}, {"$set": {"fidelidade.cadastro_recusado": True}})
         await S.db.pontos_sessoes.update_many(do_cadastro, {"$set": {"cadastro_id": None}})
         await S.db.pontos_cadastros.delete_one({"id": cadastro["id"]})
     except Exception as exc:  # noqa: BLE001 - o pedido já está gravado
@@ -852,14 +873,15 @@ def registrar(api_router, app, server_module) -> None:
             cadastro = await S.db.pontos_cadastros.find_one({"id": sessao["cadastro_id"]}, {"_id": 0})
             if not cadastro:
                 raise _erro(MSG_SESSAO, 401)
-            return {**_cadastro_publico(cadastro), "extrato": []}
+            return {**_cadastro_publico(cadastro), "telefone": cadastro["telefone"], "ultimo_endereco": None, "extrato": []}
         telefone = (await _conta_da_sessao(request))["telefone"]
         await _varrer_conta(telefone)
         conta = await S.db.pontos_contas.find_one({"telefone": telefone}, {"_id": 0})
         feitos = set(conta["aplicados"])
         lancamentos = await S.db.pontos_lancamentos.find(
             {"telefone": telefone}, {"_id": 0}).sort("em", -1).limit(EXTRATO).to_list(None)
-        return {**_conta_publica(conta), "extrato": [
+        # Telefone inteiro e endereço: só aqui, para quem está com a sessão da conta (a sacola vem preenchida).
+        return {**_conta_publica(conta), "telefone": telefone, "ultimo_endereco": await _ultimo_endereco(conta), "extrato": [
             {k: x[k] for k in ("tipo", "pontos", "em", "descricao")}
             for x in lancamentos if _chave(x["order_id"], x["tipo"]) in feitos]}
 
