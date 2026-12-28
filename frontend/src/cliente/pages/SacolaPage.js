@@ -9,8 +9,8 @@ import Foto from '../components/Foto';
 import { Bilhete, Estrela } from '../components/Icones';
 import { useLojaConfig } from '../LojaConfig';
 import { useFidelidade, validarCupom } from '../FidelidadeProvider';
-import { descontoDoCupom, faltaParaCupom, pontosDoPedido } from '../fidelidade';
-import { money } from '../escolhas';
+import { descontoDoCupom, faltaParaCupom, juntinho, pontosDoPedido } from '../fidelidade';
+import { descontoDoCombo, money, nomeDoCombo } from '../escolhas';
 import { loja } from '../rotas';
 import {
   AVISO_BAIRRO_FORA, BAIRRO_FORA, BANDEIRAS, corpoDoPedido, cortesias, faltaParaMinimo, formasDeReceber, MAXIMO_POR_ITEM, PAGAMENTOS_NA_HORA, parseTroco, PIX_ONLINE, problema,
@@ -230,6 +230,20 @@ export default function SacolaPage({
                     aria-label={`Aumentar ${item.name}`} data-testid={`mais-${item.product_id}`}>+</button>
                 </span>
               </div>
+              {item.combo && (
+                <div className="loja-sacola-combo" data-testid={`combo-na-sacola-${item.product_id}`}>
+                  <span>
+                    {item.quantity > 1 ? `${item.quantity}× ` : ''}{nomeDoCombo(item.name, item.combo)}
+                    {descontoDoCombo(item.combo) > 0 && (
+                      <span className="loja-ajuda">Desconto do combo: −{juntinho(money(descontoDoCombo(item.combo) * item.quantity))}</span>
+                    )}
+                    <button type="button" className="loja-link loja-link-suave" data-testid={`tirar-combo-${item.product_id}`}
+                      onClick={() => replaceLine(item.key, item.product, { selected: item.choices, notes: item.notes, quantity: item.quantity })}>
+                      Tirar a bebida</button>
+                  </span>
+                  <span className="loja-sacola-item-preco">{money(item.combo.price * item.quantity)}</span>
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -471,7 +485,7 @@ export default function SacolaPage({
 
       {editando && (
         <ProdutoSheet product={editando.product} onClose={() => setEditando(null)}
-          inicial={{ selected: editando.choices, notes: editando.notes, quantity: editando.quantity }}
+          inicial={{ selected: editando.choices, notes: editando.notes, quantity: editando.quantity, combo: editando.combo }}
           onAdd={(product, opts) => replaceLine(editando.key, product, opts)} />
       )}
     </>

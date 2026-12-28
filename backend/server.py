@@ -39,6 +39,7 @@ import gaveta
 import andamento
 import avisos_pedido
 import cobranca
+import combo
 import troco_delivery
 import order_observations
 import physical_tabs
@@ -5802,6 +5803,30 @@ async def create_promotion(data: dict, current_user: dict = Depends(get_current_
     return _promotion_view(promo, promotions.now_local())
 
 
+async def _combo_discount() -> float:
+    doc = await db.settings.find_one({"_id": combo.SETTINGS_ID}, {"_id": 0, "discount": 1}) or {}
+    return float(doc.get("discount") or 0)
+
+
+# Antes de /promotions/{promo_id}: "combo" não é o id de uma promoção.
+@api_router.get("/promotions/combo")
+async def get_combo_settings(current_user: dict = Depends(get_current_user)):
+    return {"discount": await _combo_discount()}
+
+
+@api_router.put("/promotions/combo")
+async def save_combo_settings(data: dict, current_user: dict = Depends(get_current_user)):
+    """Desconto do combo (R$) na bebida. Pedido já feito não muda."""
+    try:
+        discount = combo.normalize_discount(data.get("discount"))
+    except combo.ComboError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await db.settings.update_one({"_id": combo.SETTINGS_ID}, {"$set": {
+        "discount": discount, "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_by_id": current_user.get("id"), "updated_by_name": current_user.get("name")}}, upsert=True)
+    return {"discount": discount}
+
+
 @api_router.put("/promotions/{promo_id}")
 async def update_promotion(promo_id: str, data: dict, current_user: dict = Depends(get_current_user)):
     """Edita a regra. Itens já lançados não mudam (guardam a promoção que tiveram)."""
@@ -6292,6 +6317,7 @@ class PublicOrderItem(BaseModel):
     # Escolhas do cliente {group_id: [option_id, ...]} e observação para a cozinha.
     choices: Optional[Dict[str, List[str]]] = None
     notes: Optional[str] = None
+    combo_drink_id: Optional[str] = None  # "Transformar em combo": a bebida escolhida (combo.py)
 
 class PublicOrderCreate(BaseModel):
     customer_name: str
@@ -6323,7 +6349,7 @@ async def generate_order_code():
 PUBLIC_PRODUCT_FIELDS = ("id", "name", "description", "price", "image_url", "category_id", "is_available")
 PUBLIC_CATEGORY_FIELDS = ("id", "name", "icon")
 # Lidos do produto para montar o cardápio do site; não vão na resposta pública.
-SITE_PRODUCT_FIELDS = ("option_groups", "site_price", "site_side_product_id", "site_visible",
+SITE_PRODUCT_FIELDS = ("type", "option_groups", "site_price", "site_side_product_id", "site_visible",
                        "site_featured", "site_featured_label")
 # Limites por IP (só o hash do IP vai para o banco, por no máximo 1 h).
 PUBLIC_ORDER_LIMIT = (10, 3600)        # criar pedido: 10 por hora
@@ -6390,8 +6416,8 @@ async def get_public_categories():
 @api_router.get("/public/cardapio")
 async def get_public_menu():
     """Retorna cardápio público (sem custo/margem)."""
-    products, reasons, _, groups = await _site_catalog()
-    products = [p for p in products if reasons[p["id"]] is None]
+    all_products, reasons, _, groups = await _site_catalog()
+    products = [p for p in all_products if reasons[p["id"]] is None]
     # Promoção vigente do canal "cardapio": a mesma conta do pedido (_apply_launch_promotions).
     promos = await db.promotions.find({"is_active": True}, {"_id": 0}).to_list(None)
     moment = promotions.now_local()
@@ -6410,12 +6436,24 @@ async def get_public_menu():
         view["featured"] = product.get("site_featured") is True
         view["featured_label"] = (product.get("site_featured_label") or "DESTAQUE") if view["featured"] else None
         public.append(view)
+    # "Transformar em combo": quais lanches aceitam e as bebidas, com o preço já descontado.
+    all_categories = await db.categories.find({}, _projection(("id", "name", "sort_order"))).to_list(None)
+    discount = await _combo_discount()
+    views = {v["id"]: v for v in public}
+    drinks = []
+    for drink in combo.drinks(products, reasons, all_categories):
+        price, on_promo = views[drink["id"]]["price"], views[drink["id"]]["original_price"] is not None
+        drinks.append({"id": drink["id"], "name": (drink.get("name") or "").strip(), "menu_price": price, "on_promo": on_promo,
+                       "price": billing.money(combo.price_cents(billing.cents(price), discount))})
+    for product in products:
+        views[product["id"]]["combo"] = bool(drinks) and combo.eligible(product, all_products, all_categories)
     # Só as categorias com algum produto na loja (sem aba "Adicionais" vazia).
     with_products = {p.get("category_id") for p in public}
     categories = await db.categories.find(
         {}, _projection(PUBLIC_CATEGORY_FIELDS + ("sort_order",))).to_list(100)
     return {"products": public, "categories": _only(
-        [c for c in site_catalog.in_order(categories) if c.get("id") in with_products], PUBLIC_CATEGORY_FIELDS)}
+        [c for c in site_catalog.in_order(categories) if c.get("id") in with_products], PUBLIC_CATEGORY_FIELDS),
+        "combo": {"discount": discount, "drinks": drinks}}
 
 @api_router.post("/public/pedido")
 async def create_public_order(order_data: PublicOrderCreate, request: Request):
@@ -6453,8 +6491,12 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
     # Preço e nome vêm SEMPRE do cadastro: o "price" e o "name" enviados pelo
     # navegador são ignorados. Produto inexistente ou indisponível é recusado.
     # Escolhas e acréscimos também vêm do cadastro (product_options.resolve).
-    _, site_reasons, _, _ = await _site_catalog(with_groups=False)
-    products, selections, notes = [], [], []
+    site_products, site_reasons, _, _ = await _site_catalog(with_groups=False)
+    products, selections, notes, combo_drinks = [], [], [], []
+    combo_menu = {}
+    if any(item.combo_drink_id for item in order_data.items):
+        all_categories = await db.categories.find({}, _projection(("id", "name", "sort_order"))).to_list(None)
+        combo_menu = {d["id"]: d for d in combo.drinks(site_products, site_reasons, all_categories)}
     for item in order_data.items:
         if item.quantity < 1:
             raise HTTPException(status_code=400, detail="Quantidade inválida")
@@ -6469,14 +6511,24 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
             notes.append(product_options.clean_notes(item.notes))
         except product_options.OptionsError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+        drink = None
+        if item.combo_drink_id:
+            drink = combo_menu.get(item.combo_drink_id)
+            if not drink:
+                raise HTTPException(status_code=400, detail="A bebida do combo não está mais disponível. Escolha outra.")
+            if not combo.eligible(product, site_products, all_categories):
+                raise HTTPException(status_code=400, detail=f"{product.get('name')} não pode virar combo.")
+        combo_drinks.append(drink)
         products.append(product)
 
     # Validar estoque usando items como dicts compatíveis com validate_stock
     stock_items = []
-    for item, product, selected in zip(order_data.items, products, selections):
+    for item, product, selected, drink in zip(order_data.items, products, selections, combo_drinks):
         parts = product_options.stock_parts({"product_id": item.product_id, "options": selected})
         if product.get("site_side_product_id"):
             parts.append(product["site_side_product_id"])
+        if drink:
+            parts.append(drink["id"])
         for pid in parts:
             stock_items.append(type('obj', (object,), {
                 'product_id': pid,
@@ -6489,7 +6541,7 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
 
     # Montar items no formato do sistema existente
     order_items = []
-    for item, product, selected, note in zip(order_data.items, products, selections, notes):
+    for item, product, selected, note, drink in zip(order_data.items, products, selections, notes, combo_drinks):
         side = await _site_side(product)
         if side:
             # Acompanhamento incluso no preço do site (batata 100 g): R$ 0,00, baixa no estoque.
@@ -6509,8 +6561,29 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
             "options_total": product_options.options_total(selected),
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
+        if drink:
+            # Bebida do combo: item próprio, para o bar ver e o estoque baixar o produto certo.
+            order_items.append({
+                "id": str(uuid.uuid4()),
+                "product_id": drink["id"],
+                "product_name": drink.get("name") or drink["id"],
+                "quantity": item.quantity,
+                "unit_price": _site_price(drink),
+                "type": drink.get("type") or "drink",
+                "status": "pending",
+                "notes": None,
+                "options": [],
+                "options_total": 0.0,
+                "combo": combo.link(order_items[-1]),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            })
     # Cardápio próprio: promoção do canal "cardapio" sobre o preço do cadastro.
     await _apply_launch_promotions(order_items, "cardapio")
+    if combo_menu:
+        combo_discount = await _combo_discount()
+        for oi in order_items:
+            if oi.get("combo"):
+                combo.apply_discount(oi, combo_discount)
     # Cupom e troca de pontos: None com tudo desligado (o padrão).
     beneficio = await fidelidade.preparar(order_data, request, customer_phone, order_items)
     await _prepare_for_kds(order_items)
@@ -6626,7 +6699,7 @@ async def get_public_order_status(codigo: str, request: Request):
     items_status = []
     for item in order.get("items", []):
         line = {
-            "name": item["product_name"],
+            "name": combo.display_name(item),
             "quantity": item["quantity"],
             "status": item["status"],
         }

@@ -10,7 +10,7 @@ import Abas, { abaDoCaminho } from './components/Abas';
 import CarrinhoFlutuante from './components/CarrinhoFlutuante';
 import ProdutoSheet from './components/ProdutoSheet';
 import { Certo } from './components/Icones';
-import { lineKey, nomeComQuantidade, selectedOptions, unitPrice } from './escolhas';
+import { lineKey, nomeComQuantidade, precoComCombo, selectedOptions, unitPrice } from './escolhas';
 import { LojaConfigProvider } from './LojaConfig';
 import { CardapioProvider } from './Cardapio';
 import { FidelidadeProvider } from './FidelidadeProvider';
@@ -51,8 +51,8 @@ export default function ClienteApp() {
   }, []);
 
   // Uma linha por combinação de produto + escolhas + observação (escolhas.lineKey).
-  const addToCart = useCallback((product, { selected = {}, notes = '', quantity = 1 } = {}) => {
-    const key = lineKey(product.id, selected, notes);
+  const addToCart = useCallback((product, { selected = {}, notes = '', quantity = 1, combo = null } = {}) => {
+    const key = lineKey(product.id, selected, notes, combo);
     setCart(prev => {
       if (prev.some(i => i.key === key)) {
         return prev.map(i => (i.key === key ? { ...i, quantity: i.quantity + quantity } : i));
@@ -66,6 +66,7 @@ export default function ClienteApp() {
         image_url: product.image_url,
         choices: selected,
         notes,
+        combo, // bebida do "Transformar em combo" ou null
         option_names: selectedOptions(product.option_groups, selected).map(nomeComQuantidade),
         accompaniment: product.accompaniment || null,
         product, // para "Editar" na sacola reabrir as escolhas
@@ -87,7 +88,7 @@ export default function ClienteApp() {
 
   const clearCart = useCallback(() => setCart([]), []);
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
-  const cartTotal = cart.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  const cartTotal = cart.reduce((sum, i) => sum + precoComCombo(i.price, i.combo) * i.quantity, 0);
   const aba = abaDoCaminho(pathname);
   const comBarra = cartCount > 0 && aba !== null && aba !== 'sacola';
 

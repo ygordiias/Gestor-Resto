@@ -5,6 +5,7 @@ import { Button } from './ui/button';
 import { Textarea } from './ui/textarea';
 import { Label } from './ui/label';
 import { ordersAPI } from '../lib/api';
+import { nomeDoItem } from '../lib/itemOptions';
 
 // Itens que ainda aparecem no KDS: só eles podem receber observação.
 const KDS_STATUSES = ['pending', 'preparing', 'ready'];
@@ -74,7 +75,7 @@ export default function AddObservationDialog({ order, open, onOpenChange, onSent
               <option value="">Pedido inteiro</option>
               {items.map(item => (
                 <option key={item.id} value={item.id}>
-                  {item.quantity}× {item.product_name} ({item.type === 'drink' ? 'bar' : 'cozinha'})
+                  {item.quantity}× {nomeDoItem(item)} ({item.type === 'drink' ? 'bar' : 'cozinha'})
                 </option>
               ))}
             </select>

@@ -13,6 +13,7 @@ import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { ordersAPI } from '../lib/api';
 import socketService from '../lib/socket';
+import { nomeDoItem } from '../lib/itemOptions';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
 import { useKdsLive } from '../lib/kdsLive';
 import { batchItemFilter, batchTiming, byOldest, splitBatches } from '../lib/kitchenBatches';
@@ -937,7 +938,7 @@ export default function KitchenPage() {
                                 >
 
                                   <p className="text-lg font-bold">
-                                    {item.quantity}× {item.product_name}
+                                    {item.quantity}× {nomeDoItem(item)}
                                   </p>
 
                                   <UnlinkedItemBadge item={item} />

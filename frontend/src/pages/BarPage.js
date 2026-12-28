@@ -14,6 +14,7 @@ import { Badge } from '../components/ui/badge';
 import { ordersAPI } from '../lib/api';
 import { cn, getStatusLabel } from '../lib/utils';
 import socketService from '../lib/socket';
+import { nomeDoItem } from '../lib/itemOptions';
 import { useKdsSound, useKdsAlerts } from '../lib/kdsSound';
 import { useKdsLive } from '../lib/kdsLive';
 import { batchTiming, byOldest, splitBatches } from '../lib/kitchenBatches';
@@ -349,12 +350,12 @@ export default function BarPage() {
       if (newStatus === 'ready') {
         socketService.emit('item_ready', {
           tableNumber: item.tableNumber,
-          productName: item.product_name,
+          productName: nomeDoItem(item),
           type: 'drink',
         });
 
         toast.success(
-          `${item.product_name} pronto! Garçom notificado.`
+          `${nomeDoItem(item)} pronto! Garçom notificado.`
         );
       } else {
         toast.success(`Status: ${getStatusLabel(newStatus)}`);
@@ -611,7 +612,7 @@ export default function BarPage() {
                     </p>
 
                     <p className="text-lg sm:text-xl font-medium">
-                      {item.product_name}
+                      {nomeDoItem(item)}
                     </p>
 
                     <ItemOptions item={item} className="text-sm font-medium" />

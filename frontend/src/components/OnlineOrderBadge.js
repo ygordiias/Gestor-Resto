@@ -1,3 +1,4 @@
+import { nomeDoItem } from '../lib/itemOptions';
 import React from 'react';
 
 /**
@@ -126,7 +127,7 @@ const plain = v => String(v || '').normalize('NFKD').replace(/[\u0300-\u036f]/g,
 
 export function itemDisplayName(item) {
   if (!item) return '';
-  const name = item.product_name || item.external_name || '';
+  const name = nomeDoItem(item) || item.external_name || '';
   if (item.external_name && !item.unlinked && plain(item.external_name) !== plain(name)) {
     return `${name} (NostFood: ${item.external_name})`;
   }

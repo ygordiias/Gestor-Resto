@@ -84,6 +84,19 @@ test('mostra os itens do design: quantidade, escolhas, observação, cortesia e 
   expect(q('submit-order').textContent).toMatch(/Confirmar pedido · R\$\s73,00/);
 });
 
+test('bebida do combo: linha própria ligada ao lanche, com desconto, e vai no pedido', async () => {
+  const combo = { id: 'coca', name: 'Coca-Cola lata', menu_price: 7.5, price: 6, on_promo: false };
+  await act(async () => { root.render(<Sacola inicial={[{ ...LANCHE, combo }]} />); });
+  const linha = q('combo-na-sacola-p1').textContent;
+  expect(linha).toContain('2× Combo Sansão: + Coca-Cola lata');
+  expect(linha).toMatch(/Desconto do combo: −R\$\s3,00/);
+  expect(linha).toMatch(/R\$ 12,00$/);
+  await act(async () => { type(q('input-phone'), '(16) 99999-0000'); type(q('input-name'), 'Maria'); q('delivery-retirada').click(); });
+  await confirmar();
+  expect(enviado.items).toHaveLength(1);
+  expect(enviado.items[0].combo_drink_id).toBe('coca');
+});
+
 test('entrega: envia rua + complemento, bairro e troco com vírgula; vai para a confirmação', async () => {
   await act(async () => { root.render(<Sacola inicial={[LANCHE]} />); });
   await act(async () => {

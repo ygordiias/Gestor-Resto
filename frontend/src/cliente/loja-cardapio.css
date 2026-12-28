@@ -56,6 +56,7 @@
 .loja-grupo-opcional { border: 1px solid var(--loja-borda); color: var(--loja-texto-suave); }
 .loja-grupo .loja-opcao.marcada { border-color: var(--loja-destaque); }
 .loja-opcao-nome { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; }
+.loja-grupo .loja-combo-abrir { justify-content: space-between; width: 100%; color: var(--loja-texto); font: inherit; font-weight: 700; text-align: left; }
 .loja-grupo-obs textarea { height: auto; padding: 12px 14px; line-height: 1.4; resize: none; }
 .loja-grupo-obs .loja-ajuda { align-self: flex-end; font-size: 12px; }
 .loja-qtd { flex: none; display: inline-flex; align-items: center; margin-right: -8px; }

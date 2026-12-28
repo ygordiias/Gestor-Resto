@@ -86,10 +86,16 @@ export function unitPrice(product, selected) {
   return Math.round((Number(product.price || 0) + extra) * 100) / 100;
 }
 
-// Mesma escolha e mesma observação: soma na mesma linha da sacola.
-export function lineKey(productId, selected, notes) {
+// Mesma escolha, mesma bebida do combo e mesma observação: soma na mesma linha da sacola.
+export function lineKey(productId, selected, notes, combo = null) {
   const parts = Object.keys(selected || {}).sort().map((gid) => `${gid}=${[...selected[gid]].sort().join(',')}`);
-  return [productId, parts.join(';'), (notes || '').trim()].join('|');
+  return [productId, parts.join(';'), (notes || '').trim(), ...(combo ? [`combo=${combo.id}`] : [])].join('|');
 }
+
+// "Transformar em combo": a bebida é uma linha própria, ligada ao lanche ("Combo Amós: + Coca-Cola lata").
+export const nomeDoCombo = (lanche, combo) => `Combo ${lanche.trim()}: + ${combo.name}`;
+export const descontoDoCombo = (combo) => Math.max(0, Math.round((combo.menu_price - combo.price) * 100) / 100);
+// Unidade da linha: o lanche mais a bebida do combo.
+export const precoComCombo = (preco, combo) => Math.round((Number(preco || 0) + Number(combo?.price || 0)) * 100) / 100;
 
 export const money = (v) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',')}`;

@@ -44,6 +44,60 @@ function discountLabel(p) {
     : `${formatCurrency(p.discount_value)} por unidade`;
 }
 
+// Desconto do "Transformar em combo" da loja online (backend/combo.py).
+export function ComboDiscountCard() {
+  const [value, setValue] = useState('');
+  const [saved, setSaved] = useState(null); // null = ainda não carregou
+  const [saving, setSaving] = useState(false);
+  const show = (d) => { setSaved(d); setValue(Number(d || 0).toFixed(2).replace('.', ',')); };
+
+  useEffect(() => {
+    promotionsAPI.getCombo().then((r) => show(r.data.discount))
+      .catch((e) => toast.error(apiError(e, 'Erro ao carregar o desconto do combo')));
+  }, []);
+
+  const save = async (e) => {
+    e.preventDefault();
+    const text = value.trim().replace(/^R\$\s*/, '');
+    if (!/^\d+([.,]\d{1,2})?$/.test(text)) {
+      toast.error('Desconto do combo: use só números, ex.: 1,50');
+      return;
+    }
+    setSaving(true);
+    try {
+      const r = await promotionsAPI.saveCombo(Number(text.replace(',', '.')));
+      show(r.data.discount);
+      toast.success('Desconto do combo salvo');
+    } catch (err) {
+      toast.error(apiError(err, 'Erro ao salvar o desconto do combo'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card data-testid="combo-discount-card">
+      <CardHeader>
+        <CardTitle className="font-heading">Desconto do combo (loja online)</CardTitle>
+        <CardDescription>
+          No site, o cliente pode transformar qualquer lanche em combo escolhendo uma bebida. Ela sai pelo preço do
+          cardápio menos este valor. Com R$ 0,00, sai pelo preço normal.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={save} className="flex items-end gap-2">
+          <div className="space-y-1">
+            <Label htmlFor="combo-discount">Desconto por bebida (R$)</Label>
+            <Input id="combo-discount" inputMode="decimal" className="w-32" value={value} disabled={saved === null}
+              onChange={(e) => setValue(e.target.value)} data-testid="combo-discount-input" />
+          </div>
+          <Button type="submit" disabled={saving || saved === null} data-testid="combo-discount-save">Salvar</Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function PromotionsPanel() {
   const [promos, setPromos] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -133,6 +187,7 @@ export default function PromotionsPanel() {
 
   return (
     <div className="space-y-4" data-testid="promotions-panel">
+      <ComboDiscountCard />
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
           <div>
