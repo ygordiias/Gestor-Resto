@@ -16,6 +16,7 @@ jest.mock('./ui/select', () => ({}));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+const SNACKS = [{ id: 'amos', name: 'Amós' }, { id: 'pis', name: 'Piscina de cheddar' }];
 let container;
 let root;
 const q = (id) => container.querySelector(`[data-testid="${id}"]`);
@@ -25,8 +26,8 @@ const digitar = (v) => act(() => {
 });
 
 beforeEach(async () => {
-  promotionsAPI.getCombo.mockResolvedValue({ data: { discount: 0 } });
-  promotionsAPI.saveCombo.mockImplementation((discount) => Promise.resolve({ data: { discount } }));
+  promotionsAPI.getCombo.mockResolvedValue({ data: { discount: 0, excluded_product_ids: ['pis'], snacks: SNACKS } });
+  promotionsAPI.saveCombo.mockImplementation((d) => Promise.resolve({ data: { discount: 0, excluded_product_ids: ['pis'], snacks: SNACKS, ...d } }));
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -38,7 +39,7 @@ test('começa em 0,00 e salva o valor com vírgula', async () => {
   expect(q('combo-discount-input').value).toBe('0,00');
   digitar('1,5');
   await act(async () => q('combo-discount-save').click());
-  expect(promotionsAPI.saveCombo).toHaveBeenCalledWith(1.5);
+  expect(promotionsAPI.saveCombo).toHaveBeenCalledWith({ discount: 1.5 });
   expect(q('combo-discount-input').value).toBe('1,50');
 });
 
@@ -46,4 +47,18 @@ test('valor inválido não é salvo', async () => {
   digitar('abc');
   await act(async () => q('combo-discount-save').click());
   expect(promotionsAPI.saveCombo).not.toHaveBeenCalled();
+});
+
+test('não oferecer combo em: mostra a lista, adiciona e tira', async () => {
+  expect(q('combo-excluded-pis').textContent).toContain('Piscina de cheddar');
+  const campo = q('combo-excluded-add');
+  expect([...campo.options].map((o) => o.value)).toEqual(['', 'amos']);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(campo, 'amos');
+    campo.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(promotionsAPI.saveCombo).toHaveBeenLastCalledWith({ excluded_product_ids: ['pis', 'amos'] });
+  await act(async () => q('combo-excluded-remove-pis').click());
+  expect(promotionsAPI.saveCombo).toHaveBeenLastCalledWith({ excluded_product_ids: ['amos'] });
+  expect(q('combo-excluded-pis')).toBeNull();
 });

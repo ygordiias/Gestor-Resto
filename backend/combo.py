@@ -1,7 +1,8 @@
 """Transformar em combo (loja online): o lanche ganha uma bebida do cardápio, com o "desconto do combo".
 
 - Vale para todo produto de comida em categoria de lanches/hambúrgueres. Fica de fora o combo que já
-  existe no cardápio: "Combo" no nome, ou escolha própria ligada a uma bebida.
+  existe no cardápio ("Combo" no nome, ou escolha própria ligada a uma bebida) e a lista "não oferecer
+  combo em" do Gestor. Enquanto ninguém salvar a lista, valem os acréscimos conhecidos pelo nome.
 - Bebidas: as que aparecem à venda na loja, sem escolha obrigatória. Nome repetido entra uma vez.
 - Preço: o da bebida no site (com a promoção dela, se houver) menos o desconto, nunca abaixo de zero.
 - No pedido a bebida é um ITEM próprio (bar, estoque, relatórios), ligado ao lanche por `combo`.
@@ -24,6 +25,7 @@ _SNACKS = re.compile(r"\b(lanches?|hamburguer(es)?|hamburger(s)?|burgu?ers?|sand
 _DRINKS = re.compile(r"\b(bebidas?|refri(s|gerantes?)?|sucos?)\b")
 _SODA = re.compile(r"\brefri")
 _COMBO = re.compile(r"\bcombos?\b")
+_ADDON = re.compile(r"\b(piscina de cheddar|adiciona(l|is)|acrescimos?)\b")
 
 
 class ComboError(ValueError):
@@ -73,6 +75,27 @@ def eligible(product: dict, products: list, categories: list) -> bool:
         return False
     linked = product_options.linked_product_ids(product.get("option_groups"))
     return not any(p["id"] in linked and is_drink(p, names) for p in products)
+
+
+def candidates(products: list, categories: list) -> list:
+    """Lanches que poderiam virar combo, em ordem de nome: as opções da lista do Gestor."""
+    return sorted((p for p in products if eligible(p, products, categories)),
+                  key=lambda p: site_catalog.normalize(p.get("name")))
+
+
+def excluded_ids(saved, snacks: list) -> list:
+    """Lanches em que o combo não é oferecido: a lista salva ou, sem ela, os acréscimos pelo nome."""
+    if saved is None:
+        return [p["id"] for p in snacks if _ADDON.search(site_catalog.normalize(p.get("name")))]
+    return [p["id"] for p in snacks if p["id"] in saved]
+
+
+def normalize_excluded(value, snacks: list) -> list:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ComboError("Não oferecer combo em: lista inválida")
+    if set(value) - {p["id"] for p in snacks}:
+        raise ComboError("Não oferecer combo em: escolha um lanche do cardápio")
+    return list(dict.fromkeys(value))
 
 
 def price_cents(drink_cents: int, discount: float) -> int:

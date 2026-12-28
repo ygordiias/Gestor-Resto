@@ -94,7 +94,8 @@ def test_estoque_baixa_a_bebida_uma_vez(db):
 
 
 def test_desconto_do_combo_no_cardapio_no_pedido_e_no_caixa(db):
-    assert desconto(1.5) == (200, {"discount": 1.5})
+    status, salvo = desconto(1.5)
+    assert (status, salvo["discount"]) == (200, 1.5)
     _, body = call("GET", "/api/public/cardapio")
     assert body["combo"]["drinks"][0]["price"] == 6.0
     assert next(p for p in body["products"] if p["id"] == "coca")["price"] == 7.5  # avulsa não muda
@@ -144,6 +145,45 @@ def test_desconto_invalido(valor):
 
 
 def test_so_quem_mexe_no_cardapio_configura(db):
-    assert as_(ADMIN, "GET", "/api/promotions/combo") == (200, {"discount": 0})
+    assert as_(ADMIN, "GET", "/api/promotions/combo") == (
+        200, {"discount": 0, "excluded_product_ids": [], "snacks": [{"id": "amos", "name": "Amós"}]})
     assert as_(GARCOM, "PUT", "/api/promotions/combo", {"discount": 1})[0] == 403
     assert desconto(-1)[0] == 400
+
+
+# ---------- não oferecer combo em ----------
+
+def excluir(*ids):
+    return as_(ADMIN, "PUT", "/api/promotions/combo", {"excluded_product_ids": list(ids)})
+
+
+def com_combo():
+    return {p["id"] for p in call("GET", "/api/public/cardapio")[1]["products"] if p["combo"]}
+
+
+def test_acrescimos_ja_nascem_na_lista_sem_ninguem_salvar(db):
+    db.products.docs += [produto("piscina", "Piscina de cheddar ", 12.0, "c-h"),
+                         produto("bacon", "Adicional de bacon", 6.0, "c-h")]
+    assert sorted(as_(ADMIN, "GET", "/api/promotions/combo")[1]["excluded_product_ids"]) == ["bacon", "piscina"]
+    assert com_combo() == {"amos"}
+    assert pedido("piscina")[0] == 400 and not db.orders.docs
+    assert pedido("piscina", None)[0] == 200  # sozinha continua à venda
+    assert not db.settings.docs
+
+
+def test_lista_salva_manda_e_nao_mexe_no_desconto(db):
+    db.products.docs.append(produto("piscina", "Piscina de cheddar", 12.0, "c-h"))
+    desconto(1)
+    assert com_combo() == {"amos"}  # salvar só o desconto mantém a lista padrão
+    status, salvo = excluir("amos")
+    assert status == 200 and salvo["excluded_product_ids"] == ["amos"] and salvo["discount"] == 1
+    assert com_combo() == {"piscina"}
+    assert pedido("amos")[0] == 400
+    assert excluir()[1]["excluded_product_ids"] == []
+    assert com_combo() == {"amos", "piscina"}
+
+
+@pytest.mark.parametrize("corpo", [{"excluded_product_ids": ["coca"]}, {"excluded_product_ids": "amos"},
+                                   {"excluded_product_ids": [1]}, {}])
+def test_lista_invalida(db, corpo):
+    assert as_(ADMIN, "PUT", "/api/promotions/combo", corpo)[0] == 400

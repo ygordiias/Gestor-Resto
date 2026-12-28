@@ -329,7 +329,7 @@ Contato: opcional, nunca impede o drink. Só é guardado com `aceita_contato: tr
 | GET | `/api/promotions` | admin | Lista com `status` (ativa, agendada, encerrada, desligada), `applies_now` e `history` |
 | GET | `/api/promotions/active?channel=salao\|balcao\|cardapio` | equipe | Promoções valendo agora no canal (prévia na tela de lançamento) |
 | POST | `/api/promotions` | admin | `{name, discount_type: percent\|value, discount_value, category_ids, product_ids, start_date, end_date, weekdays?, start_time?, end_time?, channels}` |
-| GET/PUT | `/api/promotions/combo` | admin | `{discount}`: desconto em reais na bebida do combo do site, de 0 a 100 (padrão 0). Pedido já feito não muda |
+| GET/PUT | `/api/promotions/combo` | admin | `{discount, excluded_product_ids}`; o PUT muda só o que vier. `discount`: desconto em reais na bebida do combo do site, de 0 a 100 (padrão 0). `excluded_product_ids`: lanches que não oferecem combo (sem lista salva: Piscina de cheddar e nomes com "adicional" ou "acréscimo"). A resposta traz também `snacks` (`id, name`), os lanches que podem entrar na lista. Pedido já feito não muda |
 | PUT | `/api/promotions/{id}` | admin | Edita (itens já lançados não mudam) |
 | PATCH | `/api/promotions/{id}/active` | admin | `{is_active}`. Liga ou desliga sem apagar o histórico |
 
