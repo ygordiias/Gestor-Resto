@@ -44,6 +44,100 @@ function discountLabel(p) {
     : `${formatCurrency(p.discount_value)} por unidade`;
 }
 
+// "Transformar em combo" da loja online (backend/combo.py): desconto e lanches em que não aparece.
+export function ComboDiscountCard() {
+  const [value, setValue] = useState('');
+  const [saved, setSaved] = useState(null); // null = ainda não carregou
+  const [saving, setSaving] = useState(false);
+  const [snacks, setSnacks] = useState([]);
+  const [excluded, setExcluded] = useState([]);
+  const showList = (d) => { setSnacks(d.snacks || []); setExcluded(d.excluded_product_ids || []); };
+  const show = (d) => { setSaved(d); setValue(Number(d || 0).toFixed(2).replace('.', ',')); };
+
+  useEffect(() => {
+    promotionsAPI.getCombo().then((r) => { show(r.data.discount); showList(r.data); })
+      .catch((e) => toast.error(apiError(e, 'Erro ao carregar o desconto do combo')));
+  }, []);
+
+  const save = async (e) => {
+    e.preventDefault();
+    const text = value.trim().replace(/^R\$\s*/, '');
+    if (!/^\d+([.,]\d{1,2})?$/.test(text)) {
+      toast.error('Desconto do combo: use só números, ex.: 1,50');
+      return;
+    }
+    setSaving(true);
+    try {
+      const r = await promotionsAPI.saveCombo({ discount: Number(text.replace(',', '.')) });
+      show(r.data.discount);
+      toast.success('Desconto do combo salvo');
+    } catch (err) {
+      toast.error(apiError(err, 'Erro ao salvar o desconto do combo'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // A lista salva na hora, a cada lanche posto ou tirado.
+  const saveExcluded = async (ids, message) => {
+    setSaving(true);
+    try {
+      const r = await promotionsAPI.saveCombo({ excluded_product_ids: ids });
+      showList(r.data);
+      toast.success(message);
+    } catch (err) {
+      toast.error(apiError(err, 'Erro ao salvar a lista'));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const nameOf = (id) => snacks.find((s) => s.id === id)?.name || '';
+
+  return (
+    <Card data-testid="combo-discount-card">
+      <CardHeader>
+        <CardTitle className="font-heading">Combo na loja online</CardTitle>
+        <CardDescription>
+          No site, o cliente pode transformar o lanche em combo escolhendo uma bebida. Ela sai pelo preço do
+          cardápio menos este valor. Com R$ 0,00, sai pelo preço normal.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form onSubmit={save} className="flex items-end gap-2">
+          <div className="space-y-1">
+            <Label htmlFor="combo-discount">Desconto por bebida (R$)</Label>
+            <Input id="combo-discount" inputMode="decimal" className="w-32" value={value} disabled={saved === null}
+              onChange={(e) => setValue(e.target.value)} data-testid="combo-discount-input" />
+          </div>
+          <Button type="submit" disabled={saving || saved === null} data-testid="combo-discount-save">Salvar</Button>
+        </form>
+        <div className="space-y-2" data-testid="combo-excluded">
+          <Label htmlFor="combo-excluded-add">Não oferecer combo em</Label>
+          {saved !== null && excluded.length === 0 && (
+            <p className="text-sm text-muted-foreground">Nenhum: todos os lanches oferecem combo.</p>
+          )}
+          {excluded.map((id) => (
+            <div key={id} className="flex items-center justify-between gap-2 rounded border px-3 py-1 text-sm"
+              data-testid={`combo-excluded-${id}`}>
+              <span className="min-w-0">{nameOf(id)}</span>
+              <Button type="button" variant="ghost" size="sm" disabled={saving} aria-label={`Tirar ${nameOf(id)} da lista`}
+                onClick={() => saveExcluded(excluded.filter((x) => x !== id), `${nameOf(id)}: volta a oferecer combo`)}
+                data-testid={`combo-excluded-remove-${id}`}>Tirar</Button>
+            </div>
+          ))}
+          <select id="combo-excluded-add" value="" disabled={saving || saved === null} data-testid="combo-excluded-add"
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+            onChange={(e) => e.target.value
+              && saveExcluded([...excluded, e.target.value], `${nameOf(e.target.value)}: não oferece mais combo`)}>
+            <option value="">+ Adicionar lanche à lista…</option>
+            {snacks.filter((s) => !excluded.includes(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function PromotionsPanel() {
   const [promos, setPromos] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -133,6 +227,7 @@ export default function PromotionsPanel() {
 
   return (
     <div className="space-y-4" data-testid="promotions-panel">
+      <ComboDiscountCard />
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
           <div>

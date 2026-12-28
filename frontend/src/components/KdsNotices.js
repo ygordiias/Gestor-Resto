@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Volume2, VolumeX } from 'lucide-react';
 import { kdsAPI } from '../lib/api';
 import socketService from '../lib/socket';
+import { nomeDoItem } from '../lib/itemOptions';
 import { formatDate } from '../lib/utils';
 import { orderTitle as identityTitle } from '../lib/orderIdentity';
 
@@ -253,7 +254,7 @@ export function CancelledOrdersPanel({ orders, station, itemFilter, onAcked, dar
               {view.items.map(item => (
                 <div key={item.id} className="opacity-60" data-testid="kds-cancelled-item">
                   <p className="text-lg font-bold line-through">
-                    {item.quantity}× {item.product_name}
+                    {item.quantity}× {nomeDoItem(item)}
                   </p>
                   {item.kds_item_cancel && (
                     <>

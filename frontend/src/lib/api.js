@@ -428,6 +428,8 @@ export const deliveryZonesAPI = {
 
 export const promotionsAPI = {
   list: () => api.get('/promotions'),
+  getCombo: () => api.get('/promotions/combo'),
+  saveCombo: (data) => api.put('/promotions/combo', data),
   active: (channel = 'salao') => api.get('/promotions/active', { params: { channel } }),
   create: (data) => api.post('/promotions', data),
   update: (id, data) => api.put(`/promotions/${id}`, data),

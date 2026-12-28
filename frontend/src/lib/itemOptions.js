@@ -13,3 +13,9 @@ export function itemOptionLines(item) {
     return name ? `${name}: ${text}` : text;
   });
 }
+
+// Bebida do "Transformar em combo" do site (backend/combo.py): "Combo Amós: + Coca-Cola lata".
+export function nomeDoItem(item) {
+  const nome = item?.product_name || '';
+  return item?.combo?.name ? `Combo ${item.combo.name}: + ${nome.trim()}` : nome;
+}

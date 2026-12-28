@@ -20,11 +20,17 @@ const emPromocao = (item) => Number(item.product?.original_price || 0) > Number(
 // Desconto em centavos por UNIDADE, meio centavo para cima, como as promoções do servidor (promotions.py):
 // vale para o item com os acréscimos (fidelidade.py); produto que já está em promoção não acumula.
 export function descontoDoCupom(cart, percentual) {
+  const menos = (preco) => {
+    const base = centavos(preco);
+    const valor = Math.floor((base * percentual + 50) / 100);
+    return valor > 0 && valor < base ? valor : 0;
+  };
   const total = (cart || []).reduce((soma, item) => {
-    if (emPromocao(item)) return soma;
-    const base = centavos(item.price);
-    const menos = Math.floor((base * percentual + 50) / 100);
-    return soma + (menos > 0 && menos < base ? menos * item.quantity : 0);
+    const lanche = emPromocao(item) ? 0 : menos(item.price);
+    // A bebida do combo é item próprio no pedido; com desconto do combo, já está em promoção.
+    const c = item.combo;
+    const bebida = !c || c.on_promo || centavos(c.price) < centavos(c.menu_price) ? 0 : menos(c.price);
+    return soma + (lanche + bebida) * item.quantity;
   }, 0);
   return total / 100;
 }

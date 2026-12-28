@@ -246,6 +246,9 @@ img.loja-troca-foto { height: auto; max-height: 190px; align-self: stretch; }
 .loja-sacola-foto { flex: none; width: 84px; height: 84px; border-radius: 14px; object-fit: cover; background-color: var(--loja-apoio); }
 .loja-sacola-item-acoes { margin: 0; }
 .loja-sacola-item-pe { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+.loja-sacola-combo { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--loja-borda); font-size: 14px; font-weight: 600; }
+.loja-sacola-combo > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.loja-sacola-combo .loja-link { align-self: flex-start; }
 .loja-sacola-item-preco { font-weight: 800; font-size: 16px; white-space: nowrap; }
 .loja-qtd-caixa { margin: 0; border: 1px solid #8A8178; border-radius: 14px; }
 .loja-sacola-mais { font-size: 15px; }

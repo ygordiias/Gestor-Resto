@@ -2,7 +2,9 @@
 // completa, escolhas, observação e "Adicionar • R$" presos embaixo. O servidor confere tudo de novo.
 // inicial (opcional): editar uma linha da sacola, com escolhas, observação e quantidade já marcadas.
 import React, { useEffect, useRef, useState } from 'react';
-import { contar, missingGroup, money, mudarQuantidade, regraDoGrupo, toggleOption, unitPrice, visibleGroups } from '../escolhas';
+import { contar, missingGroup, money, mudarQuantidade, precoComCombo, regraDoGrupo, toggleOption, unitPrice, visibleGroups } from '../escolhas';
+import ComboBebida from './ComboBebida';
+import { useCardapio } from '../Cardapio';
 import { Preco } from './ProdutoCard';
 import LogoEmaus from './LogoEmaus';
 import { menosMovimento } from './CategoriaNav';
@@ -30,6 +32,10 @@ export default function ProdutoSheet({ product, onClose: aoFechar, onAdd, inicia
   const [notes, setNotes] = useState(inicial?.notes || '');
   const [semFoto, setSemFoto] = useState(false);
   const [quantity, setQuantity] = useState(inicial?.quantity || 1);
+  const { combo: opcoesCombo } = useCardapio();
+  const bebidas = (product.combo && opcoesCombo?.drinks) || [];
+  const [comboId, setComboId] = useState(inicial?.combo?.id || null);
+  const combo = bebidas.find(b => b.id === comboId) || null; // bebida que saiu do cardápio não fica marcada
   const folha = useRef(null);
   const fechando = useRef(false);
   // Desce antes de sair (só transform); sem animação disponível ou com "reduzir movimento", fecha na hora.
@@ -70,7 +76,7 @@ export default function ProdutoSheet({ product, onClose: aoFechar, onAdd, inicia
 
   const add = () => {
     if (falta) return;
-    onAdd(product, { selected, notes: notes.trim(), quantity });
+    onAdd(product, { selected, notes: notes.trim(), quantity, ...(combo ? { combo } : {}) });
     onClose();
   };
 
@@ -137,6 +143,7 @@ export default function ProdutoSheet({ product, onClose: aoFechar, onAdd, inicia
                 </fieldset>
               );
             })}
+            {bebidas.length > 0 && <ComboBebida bebidas={bebidas} escolhida={combo} onEscolher={setComboId} />}
             <label className="loja-grupo loja-grupo-obs">
               <span className="loja-h2">Alguma observação?</span>
               <textarea className="loja-input" rows={3} maxLength={NOTES_MAX} placeholder="Ex.: sem cebola"
@@ -158,7 +165,7 @@ export default function ProdutoSheet({ product, onClose: aoFechar, onAdd, inicia
             </span>
             <button type="button" className="loja-botao-principal" onClick={add} disabled={!!falta}
               aria-describedby={falta ? 'folha-falta' : undefined} data-testid="sheet-add">
-              {inicial ? 'Salvar' : 'Adicionar'} • {money(unitPrice(product, selected) * quantity)}
+              {inicial ? 'Salvar' : 'Adicionar'} • {money(precoComCombo(unitPrice(product, selected), combo) * quantity)}
             </button>
           </div>
         </div>

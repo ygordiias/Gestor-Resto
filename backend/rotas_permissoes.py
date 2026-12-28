@@ -238,6 +238,8 @@ ROTAS = {
     "GET /api/promotions": ("cardapio",),
     "POST /api/promotions": ("cardapio",),
     "GET /api/promotions/active": ("mesas", "caixa", "cozinha", "bar", "churrasqueira", "cardapio", "estoque", "producao", "cmv", "dashboard"),
+    "GET /api/promotions/combo": ("cardapio",),
+    "PUT /api/promotions/combo": ("cardapio",),
     "PUT /api/promotions/{promo_id}": ("cardapio",),
     "PATCH /api/promotions/{promo_id}/active": ("cardapio",),
     # public

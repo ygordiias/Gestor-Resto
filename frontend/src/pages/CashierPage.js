@@ -66,7 +66,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { tem } from '../lib/permissoes';
 import { OrderHeader } from '../components/OrderHeader';
 import { orderTitle } from '../lib/orderIdentity';
-import { itemOptionLines } from '../lib/itemOptions';
+import { itemOptionLines, nomeDoItem } from '../lib/itemOptions';
 import ItemOptions from '../components/ItemOptions';
 import {
   CreditCard,
@@ -2441,7 +2441,7 @@ export default function CashierPage() {
               {cancelItemState?.item && (
                 <>
                   <strong>
-                    {cancelItemState.item.product_name}
+                    {nomeDoItem(cancelItemState.item)}
                   </strong>
                   {' '}— atualmente{' '}
                   {cancelItemState.item.quantity}x{' '}

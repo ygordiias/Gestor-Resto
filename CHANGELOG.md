@@ -4,6 +4,12 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (combo na loja online)
+- "Transformar em combo" em todo lanche do site: o cliente escolhe uma bebida que está à venda na loja. Os combos que já existem no cardápio não mudam.
+- A bebida entra no pedido como item próprio, com o nome "Combo Amós: + Coca-Cola lata" na sacola, na comanda e no bar, e baixa o próprio estoque.
+- Cardápio > Promoções: "Desconto do combo" em reais por bebida, R$ 0,00 por padrão. Aparece no relatório de promoções.
+- No mesmo lugar, "Não oferecer combo em": lista de lanches sem a opção. Já vem com a Piscina de cheddar e com produtos de nome "adicional" ou "acréscimo"; depois da primeira mudança, vale só a lista salva.
+
 ### Corrigido (pontos do site)
 - Aba Pontos: não havia como criar conta sem antes fazer um pedido, e quem tentava entrar só recebia erro. Agora há "Criar conta" e "Já tenho conta"; quem erra a entrada vê "Ainda não tem cadastro? Crie em 1 minuto".
 - O cadastro sem pedido fica pendente e vira conta no primeiro pedido pelo site com o mesmo telefone. A resposta não diz se o telefone já tem conta. Sem pedido, some em 30 dias.

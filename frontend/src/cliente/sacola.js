@@ -108,6 +108,7 @@ export function corpoDoPedido(form, cart, { cupom = null, recompensa = null } = 
       quantity: i.quantity,
       choices: i.choices || {},
       notes: i.notes || null,
+      ...(i.combo ? { combo_drink_id: i.combo.id } : {}),
     })),
     ...(cupom ? { cupom: cupom.codigo } : {}),
     ...(recompensa ? { recompensa_id: recompensa.id } : {}),

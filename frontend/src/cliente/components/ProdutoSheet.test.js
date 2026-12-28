@@ -2,6 +2,9 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ProdutoSheet from './ProdutoSheet';
 
+const mockCardapio = { combo: null };
+jest.mock('../Cardapio', () => ({ useCardapio: () => mockCardapio }));
+
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const AMOS = { id: 'p-amos', name: 'Amós', price: 30, option_groups: [
@@ -101,4 +104,41 @@ test('Voltar do celular fecha a folha; fechar pelo X desfaz o passo do históric
   expect(voltar).toHaveBeenCalledTimes(1);
   voltar.mockRestore();
   root = createRoot(container);
+});
+
+describe('transformar em combo', () => {
+  const LANCHE = { id: 'p-davi', name: 'Davi', price: 40, option_groups: [], combo: true };
+  const COCA = { id: 'coca', name: 'Coca-Cola lata', menu_price: 8.5, price: 7.5, on_promo: false };
+  const SUCO = { id: 'suco', name: 'Suco', menu_price: 9.9, price: 9.9, on_promo: false };
+  beforeEach(() => { mockCardapio.combo = { discount: 1, drinks: [COCA, SUCO] }; });
+  afterEach(() => { mockCardapio.combo = null; });
+  const abrir = (props) => act(() => root.render(<ProdutoSheet product={LANCHE} onClose={() => {}} onAdd={() => {}} {...props} />));
+  const tocar = (id) => act(() => q(id).click());
+
+  test('escolhe a bebida, mostra preço e desconto e manda para a sacola', () => {
+    const onAdd = jest.fn();
+    abrir({ onAdd });
+    expect(q('combo-coca')).toBeNull();
+    tocar('combo-abrir');
+    tocar('combo-coca');
+    expect(q('combo-escolhido').textContent).toContain('Combo: + Coca-Cola lata R$ 7,50');
+    expect(q('combo-escolhido').textContent).toContain('desconto do combo R$ 1,00');
+    expect(q('combo-suco')).toBeNull();
+    expect(q('sheet-add').textContent).toContain('R$ 47,50');
+    tocar('sheet-add');
+    expect(onAdd.mock.calls[0][1].combo).toEqual(COCA);
+  });
+
+  test('sem desconto não fala em desconto; Tirar volta ao lanche sozinho', () => {
+    abrir({ inicial: { selected: {}, quantity: 2, combo: SUCO } });
+    expect(q('combo-escolhido').textContent).not.toContain('desconto');
+    expect(q('sheet-add').textContent).toContain('R$ 99,80');
+    tocar('combo-tirar');
+    expect(q('sheet-add').textContent).toContain('R$ 80,00');
+  });
+
+  test('produto que não vira combo não mostra a opção', () => {
+    abrir({ product: { ...LANCHE, combo: false } });
+    expect(q('combo')).toBeNull();
+  });
 });
