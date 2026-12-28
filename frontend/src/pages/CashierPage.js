@@ -15,7 +15,7 @@ import CopySiteOrderLink from '../components/CopySiteOrderLink';
 import { TaxaServicoControle, DezRetirados } from '../components/TaxaServico';
 import { ContagemGaveta, HistoricoCaixa, conferirContagem } from '../components/ContagemGaveta';
 import { TrocosPendentes, pagaEmDinheiroNaEntrega } from '../components/TrocoDelivery';
-import { AvisoCobranca, EntregaAcoes, EntregasPainel } from '../components/EntregasPainel';
+import { AvisoBebidas, AvisoCobranca, EntregaAcoes, EntregasPainel } from '../components/EntregasPainel';
 import {
   BillingSummary,
   CourtesyDialog,
@@ -210,7 +210,9 @@ function printPreBill(order, paperWidth = '80') {
 
   // Pedido do site: entrega, endereço, pagamento e troco.
   const siteHtml = siteOrderLines(order)
-    .map((line) => `<div>${escapeReceipt(line)}</div>`).join('');
+    .map((line) => (line === order.pick_drinks
+      ? `<div style="border:2px solid #000;padding:4px;margin:4px 0;font-size:15px;font-weight:bold">${escapeReceipt(line)}</div>`
+      : `<div>${escapeReceipt(line)}</div>`)).join('');
 
   const html = `
     <!doctype html>
@@ -1592,6 +1594,7 @@ export default function CashierPage() {
                               {formatCurrency(order.total)}
                             </span>
                           </div>
+                          <AvisoBebidas order={order} pequeno />
                           <AvisoCobranca order={order} pequeno />
                           {Number(order.paid_amount) > 0 && (
                             <p className="text-xs flex justify-between" data-testid={`order-card-paid-${order.id}`}>
@@ -1824,9 +1827,10 @@ export default function CashierPage() {
                     <div className="rounded border p-3 text-xs sm:text-sm space-y-1" data-testid="cashier-site-customer">
                       {selectedOrder.customer_name && <p className="font-bold">{selectedOrder.customer_name}</p>}
                       <CustomerPhone order={selectedOrder} />
-                      {siteOrderLines(selectedOrder).filter(line => !/^(Cliente|Telefone): /.test(line) && line !== selectedOrder.charge?.text).map(line => (
+                      {siteOrderLines(selectedOrder).filter(line => !/^(Cliente|Telefone): /.test(line) && line !== selectedOrder.charge?.text && line !== selectedOrder.pick_drinks).map(line => (
                         <p key={line} className={line.startsWith('TROCO') ? 'font-bold' : undefined}>{line}</p>
                       ))}
+                      <AvisoBebidas order={selectedOrder} />
                       <AvisoCobranca order={selectedOrder} />
                     </div>
                   )}

@@ -2,7 +2,8 @@
 
 Etapas: pending (recebido) → preparing (em preparo) → ready (pronto) → out_for_delivery (saiu para
 entrega, só entrega) → delivered; ou cancelled. A cozinha muda o status dos ITENS; o do pedido só
-muda no fechamento, então enquanto está aberto o andamento vem dos itens (sem os de balcão).
+muda no fechamento, então enquanto está aberto o andamento vem dos itens (sem os de balcão, como a
+lata que o caixa põe na embalagem). Pedido do site só com itens de balcão não tem preparo: já está pronto.
 
 No item, "delivered" quer dizer SERVIDO pelo KDS: numa entrega, o pedido ainda está na loja. Por isso
 entrega só mostra "Entregue" depois da volta do motoboy ou do fechamento no caixa.
@@ -31,7 +32,10 @@ def etapa(order: dict) -> str:
     if e_entrega(order) and saiu(order):
         return "out_for_delivery"
     items = [i for i in order.get("items", []) if i.get("status") != "cancelled"]
-    statuses = {i.get("status") for i in items if not i.get("counter_item")} or {i.get("status") for i in items}
+    prepared = [i for i in items if not i.get("counter_item")]
+    if items and not prepared and do_site(order):
+        return "ready"
+    statuses = {i.get("status") for i in prepared or items}
     if not statuses:
         return order.get("status") or "pending"
     if statuses == {"delivered"} and not e_entrega(order):

@@ -105,7 +105,7 @@ A sessão do aparelho se renova como a das pessoas, mas não vence parada. O tok
 |---|---|---|---|
 | GET | `/api/categories` | equipe | Lista categorias |
 | POST / PUT / DELETE | `/api/categories[/{id}]` | admin | Cria, altera, apaga |
-| GET | `/api/products` | equipe | Lista produtos (sem os excluídos) |
+| GET | `/api/products` | equipe | Lista produtos (sem os excluídos). Bebida pode ter `site_drink_by`: `caixa`, `bar` ou null (automático pelo nome), quem pega no pedido do site |
 | GET | `/api/products/{id}` | equipe | Um produto (também excluído, para relatórios antigos) |
 | POST / PUT | `/api/products[/{id}]` | admin | Cria, altera. O PUT ignora os campos de exclusão e valida `cost` (≥ 0). `site_price` (preço no site; vazio = preço de venda) e `site_side_product_id` (acompanhamento incluso no site) são validados (422). `option_groups` (adicionais e escolhas) é validado: 422 com a mensagem (grupo sem opção, acréscimo faltando, condição inválida, produto ligado que não existe) |
 | POST | `/api/products/imagem` | admin | `{dados: "data:image/webp;base64,..."}` (WebP, JPEG ou PNG, conferido pela assinatura, até 500 KB) → 201 `{id}`. A foto fica em `/api/public/imagens/{id}`. 400 inválida, 413 grande |
@@ -136,7 +136,7 @@ A sessão do aparelho se renova como a das pessoas, mas não vence parada. O tok
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
 | GET | `/api/orders` | admin | Lista com filtros `status` e `is_closed` |
-| GET | `/api/orders/open` | equipe | Todos os pedidos abertos (sem limite), do mais antigo para o mais novo |
+| GET | `/api/orders/open` | equipe | Todos os pedidos abertos (sem limite), do mais antigo para o mais novo. Pedido do site traz `pick_drinks` ("PEGAR BEBIDAS: …" ou null): bebidas simples que o caixa põe na embalagem |
 | GET | `/api/orders/table/{table_id}` | equipe | Pedido aberto da mesa |
 | GET | `/api/orders/{id}` | equipe | Um pedido |
 | POST | `/api/orders` | logado | Lança itens. Com `tab_number`, soma na comanda já vinculada; sem, usa o pedido sem comanda da mesa. Aplica a promoção ativa do salão e recalcula subtotal, 10% e total |
@@ -157,7 +157,7 @@ A sessão do aparelho se renova como a das pessoas, mas não vence parada. O tok
 | POST | `/api/orders/{id}/close` | caixa | `{payments: [{method, amount}]}`. Fecha a comanda do salão e o **pedido do próprio site** (`origin: web`; exige caixa aberto, 409 sem ele) (veja [regras-de-negocio.md](regras-de-negocio.md#fechamento-da-comanda)) |
 | POST | `/api/orders/{id}/delivery/dispatch` | caixa | "Saiu para entrega" do pedido do site. Em dinheiro, tira o troco da gaveta; nas outras formas só registra a saída |
 | POST | `/api/orders/{id}/delivery/return` | caixa | "Motoboy voltou": recebe e fecha o pedido. `{method}` opcional, se o cliente pagou de outra forma. O valor é sempre calculado no servidor |
-| GET | `/api/deliveries/settlement` | código `caixa` | Entregas do site: para sair, na rua, falta receber e recebido no caixa aberto, por forma (voucher por bandeira) |
+| GET | `/api/deliveries/settlement` | código `caixa` | Entregas do site: para sair, na rua, falta receber e recebido no caixa aberto, por forma (voucher por bandeira). Pedido do site traz `pick_drinks` ("PEGAR BEBIDAS: …" ou null): bebidas simples que o caixa põe na embalagem |
 | POST | `/api/orders/online` | caixa | Lança pedido do iFood, 99Food ou outro: `{platform, external_order_number, delivery_type, items}` |
 | POST | `/api/orders/{id}/complete-online` | caixa | Finaliza pedido de plataforma sem pagamento no caixa (aguardando repasse). Pedido do próprio site: 409, use `close` |
 

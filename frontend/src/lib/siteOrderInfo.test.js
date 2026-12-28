@@ -23,3 +23,9 @@ test('com o aviso do servidor, a comanda leva o texto pronto no lugar do pagamen
   expect(linhas[linhas.length - 1]).toBe(texto);
   expect(linhas.some(l => l.startsWith('Pagamento:') || l.startsWith('TROCO'))).toBe(false);
 });
+
+test('bebidas que o caixa pega aparecem na comanda antes da cobrança', () => {
+  const pick_drinks = 'PEGAR BEBIDAS: 1x Coca-Cola 350ml';
+  const linhas = siteOrderLines({ ...PEDIDO, pick_drinks, charge: { text: 'COBRAR' } });
+  expect(linhas.slice(-2)).toEqual([pick_drinks, 'COBRAR']);
+});
