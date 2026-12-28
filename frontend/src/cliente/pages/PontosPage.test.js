@@ -124,7 +124,8 @@ describe('com o servidor', () => {
     await act(async () => { digitar('conta-nome', 'Bia Souza'); digitar('pontos-telefone', '16999990000'); digitar('novo-pin', '902146'); digitar('repete-pin', '902146'); });
     await act(async () => { q('cadastro-enviar').click(); });
     expect(chamadas.find(c => c[0] === '/public/pontos/cadastro')[1]).toEqual({ nome: 'Bia Souza', telefone: '(16) 99999-0000', pin: '902146' });
-    expect(q('conta-pendente').textContent).toMatch(/Cadastro feito, Bia!.*faça um pedido pelo site/);
+    expect(q('conta-pendente').textContent).toMatch(/Pronto!Sua conta fica ativa no seu primeiro pedido pelo site com este telefone\./);
+    expect(q('pendente-pedir').textContent).toBe('Fazer meu pedido');
     await act(async () => { q('pendente-entrar').click(); });
     expect(q('entrar-pontos')).not.toBeNull();
   });

@@ -18,6 +18,8 @@ Regras:
 - Cadastro pela aba Pontos (`pontos_cadastros`) não prova que o telefone é da pessoa: fica pendente,
   sem saldo, e a resposta é a mesma para telefone com ou sem conta. Vira conta no primeiro pedido
   do site feito com essa sessão e esse telefone; sem pedido, some em 30 dias.
+- Pedido feito antes da conta só credita depois da entrega de um pedido feito com a conta (o que a
+  criou, ou um com a sessão dela, marcado com `fidelidade.com_conta`): criar conta com o telefone de outra pessoa não dá acesso aos pontos dela.
 - PIN e telefone nunca vão para o log. O telefone aparece na URL das rotas de conta do Gestor,
   por isso o filtro do log de acesso.
 """
@@ -311,9 +313,16 @@ def _troca_caiu(pedido: dict) -> bool:
         for i in pedido.get("items") or [])
 
 
+def _da_conta(conta: dict, pedido: dict) -> bool:
+    """Pedido que criou a conta ou feito com a sessão dela. Conta antiga, sem `pedido_origem`, não tem a trava."""
+    origem = conta.get("pedido_origem")
+    return not origem or pedido["id"] == origem or (pedido.get("fidelidade") or {}).get("com_conta") is True
+
+
 async def _varrer_conta(telefone: str) -> None:
     """Credita pedidos fechados e devolve pontos de pedidos cancelados. Pode repetir à vontade."""
-    conta = await S.db.pontos_contas.find_one({"telefone": telefone}, {"_id": 0, "aplicados": 1})
+    conta = await S.db.pontos_contas.find_one(
+        {"telefone": telefone}, {"_id": 0, "aplicados": 1, "criada_em": 1, "pedido_origem": 1})
     if not conta:
         return
     feitos = set(conta.get("aplicados") or [])
@@ -330,7 +339,10 @@ async def _varrer_conta(telefone: str) -> None:
     fechados = await S.db.orders.find(
         {"origin": "web", "customer_phone": telefone, "is_closed": True,
          "fidelidade.pontos_por_real": {"$exists": True}}, {"_id": 0}).to_list(None)
+    liberado = any(_da_conta(conta, p) and p.get("status") != "cancelled" and _pontos_do_pedido(p) for p in fechados)
     for pedido in fechados:
+        if not liberado and not _da_conta(conta, pedido) and _data(pedido["created_at"]) <= _data(conta["criada_em"]):
+            continue
         oid, codigo = pedido["id"], pedido.get("order_code") or "do site"
         cancelado = pedido.get("status") == "cancelled"
         if _chave(oid, "ganho") not in feitos:
@@ -409,6 +421,8 @@ async def preparar(dados, request: Request, telefone: str, itens: list) -> Optio
         return None
     beneficio = {"telefone": telefone, "cupom": None, "recompensa": None, "desconto": 0,
                  "pontos_por_real": cfg["pontos_por_real"] if cfg["pontos_ativo"] else None}
+    if cfg["pontos_ativo"]:
+        beneficio["com_conta"] = await _sessao_deste_telefone(request, telefone)
     if cfg["cupons_ativo"] and _codigo(dados.cupom):
         beneficio["cupom"] = await _conferir_cupom(_codigo(dados.cupom), telefone)
     if cfg["pontos_ativo"] and dados.recompensa_id:
@@ -451,6 +465,8 @@ async def reservar(beneficio: Optional[dict], pedido: dict) -> None:
     marca = {}
     if beneficio["pontos_por_real"]:
         marca["pontos_por_real"] = beneficio["pontos_por_real"]
+        if beneficio.get("com_conta"):
+            marca["com_conta"] = True
     try:
         if cupom:
             await _reservar_cupom(cupom, telefone, pedido["id"])
@@ -515,6 +531,13 @@ async def _sessao(request: Request) -> dict:
     return sessao
 
 
+async def _sessao_deste_telefone(request: Request, telefone: str) -> bool:
+    try:
+        return (await _sessao(request))["telefone"] == telefone
+    except HTTPException:  # sem sessão, ou vencida: pedido normal
+        return False
+
+
 async def _conta_da_sessao(request: Request) -> dict:
     sessao = await _sessao(request)
     if sessao.get("cadastro_id"):
@@ -568,7 +591,7 @@ async def _gravar_conta(pedido: dict, nome: str, pin_hash: str) -> str:
         try:
             await S.db.pontos_contas.insert_one({
                 "id": str(uuid.uuid4()), "telefone": telefone, **campos, "saldo": 0, "aplicados": [],
-                "criada_em": _agora().isoformat(), "bloqueada_ate": None})
+                "criada_em": _agora().isoformat(), "bloqueada_ate": None, "pedido_origem": pedido["id"]})
         except DuplicateKeyError:
             raise ja_existe
     elif conta.get("pin_hash"):

@@ -596,7 +596,7 @@ def test_cadastro_com_os_pontos_desligados(db):
     assert cadastrar()[0] == 409
 
 
-def test_pedidos_antes_do_cadastro_entram_se_os_pontos_ja_valiam(db):
+def test_pontos_antigos_so_entram_depois_do_primeiro_pedido_entregue(db):
     _, antigo = pedir()  # pontos desligados: não conta nunca
     ligar()
     _, valendo = pedir()
@@ -604,7 +604,59 @@ def test_pedidos_antes_do_cadastro_entram_se_os_pontos_ja_valiam(db):
         fechar(db, p["order_id"])
     token = cadastrar()[1]["token"]
     assert publico("GET", "pontos/eu", token=token)[1]["saldo"] == 0
+    _, primeiro = pedir(token=token)
+    juntos(*(fidelidade.varrer_tudo() for _ in range(3)))
+    assert saldo(token) == 0  # conta criada, mas nada entregue ainda
+    fechar(db, primeiro["order_id"])
+    juntos(*(fidelidade.varrer_tudo() for _ in range(3)))
+    assert saldo(token) == 78  # o primeiro + o antigo, uma vez cada
+    assert len(db.pontos_lancamentos.docs) == 2
+
+
+@pytest.mark.parametrize("fim", [{"status": "cancelled"}, {"payment_status": "not_received"}])
+def test_pedido_falso_nao_libera_os_pontos_de_outra_pessoa(db, fim):
+    ligar()
+    _, da_vitima = pedir()
+    fechar(db, da_vitima["order_id"])
+    token = cadastrar()[1]["token"]
+    _, falso = pedir(token=token)
+    fechar(db, falso["order_id"])
+    pedido_db(db, falso["order_id"]).update(fim)
+    assert saldo(token) == 0
+    _, real = pedir(token=token)
+    fechar(db, real["order_id"])
+    assert saldo(token) == 78
+
+
+def test_pedido_sem_a_sessao_da_conta_nao_libera_os_antigos(db):
+    """O dono verdadeiro do telefone segue pedindo sem saber da conta que outra pessoa criou."""
+    ligar()
+    _, antigo = pedir()
+    fechar(db, antigo["order_id"])
+    token = cadastrar()[1]["token"]
     pedir(token=token)
+    _, do_dono = pedir()
+    fechar(db, do_dono["order_id"])
+    assert saldo(token) == 39  # só o próprio pedido; o antigo segue esperando
+
+
+def test_conta_criada_na_confirmacao_segue_a_mesma_regra(db):
+    ligar()
+    _, antigo = pedir()
+    fechar(db, antigo["order_id"])
+    _, novo = pedir()
+    token = publico("POST", "pontos/conta", {"tracking_token": novo["tracking_token"], "pin": PIN})[1]["token"]
+    assert saldo(token) == 0
+    fechar(db, novo["order_id"])
+    assert saldo(token) == 78
+
+
+def test_conta_de_antes_da_regra_continua_creditando(db):
+    ligar()
+    _, antigo = pedir()
+    fechar(db, antigo["order_id"])
+    token = conta(db)
+    ficha(db).pop("pedido_origem")
     assert saldo(token) == 39
 
 

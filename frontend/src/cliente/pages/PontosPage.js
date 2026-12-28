@@ -130,9 +130,10 @@ export default function PontosPage({ onAviso = nada }) {
       {!conta && <div ref={acesso} className="loja-conta-ancora"><AcessoPontos modo={modo} onModo={setModo} /></div>}
       {pendente && (
         <section className="loja-conta" role="status" data-testid="conta-pendente">
-          <h2 className="loja-titulo">Cadastro feito{conta.nome ? `, ${conta.nome.split(' ')[0]}` : ''}!</h2>
-          <p>Agora faça um pedido pelo site com o telefone {conta.telefone_mascarado}. Ele confirma a sua conta e já vale pontos.</p>
-          <button type="button" className="loja-botao" onClick={() => navigate(loja('/cardapio'))} data-testid="pendente-pedir">Fazer um pedido</button>
+          <h2 className="loja-titulo">Pronto!</h2>
+          <p><strong>Sua conta fica ativa no seu primeiro pedido pelo site com este telefone.</strong></p>
+          <p>{[conta.nome, conta.telefone_mascarado].filter(Boolean).join(' · ')}</p>
+          <button type="button" className="loja-botao" onClick={() => navigate(loja('/cardapio'))} data-testid="pendente-pedir">Fazer meu pedido</button>
           <button type="button" className="loja-link" onClick={usarOutra} data-testid="pendente-entrar">Já tinha conta com este telefone? Entre com o seu PIN</button>
         </section>
       )}

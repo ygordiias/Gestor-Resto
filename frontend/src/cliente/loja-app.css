@@ -1,7 +1,12 @@
 /* Telas do site novo (protótipo aprovado): abas, início, cardápio, cupons, pontos e sacola.
    Movimento só com transform e opacity. */
-.loja-app { --abas: calc(75px + env(safe-area-inset-bottom)); padding-bottom: var(--abas); }
-.loja-app.com-sacola { padding-bottom: calc(var(--abas) + 72px); }
+/* --abas: altura da barra fixa. O fim da página fica 24px acima dela; o campo em foco também não fica embaixo. */
+.loja-app {
+  --abas: calc(75px + env(safe-area-inset-bottom)); padding-bottom: calc(var(--abas) + 24px);
+  padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+}
+.loja-app.com-sacola { padding-bottom: calc(var(--abas) + 96px); }
+html.loja-documento { scroll-padding-bottom: calc(99px + env(safe-area-inset-bottom)); }
 .loja-app button { -webkit-tap-highlight-color: transparent; }
 .loja-app :focus-visible { outline: 3px solid var(--loja-texto); }
 .loja-tela { animation: tela-entra .3s ease-out; }
@@ -117,7 +122,7 @@
 .loja-inicio > .loja-saudacao { margin-top: 26px; }
 
 /* Cardápio */
-.loja-cardapio-topo { position: sticky; top: 0; z-index: 20; padding-top: 18px; background: var(--loja-fundo); border-bottom: 1px solid var(--loja-borda); }
+.loja-cardapio-topo { position: sticky; top: 0; z-index: 20; padding-top: max(18px, env(safe-area-inset-top)); background: var(--loja-fundo); border-bottom: 1px solid var(--loja-borda); }
 .loja-cardapio-topo h1 { padding: 0 20px 12px; font-size: 30px; line-height: 1.08; }
 .loja-busca { margin: 0 20px 10px; border-radius: 14px; border-color: #8A8178; }
 .loja-busca:focus-within { outline: 3px solid var(--loja-texto); outline-offset: 1px; border-color: #8A8178; box-shadow: none; }
@@ -272,6 +277,7 @@ img.loja-troca-foto { height: auto; max-height: 190px; align-self: stretch; }
 /* Computador: abas no topo, cartões em colunas */
 @media (min-width: 900px) {
   .loja-app { --abas: 0px; padding-top: 72px; }
+  html.loja-documento { scroll-padding: 88px 0 0; }
   .loja-abas { top: 0; bottom: auto; height: 72px; padding: 8px max(24px, calc(50vw - 526px)); grid-template-columns: repeat(5, auto); justify-content: center; gap: 8px; border-top: 0; border-bottom: 1px solid var(--loja-borda); }
   .loja-abas button { flex-direction: row; gap: 4px; padding: 0 18px 0 4px; font-size: 15px; }
   .loja-aba-icone { width: 44px; margin-right: 4px; }
