@@ -4,6 +4,12 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Mudado (bebidas do pedido do site)
+- Lata, garrafa, 2 L e água de pedido do site ficam com o caixa e não aparecem mais no bar. Suco e drink preparado continuam no bar. Salão e aplicativos não mudam.
+- "PEGAR BEBIDAS: 1x Coca-Cola 350ml" no painel Entregas, no pedido aberto no Caixa e na comanda impressa.
+- O "pronto" do cliente depende só do que é preparado. Pedido só com bebida simples já aparece pronto.
+- Cadastro da bebida: "No pedido do site, quem pega a bebida" (automático, caixa ou bar).
+
 ### Adicionado (combo na loja online)
 - "Transformar em combo" em todo lanche do site: o cliente escolhe uma bebida que está à venda na loja. Os combos que já existem no cardápio não mudam.
 - A bebida entra no pedido como item próprio, com o nome "Combo Amós: + Coca-Cola lata" na sacola, na comanda e no bar, e baixa o próprio estoque.

@@ -1,7 +1,7 @@
 // Entregas do site: o que cobrar em cada uma (texto do servidor), saída, volta e acerto do motoboy por forma
 // de pagamento. Enquanto o motoboy não tem tela própria (plano de entregas, M2), é esta tela que ele vê no Caixa.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bike } from 'lucide-react';
+import { Bike, CupSoda } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
@@ -24,6 +24,17 @@ export function AvisoCobranca({ order, pequeno = false }) {
     <p data-testid="aviso-cobranca"
       className={`rounded border-2 border-foreground bg-background font-bold text-foreground ${pequeno ? 'mt-2 px-2 py-1 text-xs' : 'p-2 text-base'}`}>
       {texto}
+    </p>
+  );
+}
+
+// Lata, garrafa e 2 L do pedido do site: quem pega é o caixa (texto do servidor, bebidas_caixa.py).
+export function AvisoBebidas({ order, pequeno = false }) {
+  if (!order?.pick_drinks) return null;
+  return (
+    <p data-testid="aviso-bebidas"
+      className={`flex items-start gap-2 rounded border-2 border-dashed border-foreground bg-background font-bold text-foreground ${pequeno ? 'mt-2 px-2 py-1 text-xs' : 'p-2 text-base'}`}>
+      <CupSoda className={pequeno ? 'h-4 w-4 shrink-0' : 'h-5 w-5 shrink-0'} aria-hidden="true" />{order.pick_drinks}
     </p>
   );
 }
@@ -91,6 +102,7 @@ function Cartao({ order, register, onDone }) {
       <p className="font-bold">
         {order.order_number != null ? `Nº ${order.order_number} · ` : ''}{order.order_code} · {order.customer_name}
       </p>
+      <AvisoBebidas order={order} />
       <AvisoCobranca order={order} />
       <div className="text-sm">
         <p>{order.address}{order.delivery_zone?.name ? ` · ${order.delivery_zone.name}` : ''}</p>

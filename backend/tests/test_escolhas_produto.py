@@ -253,6 +253,8 @@ def test_entregue_na_cozinha_baixa_a_batata_e_o_refri_escolhido(db):
 
 
 def test_item_sem_escolhas_baixa_como_antes(db):
+    # No bar; a lata que sai pelo caixa baixa no fechamento (test_bebidas_caixa.py).
+    next(p for p in db.products.docs if p["id"] == "p-coca")["site_drink_by"] = "bar"
     pedido({"product_id": "p-coca", "name": "x", "price": 0, "quantity": 3})
     order = pedido_salvo(db)
     as_(COZINHA, "PUT", f"/api/orders/{order['id']}/item/{order['items'][0]['id']}/status", {"status": "delivered"})

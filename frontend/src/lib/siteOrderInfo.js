@@ -13,6 +13,7 @@ export function siteOrderLines(order) {
   if (entrega && order.address) lines.push(`Endereço: ${order.address}`);
   if (entrega && order.delivery_zone?.name) lines.push(`Bairro: ${order.delivery_zone.name}`);
   // O aviso de cobrança pronto vem do servidor (backend/cobranca.py). Sem ele (servidor antigo), as linhas de antes.
+  if (order.pick_drinks) lines.push(order.pick_drinks); // bebidas que o caixa põe na embalagem (bebidas_caixa.py)
   if (order.charge?.text) return [...lines, order.charge.text];
   if (order.payment_method) lines.push(`Pagamento: ${PAGAMENTO[order.payment_method] || order.payment_method}`);
   const troco = Number(order.change_for) - Number(order.total);

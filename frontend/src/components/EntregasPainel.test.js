@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { AvisoCobranca, EntregaAcoes, EntregasPainel } from './EntregasPainel';
+import { AvisoBebidas, AvisoCobranca, EntregaAcoes, EntregasPainel } from './EntregasPainel';
 import { ordersAPI } from '../lib/api';
 
 jest.mock('../lib/api', () => ({ __esModule: true, ordersAPI: {
@@ -30,6 +30,16 @@ afterEach(() => act(() => root.unmount()));
 test('o aviso é o texto do servidor, inteiro', async () => {
   await render(<AvisoCobranca order={PEDIDO} />);
   expect(q('aviso-cobranca').textContent).toBe('COBRAR R$ 73,00 — crédito na maquininha');
+});
+
+test('bebidas que o caixa pega: texto inteiro no cartão da entrega; sem bebida, nada', async () => {
+  await render(<AvisoBebidas order={PEDIDO} />);
+  expect(q('aviso-bebidas')).toBeNull();
+  const pick_drinks = 'PEGAR BEBIDAS: 1x Coca-Cola 350ml';
+  ordersAPI.deliverySettlement.mockResolvedValue({ data: { register_open: true, waiting: [{ ...PEDIDO, pick_drinks }], out: [], to_receive: [], received: [] } });
+  await render(<EntregasPainel pedidos={[PEDIDO]} register={{}} onMudou={() => {}} />);
+  await act(async () => q('entregas-btn').click());
+  expect(q('aviso-bebidas').textContent).toBe(pick_drinks);
 });
 
 test('cartão: saiu, voltou e pagou de outra forma, sem digitar valor', async () => {

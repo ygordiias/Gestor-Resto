@@ -46,6 +46,8 @@ export function buildProductPayload(form) {
       site_featured: form.site_featured === true,
       // Selo só vale com o destaque ligado; vazio, a loja mostra "DESTAQUE".
       site_featured_label: form.site_featured === true ? (selo || null) : null,
+      // Pedido do site: caixa, bar ou vazio (automático). Só bebida.
+      site_drink_by: form.type === 'drink' ? (form.site_drink_by || null) : null,
     },
   };
 }
