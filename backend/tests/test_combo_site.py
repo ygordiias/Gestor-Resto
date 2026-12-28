@@ -79,13 +79,14 @@ def test_pedido_cria_item_proprio_da_bebida_ligado_ao_lanche(db):
     lanche, bebida = order["items"]
     assert (bebida["product_id"], bebida["type"], bebida["quantity"], bebida["unit_price"]) == ("coca", "drink", 2, 7.5)
     assert bebida["combo"] == {"item_id": lanche["id"], "name": "Amós"}
-    assert "promo_id" not in bebida and bebida["sent_to_kitchen_at"]  # vai para o bar
+    assert "promo_id" not in bebida and bebida["cashier_pick"] is True  # lata: quem pega é o caixa
     assert order["total"] == 70.8
     _, visto = call("GET", f"/api/public/pedido/{criado['tracking_token']}")
     assert [i["name"] for i in visto["items"]] == ["Amós ", "Combo Amós: + Coca-Cola lata"]
 
 
 def test_estoque_baixa_a_bebida_uma_vez(db):
+    db.products.docs[5]["site_drink_by"] = "bar"  # a da lata, que sai pelo caixa, está em test_bebidas_caixa.py
     pedido(quantity=2)
     order = db.orders.docs[0]
     for item in list(order["items"]):

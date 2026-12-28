@@ -38,6 +38,7 @@ import taxa_servico
 import gaveta
 import andamento
 import avisos_pedido
+import bebidas_caixa
 import cobranca
 import combo
 import troco_delivery
@@ -327,6 +328,8 @@ class ProductBase(BaseModel):
     # Destaque no site: entra no carrossel do topo da loja, com o texto curto do selo (ex.: PROMOÇÃO).
     site_featured: bool = False
     site_featured_label: Optional[str] = None
+    # Bebida no pedido do site: "caixa" (lata, garrafa) ou "bar" (preparada); vazio = pelo nome (bebidas_caixa.py).
+    site_drink_by: Optional[str] = None
 
 class Product(ProductBase):
     model_config = ConfigDict(extra="ignore")
@@ -1087,6 +1090,11 @@ async def _checked_site_fields(data: dict, product_id: Optional[str] = None) -> 
             raise HTTPException(status_code=422,
                                 detail=f"Texto do selo do destaque: no máximo {SITE_FEATURED_LABEL_MAX} letras")
         out["site_featured_label"] = label or None
+    if "site_drink_by" in data:
+        value = data["site_drink_by"] or None
+        if value is not None and value not in bebidas_caixa.OPTIONS:
+            raise HTTPException(status_code=422, detail="Bebida no pedido do site: escolha caixa ou bar")
+        out["site_drink_by"] = value
     return out
 
 
@@ -1109,7 +1117,7 @@ async def _site_side(product: dict) -> Optional[dict]:
 async def create_product(product_data: ProductBase, current_user: dict = Depends(get_current_user)):
     product_data.option_groups = await _checked_option_groups(product_data.option_groups)
     site = await _checked_site_fields(product_data.model_dump(
-        include={"site_price", "site_side_product_id", "site_visible", "site_featured", "site_featured_label"}))
+        include={"site_price", "site_side_product_id", "site_visible", "site_featured", "site_featured_label", "site_drink_by"}))
     for k, v in site.items():
         setattr(product_data, k, v)
     product = Product(**product_data.model_dump())
@@ -1386,11 +1394,12 @@ def orders_for(user: dict, data):
     return with_charge(data) if permissoes.ve_dados_cliente(user) else strip_customer_data(data)
 
 def with_charge(data):
-    """Pedido do site com `charge`: o aviso de cobrança em texto e o valor (cobranca.py). Não é gravado.
+    """Pedido do site com `charge` (aviso de cobrança, cobranca.py) e `pick_drinks` (bebidas que o caixa
+    põe na embalagem, bebidas_caixa.py). Não são gravados.
     Só para quem vê os dados do cliente: códigos caixa ou pedidos_online (orders_for)."""
     if isinstance(data, list):
         return [with_charge(o) for o in data]
-    return {**data, "charge": cobranca.aviso(data)} if andamento.do_site(data) else data
+    return {**data, "charge": cobranca.aviso(data), "pick_drinks": bebidas_caixa.notice(data)} if andamento.do_site(data) else data
 
 @api_router.get("/orders/open")
 async def get_open_orders(current_user: dict = Depends(get_current_user)):
@@ -1426,9 +1435,20 @@ async def _apply_counter_flags(items: list) -> None:
             item["status"] = "delivered"
 
 
-async def _prepare_for_kds(items: list) -> None:
+async def _mark_cashier_drinks(items: list) -> None:
+    """Pedido do site: bebida simples fica com o caixa, não com o bar (bebidas_caixa.py)."""
+    products = await db.products.find({"id": {"$in": list(bebidas_caixa.product_ids(items))}, "type": "drink"}, {
+        "_id": 0, "id": 1, "name": 1, "type": 1, "category_id": 1, "counter_item": 1, "site_drink_by": 1}).to_list(None)
+    if products:
+        names = {c["id"]: c.get("name") for c in await _all_categories()}
+        bebidas_caixa.mark(items, {p["id"] for p in products if bebidas_caixa.is_simple(p, names.get(p.get("category_id")))})
+
+
+async def _prepare_for_kds(items: list, site: bool = False) -> None:
     """Todo envio de itens passa por aqui: marca os de balcão e grava a hora do envio (kds_batches.py)."""
     await _apply_counter_flags(items)
+    if site:
+        await _mark_cashier_drinks(items)
     kds_batches.stamp(items)
 
 
@@ -2271,7 +2291,8 @@ async def deliveries_settlement(current_user: dict = Depends(get_current_user)):
     na_rua = [o for o in abertos if andamento.saiu(o)]
 
     def card(o):
-        return {**{k: o.get(k) for k in DELIVERY_CARD_FIELDS}, "step": andamento.etapa(o), "charge": cobranca.aviso(o)}
+        return {**{k: o.get(k) for k in DELIVERY_CARD_FIELDS}, "step": andamento.etapa(o), "charge": cobranca.aviso(o),
+                "pick_drinks": bebidas_caixa.notice(o)}
     register = await db.cash_registers.find_one({"is_open": True}, {"_id": 0, "id": 1, "opened_at": 1})
     fechados, pagamentos = [], []
     if register:
@@ -6611,7 +6632,7 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
                 combo.apply_discount(oi, combo_now["discount"])
     # Cupom e troca de pontos: None com tudo desligado (o padrão).
     beneficio = await fidelidade.preparar(order_data, request, customer_phone, order_items)
-    await _prepare_for_kds(order_items)
+    await _prepare_for_kds(order_items, site=True)
     # Acréscimos das escolhas somam depois da promoção (a promoção vale para o lanche).
     # Com promoção, soma também no preço cheio e no promocional: o desconto fica o mesmo.
     for oi in order_items:

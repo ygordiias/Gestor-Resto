@@ -164,6 +164,7 @@ export default function MenuPage() {
         site_visible: product.site_visible !== false,
         site_featured: !!product.site_featured,
         site_featured_label: product.site_featured_label || '',
+        site_drink_by: product.site_drink_by || '',
       });
     } else {
       setEditingProduct(null);
@@ -183,6 +184,7 @@ export default function MenuPage() {
         site_visible: true,
         site_featured: false,
         site_featured_label: '',
+        site_drink_by: '',
       });
     }
     setIsProductDialogOpen(true);
@@ -836,6 +838,21 @@ export default function MenuPage() {
                   />
                   <Label>Disponível</Label>
                 </div>
+                {productForm.type === 'drink' && !productForm.counter_item && (
+                  <div className="space-y-1">
+                    <Label htmlFor="product-site-drink-by">No pedido do site, quem pega a bebida</Label>
+                    <select id="product-site-drink-by" value={productForm.site_drink_by || ''} data-testid="product-site-drink-by"
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                      onChange={(e) => setProductForm({ ...productForm, site_drink_by: e.target.value })}>
+                      <option value="">Automático, pelo nome</option>
+                      <option value="caixa">Caixa: lata, garrafa, 2 L</option>
+                      <option value="bar">Bar: preparada na hora</option>
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      Automático: lata, garrafa, água e refrigerante ficam com o caixa; suco, drink e o resto, com o bar.
+                    </p>
+                  </div>
+                )}
                 <div className="flex items-start gap-2">
                   <Switch
                     checked={!!productForm.counter_item}
