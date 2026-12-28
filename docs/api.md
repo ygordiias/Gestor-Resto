@@ -341,6 +341,7 @@ Fonte: `fidelidade.py`. As rotas do Gestor pedem o código `cardapio` (aba Card�
 | GET | `/api/public/fidelidade` | público | `{cupons_ativo, pontos_ativo, pontos_por_real, cupons[{codigo, titulo, percentual, minimo, fim}], recompensas[{id, nome, image_url, pontos, dinheiro, preco}]}`. Só o que vale agora e está à venda |
 | POST | `/api/public/cupom/validar` | público | `{codigo, subtotal, telefone?}` → `{ok, codigo, titulo, percentual, minimo}` ou 400. O desconto final é o do pedido |
 | POST | `/api/public/pontos/conta` | público | `{tracking_token, pin (6 números), nome?}` → `{token, telefone_mascarado, nome, saldo}`. O telefone é o do pedido. 404 sem pedido do site; 409 se já tem conta, ou se o PIN foi zerado e o pedido é anterior |
+| POST | `/api/public/pontos/cadastro` | público | `{nome, telefone, pin (6 números)}` → `{token, telefone_mascarado, nome, saldo: 0, confirmada: false}`. Mesma resposta para telefone com ou sem conta. Fica pendente (30 dias) e vira conta no primeiro `POST /public/pedido` com esse `X-Loja-Token` e esse telefone. 10 por hora por IP |
 | POST | `/api/public/pontos/entrar` | público | `{telefone, pin}` → igual. 401 errado (mesma resposta para telefone sem conta); 5 erros: 429 por 15 min |
 | GET | `/api/public/pontos/eu` | `X-Loja-Token` | `{telefone_mascarado, nome, saldo, extrato[{tipo, pontos, em, descricao}]}` (20 últimos). `tipo`: `ganho`, `troca`, `devolucao`, `estorno`. 401 sessão vencida |
 | POST | `/api/public/pontos/sair` | `X-Loja-Token` | Encerra a sessão |
@@ -356,7 +357,7 @@ Fonte: `fidelidade.py`. As rotas do Gestor pedem o código `cardapio` (aba Card�
 
 - **Cupom:** percentual sobre o preço da unidade com os acréscimos, arredondado por unidade (meio centavo para cima) e vezes a quantidade. Pula item em promoção e o item da troca. O mínimo é a soma dos produtos já com promoção, sem entrega e sem a troca; o mínimo da entrega é conferido depois do desconto. Datas inclusive, pelo dia do calendário em São Paulo (01h já é o dia seguinte).
 - **Troca:** no máximo 1 por pedido e com pelo menos 1 item pago. Produto com escolha obrigatória não pode ser recompensa.
-- **Ganho:** só pedido do site criado com os pontos ligados, depois de fechado, sobre os produtos cobrados (sem entrega), para baixo. Crédito e devolução saem ao consultar o saldo e a cada 10 min. Pedido cancelado devolve pontos e cupom; cancelar só o item da troca devolve os pontos.
+- **Ganho:** só pedido do site criado com os pontos ligados, depois de fechado, sobre os produtos cobrados (sem entrega), para baixo. Pedido feito antes da conta só credita depois da entrega de um pedido feito com a conta (o que a criou, ou um com a sessão dela: `fidelidade.com_conta`); conta sem `pedido_origem` (anterior a esta regra) não tem essa espera. Crédito e devolução saem ao consultar o saldo e a cada 10 min. Pedido cancelado devolve pontos e cupom; cancelar só o item da troca devolve os pontos.
 - **No item:** `promo_id` é `cupom:<id>` ou `pontos:<id>`, então o valor entra no relatório de promoções.
 
 ## Cardápio público (cliente)

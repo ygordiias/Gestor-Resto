@@ -101,7 +101,9 @@ test('entrega: envia rua + complemento, bairro e troco com vírgula; vai para a 
     customer_name: 'Maria', delivery_type: 'delivery', address: 'Rua A, 10 — apto 2',
     delivery_zone_id: 'z1', payment_method: 'cash', voucher_brand: null, change_for: 100,
   });
-  expect(mockNavigate).toHaveBeenCalledWith('/pedir/acompanhar/tok-123', { state: { novo: true } });
+  expect(mockNavigate).toHaveBeenCalledWith('/pedir/acompanhar/tok-123', {
+    state: { novo: true, cliente: { customer_name: 'Maria', customer_phone: '(16) 99999-0000' } },
+  });
   expect(mockNavigate).not.toHaveBeenCalledWith('/pedir');
 });
 
@@ -339,7 +341,7 @@ describe('cupom e pontos na sacola', () => {
     await confirmar();
     expect(enviado.cupom).toBeUndefined();
     expect(enviado.recompensa_id).toBeUndefined();
-    expect(cabecalhos['X-Loja-Token']).toBeUndefined();
+    expect(cabecalhos['X-Loja-Token']).toBe('tk'); // vai sempre: é o que confirma o cadastro pendente
   });
 
   test('servidor de cupom fora não atrapalha; recusa do pedido mantém a sacola', async () => {

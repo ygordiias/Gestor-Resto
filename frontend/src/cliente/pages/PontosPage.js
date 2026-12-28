@@ -1,12 +1,12 @@
 // Pontos: saldo, barra até 500, faixas com as trocas e extrato. Desligado no Gestor (ou sem resposta
 // do servidor), mostra só "Em breve": nada aqui calcula, guarda ou promete pontos.
-import React, { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import LojaTopo from '../components/LojaTopo';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 import Foto from '../components/Foto';
 import { Certo, Estrela } from '../components/Icones';
-import { EntrarPontos } from '../components/ContaPontos';
+import { AcessoPontos, contaPendente } from '../components/ContaPontos';
 import { useFidelidade } from '../FidelidadeProvider';
 import { dataCurta, juntinho, MAXIMO_PONTOS, porFaixa, proximaTroca } from '../fidelidade';
 import { money } from '../escolhas';
@@ -90,8 +90,10 @@ function Troca({ r, livre, conta, escolhida, onTrocar, onEntrar }) {
 
 export default function PontosPage({ onAviso = nada }) {
   const fid = useFidelidade();
+  const navigate = useNavigate();
   const { pontos_ativo: ativo, pontos_por_real: porReal, recompensas, conta, recompensa, setRecompensa, sair, recarregarConta } = fid;
-  const entrar = useRef(null);
+  const acesso = useRef(null);
+  const [modo, setModo] = useState(useLocation()?.state?.modo === 'entrar' ? 'entrar' : 'criar');
   useEffect(() => { recarregarConta(); }, [recarregarConta]);
   if (!ativo) return <EmBreve />;
 
@@ -103,7 +105,13 @@ export default function PontosPage({ onAviso = nada }) {
     setRecompensa(tirar ? null : r);
     onAviso(tirar ? 'Troca retirada' : `${r.nome} na sacola`);
   };
-  const irEntrar = () => entrar.current?.querySelector('input')?.focus();
+  const irEntrar = () => {
+    setModo('entrar');
+    acesso.current?.scrollIntoView?.({ block: 'start' });
+  };
+  const pendente = contaPendente(conta);
+  // Quem já tinha conta e se cadastrou de novo por engano volta para o PIN antigo.
+  const usarOutra = () => { sair(); setModo('entrar'); };
 
   return (
     <main className="loja-coluna loja-pontos" data-testid="pontos">
@@ -119,7 +127,16 @@ export default function PontosPage({ onAviso = nada }) {
         ) : <p>Peça pelo site, junte pontos e troque por itens do cardápio.</p>}
       </header>
 
-      {!conta && <div ref={entrar}><EntrarPontos /></div>}
+      {!conta && <div ref={acesso} className="loja-conta-ancora"><AcessoPontos modo={modo} onModo={setModo} /></div>}
+      {pendente && (
+        <section className="loja-conta" role="status" data-testid="conta-pendente">
+          <h2 className="loja-titulo">Pronto!</h2>
+          <p><strong>Sua conta fica ativa no seu primeiro pedido pelo site com este telefone.</strong></p>
+          <p>{[conta.nome, conta.telefone_mascarado].filter(Boolean).join(' · ')}</p>
+          <button type="button" className="loja-botao" onClick={() => navigate(loja('/cardapio'))} data-testid="pendente-pedir">Fazer meu pedido</button>
+          <button type="button" className="loja-link" onClick={usarOutra} data-testid="pendente-entrar">Já tinha conta com este telefone? Entre com o seu PIN</button>
+        </section>
+      )}
 
       <p className="loja-pontos-regra">
         <strong>Cada R$ 1 vale {porReal === 1 ? '1 ponto' : `${String(porReal).replace('.', ',')} pontos`}</strong> nos pedidos pelo site, sem contar a entrega.

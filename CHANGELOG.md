@@ -4,6 +4,12 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Corrigido (pontos do site)
+- Aba Pontos: não havia como criar conta sem antes fazer um pedido, e quem tentava entrar só recebia erro. Agora há "Criar conta" e "Já tenho conta"; quem erra a entrada vê "Ainda não tem cadastro? Crie em 1 minuto".
+- O cadastro sem pedido fica pendente e vira conta no primeiro pedido pelo site com o mesmo telefone. A resposta não diz se o telefone já tem conta. Sem pedido, some em 30 dias.
+- Pontos de pedidos feitos antes da conta entram só depois da entrega do primeiro pedido feito com a conta.
+- Pedido recebido: convite "Quer ganhar pontos com este pedido?" com nome e telefone preenchidos.
+
 ### Adicionado (acompanhamento e pagamento do pedido do site)
 - Página única do pedido, pelo link secreto: recebido, em preparo, pronto, saiu para entrega e entregue. Muda na hora em que a cozinha marca pronto, com aviso na tela, som e vibração.
 - O cliente escolhe como pagar na entrega ou na retirada: Pix (QR na maquininha), crédito, débito, voucher (com a bandeira) ou dinheiro com troco.

@@ -158,7 +158,7 @@ export default function SacolaPage({
     try {
       const res = await fetch(`${API}/api/public/pedido`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(recompensa && fid.token ? { 'X-Loja-Token': fid.token } : {}) },
+        headers: { 'Content-Type': 'application/json', ...(fid.token ? { 'X-Loja-Token': fid.token } : {}) },
         body: JSON.stringify(corpoDoPedido(pedido, cart, { cupom: desconto > 0 ? cupom : null, recompensa })),
       });
       const data = await res.json().catch(() => ({}));
@@ -170,7 +170,9 @@ export default function SacolaPage({
       fid.setRecompensa(null);
       guardarPedido({ token: data.tracking_token, codigo: data.order_code });
       clearCart();
-      navigate(loja(`/acompanhar/${data.tracking_token}`), { state: { novo: true } });
+      navigate(loja(`/acompanhar/${data.tracking_token}`), {
+        state: { novo: true, cliente: { customer_name: pedido.customer_name, customer_phone: pedido.customer_phone } },
+      });
     } catch (err) {
       setError(err.message);
       if (recompensa) fid.recarregarConta(); // saldo mudou ou a sessão venceu

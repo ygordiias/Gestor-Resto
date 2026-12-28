@@ -6588,6 +6588,7 @@ async def create_public_order(order_data: PublicOrderCreate, request: Request):
     except Exception:
         await fidelidade.desfazer(beneficio, order_dict)
         raise
+    await fidelidade.confirmar_cadastro(request, order_dict)
 
     # Emitir para cozinha/bar via Socket.IO
     await emit_order_updates(order_items)

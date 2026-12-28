@@ -9,7 +9,7 @@ const API = process.env.REACT_APP_BACKEND_URL;
 const nada = () => {};
 const Ctx = createContext({
   ...DESLIGADA, carregando: false, conta: null, token: null, cupom: null, recompensa: null, setCupom: nada, setRecompensa: nada,
-  entrar: nada, criarConta: nada, sair: nada, recarregarConta: nada,
+  entrar: nada, cadastrar: nada, criarConta: nada, sair: nada, recarregarConta: nada,
 });
 
 async function chamar(caminho, { corpo, token } = {}) {
@@ -75,7 +75,7 @@ export function FidelidadeProvider({ children }) {
   const abrirSessao = useCallback((d) => {
     guardarSessao(d.token);
     setToken(d.token);
-    setConta({ telefone_mascarado: d.telefone_mascarado, nome: d.nome, saldo: d.saldo, extrato: [] });
+    setConta({ telefone_mascarado: d.telefone_mascarado, nome: d.nome, saldo: d.saldo, confirmada: d.confirmada, extrato: [] });
   }, []);
 
   const valor = useMemo(() => ({
@@ -83,6 +83,7 @@ export function FidelidadeProvider({ children }) {
     cupom: regras.cupons_ativo ? cupom : null, setCupom,
     recompensa: regras.pontos_ativo && conta ? recompensa : null, setRecompensa,
     entrar: async (telefone, pin) => abrirSessao(await chamar('/pontos/entrar', { corpo: { telefone, pin } })),
+    cadastrar: async (corpo) => abrirSessao(await chamar('/pontos/cadastro', { corpo })),
     criarConta: async (corpo) => abrirSessao(await chamar('/pontos/conta', { corpo })),
     sair: () => { const antigo = tokenAtual.current; esquecerSessao(); if (antigo) encerrar(antigo); },
     recarregarConta,
