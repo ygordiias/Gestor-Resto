@@ -347,3 +347,13 @@ img.loja-troca-foto { height: auto; max-height: 190px; align-self: stretch; }
 .loja-pagar-quando { margin: 4px 0 0; font: 700 15px var(--loja-fonte-texto); color: var(--loja-texto-2); }
 .loja-bandeiras { margin-left: 20px; padding-left: 12px; border-left: 3px solid var(--loja-destaque); display: flex; flex-direction: column; gap: 8px; }
 .loja-bandeiras p { margin: 0; font-size: 14px; font-weight: 600; }
+
+/* Endereço: sugestões de rua logo abaixo do campo, com alvo de toque de 48 px. */
+.loja-endereco-rua { display: flex; flex-direction: column; gap: 6px; }
+.loja-sugestoes { list-style: none; margin: 0; padding: 4px; max-height: 300px; overflow-y: auto; border: 1px solid #8A8178; border-radius: 14px; background: #FFFFFF; }
+.loja-sugestoes li + li { border-top: 1px solid var(--loja-borda); }
+.loja-sugestoes button { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 48px; padding: 8px 10px; border: 0; background: none; color: var(--loja-texto); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.loja-sugestoes button span { font-size: 13px; color: var(--loja-texto-suave); }
+.loja-endereco-dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.loja-endereco-dupla .loja-input { min-width: 0; width: 100%; }
+input.loja-input[readonly] { background: transparent; border-style: dashed; }

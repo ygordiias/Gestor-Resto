@@ -1,10 +1,11 @@
 // Regras da sacola (design Sacola): cortesia, troco, validação e corpo do pedido.
 import { problemaTelefone } from '../lib/telefone';
 import { money } from './escolhas';
+import { separarNumero } from './viaCep';
 
 // Opção "Meu bairro não está na lista" do campo Bairro.
 export const BAIRRO_FORA = 'fora';
-export const AVISO_BAIRRO_FORA = 'Ainda não entregamos nesse bairro';
+export const AVISO_BAIRRO_FORA = 'Não entregamos nesse bairro ainda';
 
 // Quanto falta em produtos (sem a taxa) para o pedido mínimo da entrega.
 export const faltaParaMinimo = (config, subtotal) => Math.max(0, Math.round(((config?.delivery_min_order || 0) - subtotal) * 100) / 100);
@@ -55,9 +56,12 @@ export function parseTroco(valor) {
   return Number(texto.replace(',', '.'));
 }
 
+// "Rua das Flores, 120": a rua e o número em campos separados, ou os dois já juntos na rua.
+export const ruaENumero = (form) => [form.address, form.number].map(t => (t || '').trim()).filter(Boolean).join(', ');
+
 // Endereço que vai para a cozinha/entregador: rua e número + complemento.
 export const enderecoCompleto = (form) =>
-  [form.address, form.complement].map(t => (t || '').trim()).filter(Boolean).join(' — ');
+  [ruaENumero(form), form.complement].map(t => (t || '').trim()).filter(Boolean).join(' — ');
 
 // Primeiro problema do formulário (texto para o cliente) ou null.
 export function problema(form, { zone, total, subtotal = total, config = null }) {
@@ -65,7 +69,8 @@ export function problema(form, { zone, total, subtotal = total, config = null })
   if (erroTelefone) return erroTelefone;
   if (!form.customer_name.trim()) return 'Informe seu nome';
   if (form.delivery_type === 'delivery') {
-    if (!form.address.trim()) return 'Informe a rua e o número para a entrega';
+    if (!form.address.trim()) return 'Informe a rua para a entrega';
+    if (!(form.number || '').trim() && !separarNumero(form.address).numero) return 'Informe o número da casa (ou "s/n")';
     if (form.delivery_zone_id === BAIRRO_FORA) {
       return formasDeReceber(config).retirada ? `${AVISO_BAIRRO_FORA}. Você pode retirar no balcão.` : AVISO_BAIRRO_FORA;
     }

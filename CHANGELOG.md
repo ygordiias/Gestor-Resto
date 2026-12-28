@@ -4,6 +4,12 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (endereço e dados na sacola do site)
+- A rua acha o bairro: com 3 letras aparecem as ruas de São Carlos (ViaCEP) com bairro e CEP; o toque preenche rua, CEP, bairro e taxa. O CEP também preenche tudo. Se o ViaCEP não responder, o endereço é preenchido à mão.
+- O bairro do CEP é comparado com os bairros de entrega sem acento e com as abreviações abertas (Jd., Vl., Pq.). Sem par na lista: "Não entregamos em ... ainda", e o cliente ainda pode escolher outro na lista.
+- Número em campo próprio, obrigatório na entrega (aceita "s/n").
+- Quem entrou nos pontos encontra nome e telefone da conta (telefone travado, com "Não é você? Sair") e o último endereço: "Entregar no mesmo endereço?". Sem conta, vale o último endereço do aparelho.
+
 ### Adicionado (combo na loja online)
 - "Transformar em combo" em todo lanche do site: o cliente escolhe uma bebida que está à venda na loja. Os combos que já existem no cardápio não mudam.
 - A bebida entra no pedido como item próprio, com o nome "Combo Amós: + Coca-Cola lata" na sacola, na comanda e no bar, e baixa o próprio estoque.

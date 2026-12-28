@@ -6,6 +6,7 @@ import StoreStatusBanner, { storeIsClosed } from '../components/StoreStatusBanne
 import ProdutoSheet from '../components/ProdutoSheet';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 import Foto from '../components/Foto';
+import EnderecoCampos from '../components/EnderecoCampos';
 import { Bilhete, Estrela } from '../components/Icones';
 import { useLojaConfig } from '../LojaConfig';
 import { useFidelidade, validarCupom } from '../FidelidadeProvider';
@@ -13,10 +14,11 @@ import { descontoDoCupom, faltaParaCupom, juntinho, pontosDoPedido } from '../fi
 import { descontoDoCombo, money, nomeDoCombo } from '../escolhas';
 import { loja } from '../rotas';
 import {
-  AVISO_BAIRRO_FORA, BAIRRO_FORA, BANDEIRAS, corpoDoPedido, cortesias, faltaParaMinimo, formasDeReceber, MAXIMO_POR_ITEM, PAGAMENTOS_NA_HORA, parseTroco, PIX_ONLINE, problema,
+  BAIRRO_FORA, BANDEIRAS, corpoDoPedido, cortesias, faltaParaMinimo, formasDeReceber, MAXIMO_POR_ITEM, PAGAMENTOS_NA_HORA, parseTroco, PIX_ONLINE, problema, ruaENumero,
 } from '../sacola';
 import { formatarTelefone, problemaTelefone } from '../../lib/telefone';
 import { apagarDados, esquecerDados, ESQUECER_TEXTO, lerDados, salvarDados } from '../dadosCliente';
+import { enderecoDaConta, enderecoSalvo } from '../enderecoSalvo';
 import { guardarPedido } from '../pedidosDoAparelho';
 import { liberarSom } from '../../lib/kdsSound';
 
@@ -51,6 +53,7 @@ function useRecusaDoCupom(cupom, subtotal, telefone) {
 }
 
 const nada = () => {};
+const SEM_ENDERECO = { address: '', number: '', cep: '', complement: '', delivery_zone_id: '' };
 
 function OpcaoPagamento({ forma, atual, onEscolher }) {
   return (
@@ -75,8 +78,10 @@ export default function SacolaPage({
   const [salvo, setSalvo] = useState(() => lerDados());
   const [form, setForm] = useState(() => ({
     customer_name: '', customer_phone: '', delivery_type: 'retirada',
-    address: '', complement: '', delivery_zone_id: '', payment_method: '', voucher_brand: '', change_for: '',
+    address: '', number: '', cep: '', complement: '', delivery_zone_id: '', payment_method: '', voucher_brand: '', change_for: '',
+    mexeu: {}, // o que a pessoa já digitou: os dados da conta não passam por cima
     ...(salvo || {}),
+    ...enderecoSalvo(salvo),
     ...(salvo?.customer_phone ? { customer_phone: formatarTelefone(salvo.customer_phone) } : {}),
     ...(rascunho?.current || {}),
   }));
@@ -86,6 +91,7 @@ export default function SacolaPage({
   const campoTelefone = useRef(null);
   const [lembrar, setLembrar] = useState(true);
   const [mudarEndereco, setMudarEndereco] = useState(false);
+  const [ultimo, setUltimo] = useState(() => enderecoSalvo(salvo)); // do aparelho ou da conta
   const [editando, setEditando] = useState(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -93,7 +99,11 @@ export default function SacolaPage({
   // Pedido enviado: a sacola esvazia, mas o cliente vai para a confirmação, não para o cardápio.
   const sent = useRef(false);
 
-  const set = (key, val) => { setError(''); setForm(prev => ({ ...prev, [key]: val })); };
+  const set = (key, val) => { setError(''); setForm(prev => ({ ...prev, [key]: val, mexeu: { ...prev.mexeu, [key]: true } })); };
+  const mudarEnderecoPara = (campos) => {
+    setError('');
+    setForm(prev => ({ ...prev, ...campos, mexeu: { ...prev.mexeu, address: true } }));
+  };
 
   // Padrão do design: Entrega, quando a loja entrega; senão, retirada no balcão.
   useEffect(() => {
@@ -117,6 +127,27 @@ export default function SacolaPage({
   const taxa = entrega && zone ? zone.fee : 0;
   // Cupom e troca de pontos: prévia com a mesma conta do servidor, em centavos por item.
   const { cupom, recompensa, conta } = fid;
+  // Logado nos pontos: nome, telefone e último endereço vêm da conta. O telefone fica travado nela.
+  const telefoneDaConta = conta?.telefone ? formatarTelefone(conta.telefone) : '';
+  useEffect(() => {
+    if (!telefoneDaConta) return;
+    const mesmaPessoa = salvo?.customer_phone && formatarTelefone(salvo.customer_phone) === telefoneDaConta;
+    const endereco = (mesmaPessoa && enderecoSalvo(salvo)) || enderecoDaConta(conta.ultimo_endereco);
+    setUltimo(endereco);
+    setForm(prev => ({ ...prev, customer_phone: telefoneDaConta,
+      ...(conta.nome && !prev.mexeu.customer_name ? { customer_name: conta.nome } : {}),
+      ...(prev.mexeu.address || prev.mexeu.complement ? {} : { ...SEM_ENDERECO, ...endereco }) }));
+  }, [telefoneDaConta]); // eslint-disable-line react-hooks/exhaustive-deps
+  const naoSouEu = () => {
+    fid.sair();
+    // Os dados do aparelho só somem se são da mesma pessoa que está saindo.
+    const deOutro = salvo?.customer_phone && formatarTelefone(salvo.customer_phone) !== telefoneDaConta ? salvo : null;
+    if (!deOutro) { apagarDados(); setSalvo(null); }
+    setUltimo(enderecoSalvo(deOutro));
+    setConferirTelefone(false);
+    setForm(prev => ({ ...prev, mexeu: {}, ...SEM_ENDERECO, ...enderecoSalvo(deOutro), customer_name: deOutro?.customer_name || '',
+      customer_phone: deOutro ? formatarTelefone(deOutro.customer_phone) : '' }));
+  };
   const recusaCupom = useRecusaDoCupom(cupom, cartTotal, form.customer_phone);
   const faltaCupom = cupom ? faltaParaCupom(cupom, cartTotal) : 0;
   const desconto = cupom && !faltaCupom && !recusaCupom ? descontoDoCupom(cart, cupom.percentual) : 0;
@@ -129,17 +160,18 @@ export default function SacolaPage({
   const trocoMaximo = entrega ? config?.delivery_max_change || 0 : 0;
   const fechada = storeIsClosed(config);
   const erroTelefone = conferirTelefone ? problemaTelefone(form.customer_phone) : null;
-  // Endereço salvo e bairro ainda atendido: cartão com "Alterar" (design); senão, os campos.
-  const cartaoEndereco = entrega && !mudarEndereco && !!salvo?.address && !!zone
-    && form.address === salvo.address && form.delivery_zone_id === salvo.delivery_zone_id;
+  // Endereço salvo e bairro ainda atendido: cartão com "Usar outro"; senão, os campos.
+  const cartaoEndereco = entrega && !mudarEndereco && !!ultimo?.number && !!zone
+    && ['address', 'number', 'delivery_zone_id'].every(k => form[k] === ultimo[k]);
 
   const esquecer = () => {
     esquecerDados();
     setSalvo(null);
     setLembrar(false);
+    setUltimo(null);
     setMudarEndereco(true);
     setConferirTelefone(false);
-    setForm(prev => ({ ...prev, customer_name: '', customer_phone: '', address: '', complement: '', delivery_zone_id: '' }));
+    setForm(prev => ({ ...prev, mexeu: {}, ...SEM_ENDERECO, customer_name: '', customer_phone: '' }));
   };
 
   const confirmar = async (e) => {
@@ -307,10 +339,14 @@ export default function SacolaPage({
           <input ref={campoTelefone} className="loja-input" type="tel" inputMode="tel" autoComplete="tel" required
             placeholder="(16) 99999-9999" value={form.customer_phone} aria-invalid={!!erroTelefone}
             aria-describedby={erroTelefone ? 'telefone-erro telefone-ajuda' : 'telefone-ajuda'}
-            onChange={e => set('customer_phone', formatarTelefone(e.target.value))}
+            readOnly={!!telefoneDaConta} onChange={e => set('customer_phone', formatarTelefone(e.target.value))}
             onBlur={() => { if (form.customer_phone) setConferirTelefone(true); }} data-testid="input-phone" />
         </label>
         {erroTelefone && <p id="telefone-erro" className="loja-erro" data-testid="phone-error">{erroTelefone}</p>}
+        {telefoneDaConta && (
+          <p className="loja-ajuda" data-testid="telefone-da-conta">Telefone da sua conta de pontos.{' '}
+            <button type="button" className="loja-link" onClick={naoSouEu} data-testid="nao-sou-eu">Não é você? Sair</button></p>
+        )}
         <p id="telefone-ajuda" className="loja-ajuda">{fid.pontos_ativo || fid.cupons_ativo
           ? 'Usamos só para falar sobre este pedido e para seus cupons e pontos.'
           : 'Usamos só para falar sobre este pedido.'}</p>
@@ -321,7 +357,7 @@ export default function SacolaPage({
         <label className="loja-lembrar">
           <input type="checkbox" checked={lembrar} onChange={e => setLembrar(e.target.checked)} data-testid="lembrar" />
           <span>Lembrar meus dados neste aparelho
-            <span className="loja-ajuda">Nome, telefone e endereço ficam só aqui, para o próximo pedido vir preenchido.</span>
+            <span className="loja-ajuda">Nome, telefone e endereço {telefoneDaConta ? 'vêm preenchidos no próximo pedido.' : 'ficam só aqui, para o próximo pedido vir preenchido.'}</span>
           </span>
         </label>
         {salvo && (
@@ -352,35 +388,17 @@ export default function SacolaPage({
           <div className="loja-sacola-cartao" data-testid="endereco-salvo">
             <IconeLocal />
             <div>
-              <div className="loja-sacola-cartao-titulo">{form.address}</div>
-              <div className="loja-ajuda">{zone.name}</div>
+              <div className="loja-ajuda">Entregar no mesmo endereço?</div>
+              <div className="loja-sacola-cartao-titulo">{ruaENumero(form)}</div>
+              <div className="loja-ajuda">{zone.name} · entrega {money(zone.fee)}</div>
             </div>
-            <button type="button" className="loja-link" onClick={() => setMudarEndereco(true)}
-              data-testid="alterar-endereco">Alterar</button>
+            <button type="button" className="loja-link" data-testid="alterar-endereco"
+              onClick={() => { setMudarEndereco(true); mudarEnderecoPara(SEM_ENDERECO); }}>Usar outro</button>
           </div>
         ) : entrega ? (
           <>
-            <label className="loja-campo">Rua e número
-              <input className="loja-input" autoComplete="street-address" placeholder="Ex.: Rua das Flores, 120"
-                value={form.address} onChange={e => set('address', e.target.value)} data-testid="input-address" />
-            </label>
-            <label className="loja-campo">Bairro
-              <select className="loja-input" value={form.delivery_zone_id}
-                onChange={e => set('delivery_zone_id', e.target.value)} data-testid="input-zone">
-                <option value="">Escolha o bairro</option>
-                {zones.map(z => <option key={z.id} value={z.id}>{z.name} · entrega {money(z.fee)}</option>)}
-                <option value={BAIRRO_FORA}>Meu bairro não está na lista</option>
-              </select>
-            </label>
-            {bairroFora && (
-              <div className="loja-sacola-aviso" role="status" data-testid="bairro-fora">
-                <p><strong>{AVISO_BAIRRO_FORA}.</strong>{retiradaDisponivel && ' Você pode retirar o pedido no balcão.'}</p>
-                {retiradaDisponivel && (
-                  <button type="button" className="loja-link" onClick={() => trocarTipo('retirada')}
-                    data-testid="bairro-fora-retirada">Retirar no balcão</button>
-                )}
-              </div>
-            )}
+            <EnderecoCampos form={form} zones={zones} onMudar={mudarEnderecoPara} retiradaDisponivel={retiradaDisponivel}
+              onRetirar={() => trocarTipo('retirada')} />
           </>
         ) : (
           <div className="loja-sacola-cartao" data-testid="pickup-info">

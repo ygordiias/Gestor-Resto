@@ -477,6 +477,36 @@ def test_limite_de_tentativas_por_ip(db):
         assert publico("POST", rota, body, de="198.51.100.9")[0] == 429
 
 
+def test_eu_traz_telefone_e_ultimo_endereco_so_da_propria_conta(db):
+    ligar()
+    token = conta(db)  # o pedido que criou a conta já vale
+    eu = publico("GET", "pontos/eu", token=token)[1]
+    assert eu["telefone"] == FONE and eu["ultimo_endereco"] == {"address": "Rua A, 1", "delivery_zone_id": "z"}
+    assert pedir(address="Rua de Outra Pessoa, 9")[0] == 200  # mesmo telefone, sem a sessão
+    assert publico("GET", "pontos/eu", token=token)[1]["ultimo_endereco"]["address"] == "Rua A, 1"
+    assert pedir(token=token, address="Rua B, 2 — fundos")[0] == 200
+    assert pedir(token=token, delivery_type="retirada", address=None, delivery_zone_id=None)[0] == 200
+    assert publico("GET", "pontos/eu", token=token)[1]["ultimo_endereco"]["address"] == "Rua B, 2 — fundos"
+    # Quem se cadastra com o telefone de uma conta que já existe não deixa o endereço dele nela.
+    intruso = cadastrar(FONE)[1]["token"]
+    pendente = publico("GET", "pontos/eu", token=intruso)[1]
+    assert pendente["ultimo_endereco"] is None
+    assert pedir(token=intruso, address="Rua do Intruso, 3")[0] == 200
+    assert publico("GET", "pontos/eu", token=token)[1]["ultimo_endereco"]["address"] == "Rua B, 2 — fundos"
+    # As outras respostas seguem só com o telefone mascarado.
+    assert FONE not in str(publico("POST", "pontos/entrar", {"telefone": FONE, "pin": PIN})[1])
+
+
+def test_pin_zerado_nao_mostra_o_endereco_antigo(db):
+    ligar()
+    conta(db)
+    assert gestor("POST", f"contas/{FONE}/zerar-pin")[0] == 200
+    s, feito = pedir(delivery_type="retirada", address=None, delivery_zone_id=None)
+    s, body = publico("POST", "pontos/conta", {"tracking_token": feito["tracking_token"], "pin": "804715", "nome": "Outra"})
+    assert s == 200, body
+    assert publico("GET", "pontos/eu", token=body["token"])[1]["ultimo_endereco"] is None
+
+
 def test_zerar_pin_exige_outro_pedido(db):
     ligar()
     token = conta(db, saldo=70)
