@@ -470,7 +470,7 @@ def test_sessao_expirada(db, monkeypatch):
 def test_limite_de_tentativas_por_ip(db):
     ligar()
     rotas = [("cupom/validar", {"codigo": "X", "subtotal": 1}, 30), ("pontos/conta", {"pin": PIN}, 10),
-             ("pontos/entrar", {"telefone": "x"}, 30)]
+             ("pontos/cadastro", {"pin": PIN}, 10), ("pontos/entrar", {"telefone": "x"}, 30)]
     for rota, body, limite in rotas:
         for _ in range(limite):
             assert publico("POST", rota, body, de="198.51.100.9")[0] != 429
@@ -489,6 +489,123 @@ def test_zerar_pin_exige_outro_pedido(db):
     s, body = publico("POST", "pontos/conta", {"tracking_token": novo["tracking_token"], "pin": "902146"})
     assert s == 200 and body["saldo"] == 70 and body["nome"] == "Ana"
     assert gestor("POST", f"contas/{OUTRO}/zerar-pin")[0] == 404
+
+
+# ---------- cadastro pela aba Pontos (sem pedido) ----------
+
+def cadastrar(fone=FONE, pin="902146", nome="Bia"):
+    return publico("POST", "pontos/cadastro", {"telefone": fone, "pin": pin, "nome": nome})
+
+
+def test_cadastro_fica_pendente_e_o_primeiro_pedido_confirma(db):
+    ligar()
+    s, body = cadastrar("(16) 99999-0000")
+    assert s == 200 and body["confirmada"] is False and body["saldo"] == 0 and FONE not in str(body)
+    assert db.pontos_contas.docs == [] and "902146" not in str(db.pontos_cadastros.docs)
+    token = body["token"]
+    assert publico("GET", "pontos/eu", token=token)[1]["confirmada"] is False
+    s, feito = pedir(token=token)
+    assert s == 200
+    s, eu = publico("GET", "pontos/eu", token=token)
+    assert s == 200 and "confirmada" not in eu and eu["nome"] == "Bia"
+    assert db.pontos_cadastros.docs == []
+    fechar(db, feito["order_id"])
+    assert saldo(token) == 39  # o próprio pedido que confirmou já vale pontos
+    assert publico("POST", "pontos/entrar", {"telefone": FONE, "pin": "902146"})[1]["saldo"] == 39
+
+
+def test_cadastro_nao_revela_quem_tem_conta_nem_mexe_nela(db):
+    ligar()
+    conta(db, saldo=70)
+    antes = copy.deepcopy(ficha(db))
+    com, sem = cadastrar(FONE), cadastrar(OUTRO)
+    assert com[0] == sem[0] == 200 and set(com[1]) == set(sem[1])
+    assert {k: com[1][k] for k in ("nome", "saldo", "confirmada")} == {k: sem[1][k] for k in ("nome", "saldo", "confirmada")}
+    for r in (com, sem):
+        s, eu = publico("GET", "pontos/eu", token=r[1]["token"])
+        assert (s, eu["saldo"], eu["extrato"], eu["confirmada"]) == (200, 0, [], False)
+    # Entrar com o PIN do cadastro também não mostra o saldo da conta que já existia.
+    assert publico("POST", "pontos/entrar", {"telefone": FONE, "pin": "902146"})[1]["saldo"] == 0
+    assert ficha(db) == antes
+
+
+def test_pedido_com_telefone_que_ja_tinha_conta_nao_troca_o_pin(db):
+    ligar()
+    conta(db, saldo=70)
+    token = cadastrar()[1]["token"]
+    assert pedir(token=token)[0] == 200
+    assert publico("GET", "pontos/eu", token=token)[0] == 401
+    assert publico("POST", "pontos/entrar", {"telefone": FONE, "pin": "902146"})[0] == 401
+    assert publico("POST", "pontos/entrar", {"telefone": FONE, "pin": PIN})[1]["saldo"] == 70
+
+
+def test_pedidos_simultaneos_confirmam_uma_vez_e_mantem_a_sessao(db):
+    ligar()
+    token = cadastrar()[1]["token"]
+    r = juntos(*(pedir_async(token=token) for _ in range(5)))
+    assert not [x for x in r if isinstance(x, Exception)]
+    assert len(db.pontos_contas.docs) == 1 and db.pontos_cadastros.docs == []
+    assert saldo(token) == 0
+
+
+def test_pedido_com_outro_telefone_nao_confirma(db):
+    ligar()
+    token = cadastrar()[1]["token"]
+    assert pedir(token=token, fone=OUTRO)[0] == 200
+    assert db.pontos_contas.docs == []
+    assert publico("GET", "pontos/eu", token=token)[1]["confirmada"] is False
+
+
+def test_cadastro_pendente_nao_troca_pontos(db):
+    ligar()
+    r = recompensa()
+    token = cadastrar()[1]["token"]
+    assert pedir(token=token, recompensa_id=r["id"])[0] == 409
+    assert db.orders.docs == []
+
+
+def test_cadastro_alheio_nao_da_tentativas_extras_no_pin_da_conta(db):
+    ligar()
+    conta(db)
+    cadastrar()  # quem ataca conhece este PIN
+    for pin in ("908172", "908173", "902146", "908174", "902146"):
+        publico("POST", "pontos/entrar", {"telefone": FONE, "pin": pin})
+    assert publico("POST", "pontos/entrar", {"telefone": FONE, "pin": "902146"})[0] == 429
+
+
+def test_falha_ao_confirmar_nao_derruba_o_pedido(db, monkeypatch):
+    ligar()
+    token = cadastrar()[1]["token"]
+
+    async def quebra(*a, **k):
+        raise RuntimeError("banco")
+    monkeypatch.setattr(fidelidade, "_gravar_conta", quebra)
+    assert pedir(token=token)[0] == 200 and len(db.orders.docs) == 1
+
+
+@pytest.mark.parametrize("troca", [{"nome": " "}, {"nome": None}, {"telefone": "999990000"}, {"telefone": None},
+                                   {"pin": "1234"}, {"pin": "123456"}, {"pin": 902146}, {"pin": {"$ne": None}}])
+def test_cadastro_recusa_dados_ruins(db, troca):
+    ligar()
+    corpo_ = {"nome": "Bia", "telefone": FONE, "pin": "902146", **troca}
+    assert publico("POST", "pontos/cadastro", corpo_)[0] == 400
+    assert db.pontos_cadastros.docs == []
+
+
+def test_cadastro_com_os_pontos_desligados(db):
+    assert cadastrar()[0] == 409
+
+
+def test_pedidos_antes_do_cadastro_entram_se_os_pontos_ja_valiam(db):
+    _, antigo = pedir()  # pontos desligados: não conta nunca
+    ligar()
+    _, valendo = pedir()
+    for p in (antigo, valendo):
+        fechar(db, p["order_id"])
+    token = cadastrar()[1]["token"]
+    assert publico("GET", "pontos/eu", token=token)[1]["saldo"] == 0
+    pedir(token=token)
+    assert saldo(token) == 39
 
 
 # ---------- ganho ----------

@@ -124,7 +124,7 @@ export default function AcompanharPage() {
       </section>
 
       <div className="loja-acomp-acoes">
-        <CriarContaPontos trackingToken={codigo} />
+        <CriarContaPontos trackingToken={codigo} cliente={state?.cliente} />
         <LinkDoPedido link={link} />
         {whatsapp && (
           <a href={`https://wa.me/${whatsapp}?text=${encodeURIComponent(siteWhatsAppMessage(order, link))}`} target="_blank"

@@ -15,6 +15,9 @@ Regras:
   credita, e só depois de fechado. O fechamento do caixa não sabe que os pontos existem.
 - Ordem: reserva cupom e pontos, depois grava o pedido. Falhou, devolve. Se o servidor cair no
   meio, a varredura devolve o que ficou sem pedido depois de ORFAO.
+- Cadastro pela aba Pontos (`pontos_cadastros`) não prova que o telefone é da pessoa: fica pendente,
+  sem saldo, e a resposta é a mesma para telefone com ou sem conta. Vira conta no primeiro pedido
+  do site feito com essa sessão e esse telefone; sem pedido, some em 30 dias.
 - PIN e telefone nunca vão para o log. O telefone aparece na URL das rotas de conta do Gestor,
   por isso o filtro do log de acesso.
 """
@@ -59,10 +62,12 @@ _PIN = re.compile(r"[0-9]{6}")
 # Por IP. O restaurante inteiro pode sair pelo mesmo IP.
 LIMITE_CUPOM = (30, 600)
 LIMITE_CONTA = (10, 3600)
+LIMITE_CADASTRO = (10, 3600)
 LIMITE_ENTRAR = (30, 900)
 LIMITE_EU = (120, 600)
 
 MSG_SESSAO = "Entre com seu telefone e PIN para usar os pontos."
+MSG_PENDENTE = "Sua conta começa a valer no primeiro pedido pelo site. Depois dele você troca pontos."
 MSG_PONTOS_OFF = "Os pontos não estão valendo agora."
 MSG_ESGOTADO = "Este cupom esgotou."
 MSG_USADO = "Você já usou este cupom."
@@ -80,6 +85,8 @@ INDICES = [
     ("pontos_recompensas", [("id", ASCENDING)], "pontos_recompensas_id_unique", {"unique": True}),
     ("pontos_sessoes", [("token_hash", ASCENDING)], "pontos_sessoes_token_unique", {"unique": True}),
     ("pontos_sessoes", [("expires_at", ASCENDING)], "pontos_sessoes_ttl", {"expireAfterSeconds": 0}),
+    ("pontos_cadastros", [("telefone", ASCENDING), ("criado_em", DESCENDING)], "pontos_cadastros_telefone", {}),
+    ("pontos_cadastros", [("expires_at", ASCENDING)], "pontos_cadastros_ttl", {"expireAfterSeconds": 0}),
     # Varredura dos pontos: pedidos do site de um telefone.
     ("orders", [("customer_phone", ASCENDING), ("created_at", DESCENDING)], "orders_web_telefone",
      {"partialFilterExpression": {"origin": "web"}}),
@@ -500,23 +507,35 @@ async def _exigir_pontos() -> None:
         raise _erro(MSG_PONTOS_OFF, 409)
 
 
-async def _conta_da_sessao(request: Request) -> dict:
+async def _sessao(request: Request) -> dict:
     token = request.headers.get("x-loja-token") or ""
     sessao = await S.db.pontos_sessoes.find_one({"token_hash": _hash_token(token)}, {"_id": 0}) if token else None
     if not sessao or limite_login._utc(sessao["expires_at"]) <= _agora():
         raise _erro(MSG_SESSAO, 401)
+    return sessao
+
+
+async def _conta_da_sessao(request: Request) -> dict:
+    sessao = await _sessao(request)
+    if sessao.get("cadastro_id"):
+        raise _erro(MSG_PENDENTE, 409)
     conta = await S.db.pontos_contas.find_one({"telefone": sessao["telefone"]}, {"_id": 0})
     if not conta or not conta.get("pin_hash"):
         raise _erro(MSG_SESSAO, 401)
     return conta
 
 
-async def _entrar(telefone: str) -> dict:
-    """Abre a sessão. O token só existe na resposta: no banco fica o hash."""
+async def _abrir_sessao(telefone: str, cadastro_id: Optional[str] = None) -> str:
+    """O token só existe na resposta: no banco fica o hash."""
     token = secrets.token_urlsafe(32)
     await S.db.pontos_sessoes.insert_one({
         "token_hash": _hash_token(token), "telefone": telefone, "criada_em": _agora(),
-        "expires_at": _agora() + SESSAO})
+        "expires_at": _agora() + SESSAO, "cadastro_id": cadastro_id})
+    return token
+
+
+async def _entrar(telefone: str) -> dict:
+    token = await _abrir_sessao(telefone)
     await _varrer_conta(telefone)
     conta = await S.db.pontos_contas.find_one({"telefone": telefone}, {"_id": 0})
     return {"token": token, **_conta_publica(conta)}
@@ -527,22 +546,22 @@ def _conta_publica(conta: dict) -> dict:
             "saldo": conta["saldo"]}
 
 
-async def _criar_conta(dados: dict) -> dict:
-    pin = dados.get("pin")
+def _nome(valor) -> str:
+    return " ".join(valor.split())[:60] if isinstance(valor, str) else ""
+
+
+async def _hash_do_pin_novo(pin) -> str:
     if not isinstance(pin, str) or not _PIN.fullmatch(pin):
         raise _erro("O PIN precisa ter 6 números.")
     if autorizacao.pin_obvio(pin):
         raise _erro("Escolha um PIN menos óbvio, que não seja repetido nem em sequência.")
-    codigo = dados.get("tracking_token")
-    pedido = None
-    if isinstance(codigo, str) and len(codigo) >= S.TRACKING_TOKEN_MIN_LEN:
-        pedido = await S.db.orders.find_one({"tracking_token": codigo, "origin": "web"}, {"_id": 0})
-    if not pedido or pedido.get("status") == "cancelled" or not pedido.get("customer_phone"):
-        raise _erro("Faça um pedido no site para criar sua conta de pontos.", 404)
-    telefone = _telefone(pedido["customer_phone"])
-    nome = " ".join(dados["nome"].split())[:60] if isinstance(dados.get("nome"), str) else ""
-    campos = {"nome": nome, "pin_hash": await asyncio.to_thread(S.get_password_hash, _digest(pin))}
+    return await asyncio.to_thread(S.get_password_hash, _digest(pin))
 
+
+async def _gravar_conta(pedido: dict, nome: str, pin_hash: str) -> str:
+    """Cria a conta do telefone do pedido (ou põe PIN novo na que foi zerada). 409 se já tem PIN."""
+    telefone = _telefone(pedido["customer_phone"])
+    campos = {"nome": nome, "pin_hash": pin_hash}
     conta = await S.db.pontos_contas.find_one({"telefone": telefone}, {"_id": 0})
     ja_existe = _erro("Este telefone já tem conta. Entre com o seu PIN.", 409)
     if not conta:
@@ -562,7 +581,76 @@ async def _criar_conta(dados: dict) -> dict:
         salvo = await S.db.pontos_contas.update_one({"telefone": telefone, "pin_hash": None}, {"$set": campos})
         if salvo.matched_count != 1:
             raise ja_existe
-    return await _entrar(telefone)
+    return telefone
+
+
+async def _criar_conta(dados: dict) -> dict:
+    pin_hash = await _hash_do_pin_novo(dados.get("pin"))
+    codigo = dados.get("tracking_token")
+    pedido = None
+    if isinstance(codigo, str) and len(codigo) >= S.TRACKING_TOKEN_MIN_LEN:
+        pedido = await S.db.orders.find_one({"tracking_token": codigo, "origin": "web"}, {"_id": 0})
+    if not pedido or pedido.get("status") == "cancelled" or not pedido.get("customer_phone"):
+        raise _erro("Faça um pedido no site para criar sua conta de pontos.", 404)
+    return await _entrar(await _gravar_conta(pedido, _nome(dados.get("nome")), pin_hash))
+
+
+# ---- cadastro pela aba Pontos, antes do primeiro pedido
+def _cadastro_publico(cadastro: dict) -> dict:
+    return {"telefone_mascarado": fone.mascarar(cadastro["telefone"]), "nome": cadastro["nome"], "saldo": 0,
+            "confirmada": False}
+
+
+async def _entrar_no_cadastro(cadastro: dict) -> dict:
+    return {"token": await _abrir_sessao(cadastro["telefone"], cadastro["id"]), **_cadastro_publico(cadastro)}
+
+
+async def _cadastrar(dados: dict) -> dict:
+    """Não consulta pontos_contas: a resposta não tem como dizer se o telefone já tem conta."""
+    nome = _nome(dados.get("nome"))
+    if len(nome) < 2:
+        raise _erro("Informe seu nome.")
+    telefone = _telefone(dados.get("telefone"))
+    cadastro = {"id": str(uuid.uuid4()), "telefone": telefone, "nome": nome,
+                "pin_hash": await _hash_do_pin_novo(dados.get("pin")),
+                "criado_em": _agora().isoformat(), "expires_at": _agora() + SESSAO}
+    await S.db.pontos_cadastros.insert_one(dict(cadastro))
+    return await _entrar_no_cadastro(cadastro)
+
+
+async def confirmar_cadastro(request: Request, pedido: dict) -> None:
+    """Depois de gravar o pedido: o cadastro desta sessão vira conta. Nunca derruba o pedido."""
+    try:
+        if not request.headers.get("x-loja-token") or not (await _config())["pontos_ativo"]:
+            return
+        try:
+            sessao = await _sessao(request)
+        except HTTPException:
+            return
+        if not sessao.get("cadastro_id") or sessao["telefone"] != pedido["customer_phone"]:
+            return
+        do_cadastro = {"cadastro_id": sessao["cadastro_id"]}
+        cadastro = await S.db.pontos_cadastros.find_one({"id": sessao["cadastro_id"]}, {"_id": 0})
+        if not cadastro:
+            return
+        try:
+            await _gravar_conta(pedido, cadastro["nome"], cadastro["pin_hash"])
+        except HTTPException:
+            # Mesmo hash = conta deste cadastro (pedidos simultâneos, ou queda no meio): segue.
+            if not await S.db.pontos_contas.find_one(
+                    {"telefone": sessao["telefone"], "pin_hash": cadastro["pin_hash"]}, {"_id": 1}):
+                await S.db.pontos_sessoes.delete_many(do_cadastro)  # já tinha conta: vale o PIN de lá
+        await S.db.pontos_sessoes.update_many(do_cadastro, {"$set": {"cadastro_id": None}})
+        await S.db.pontos_cadastros.delete_one({"id": cadastro["id"]})
+    except Exception as exc:  # noqa: BLE001 - o pedido já está gravado
+        logger.error("[FIDELIDADE] cadastro não confirmado (%s)", type(exc).__name__)
+
+
+async def _pin_confere(pin: str, pin_hash: Optional[str]) -> bool:
+    if not pin_hash:
+        await asyncio.to_thread(S.get_password_hash, _digest(pin))  # mesmo tempo de resposta
+        return False
+    return await asyncio.to_thread(S.verify_password, _digest(pin), pin_hash)
 
 
 async def _entrar_com_pin(dados: dict) -> dict:
@@ -575,13 +663,19 @@ async def _entrar_com_pin(dados: dict) -> dict:
     if minutos:
         raise _erro(f"Muitos erros de PIN. Tente de novo em {min(minutos, 15)} min.", 429)
     conta = await S.db.pontos_contas.find_one({"telefone": telefone}, {"_id": 0})
-    pin_hash = (conta or {}).get("pin_hash")
-    if not pin_hash:
-        await asyncio.to_thread(S.get_password_hash, _digest(pin))  # mesmo tempo de resposta
-    elif await asyncio.to_thread(S.verify_password, _digest(pin), pin_hash):
+    cadastros = await S.db.pontos_cadastros.find(
+        {"telefone": telefone, "expires_at": {"$gt": agora}}, {"_id": 0}).sort("criado_em", -1).limit(1).to_list(None)
+    cadastro = cadastros[0] if cadastros else None
+    # Confere sempre os dois: o tempo de resposta não diz o que existe.
+    na_conta = await _pin_confere(pin, (conta or {}).get("pin_hash"))
+    no_cadastro = await _pin_confere(pin, (cadastro or {}).get("pin_hash"))
+    if na_conta:
         await limite_login.acertou(S.db, [chave])
         await S.db.pontos_contas.update_one({"telefone": telefone}, {"$set": {"bloqueada_ate": None}})
         return await _entrar(telefone)
+    if no_cadastro:
+        # Não zera os erros: senão, cadastrar o telefone de alguém daria tentativas sem fim no PIN da conta.
+        return await _entrar_no_cadastro(cadastro)
     tentativas = await S.db.login_attempts.find_one({"_id": chave}) or {}
     if conta and int(tentativas.get("count") or 0) >= MAX_ERROS_PIN:
         await S.db.pontos_contas.update_one(
@@ -714,6 +808,12 @@ def registrar(api_router, app, server_module) -> None:
         await _exigir_pontos()
         return await _criar_conta(dados)
 
+    @api_router.post("/public/pontos/cadastro")
+    async def cadastrar(dados: dict, request: Request):
+        await S._public_limit(request, "pontos_cadastro", LIMITE_CADASTRO)
+        await _exigir_pontos()
+        return await _cadastrar(dados)
+
     @api_router.post("/public/pontos/entrar")
     async def entrar(dados: dict, request: Request):
         await S._public_limit(request, "pontos_entrar", LIMITE_ENTRAR)
@@ -724,6 +824,12 @@ def registrar(api_router, app, server_module) -> None:
     async def minha_conta(request: Request):
         await S._public_limit(request, "pontos_eu", LIMITE_EU)
         await _exigir_pontos()
+        sessao = await _sessao(request)
+        if sessao.get("cadastro_id"):
+            cadastro = await S.db.pontos_cadastros.find_one({"id": sessao["cadastro_id"]}, {"_id": 0})
+            if not cadastro:
+                raise _erro(MSG_SESSAO, 401)
+            return {**_cadastro_publico(cadastro), "extrato": []}
         telefone = (await _conta_da_sessao(request))["telefone"]
         await _varrer_conta(telefone)
         conta = await S.db.pontos_contas.find_one({"telefone": telefone}, {"_id": 0})

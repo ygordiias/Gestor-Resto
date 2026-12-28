@@ -216,6 +216,20 @@ img.loja-troca-foto { height: auto; max-height: 190px; align-self: stretch; }
 .loja-conta .loja-erro { margin: 0; }
 .loja-conta-pins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .loja-pin { letter-spacing: .3em; }
+.loja-conta > p { margin: 0; font-size: 15px; line-height: 1.45; }
+.loja-conta > .loja-ajuda { font-size: 13px; }
+.loja-acomp-acoes > .loja-conta { margin-left: 0; margin-right: 0; }
+.loja-conta-ancora { scroll-margin-top: 80px; }
+.loja-conta-form { display: flex; flex-direction: column; gap: 12px; }
+.loja-conta-modos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.loja-conta-modos button {
+  min-height: 52px; padding: 0 4px; white-space: nowrap; border: 2px solid var(--loja-destaque); border-radius: 14px; background: #FFFFFF; color: var(--loja-destaque);
+  font: 700 15px var(--loja-fonte-texto); display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer;
+}
+.loja-conta-modos button[aria-pressed="true"] { background: var(--loja-destaque); color: var(--loja-sobre-destaque); }
+.loja-conta-convite { padding: 14px; border-radius: 14px; background: var(--loja-apoio); display: flex; flex-direction: column; gap: 10px; }
+.loja-conta-convite p { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.35; }
+.loja-conta input[readonly] { background: var(--loja-apoio); }
 .loja-conta-pronta { flex-direction: row; align-items: center; background: var(--loja-escuro); color: #FFFFFF; }
 .loja-conta-pronta p { flex: 1; margin: 0; font-size: 15px; line-height: 1.4; }
 .loja-conta-pronta svg { flex: none; }

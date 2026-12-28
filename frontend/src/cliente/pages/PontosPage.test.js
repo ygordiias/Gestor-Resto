@@ -7,7 +7,7 @@ import { FidelidadeProvider } from '../FidelidadeProvider';
 import { esquecerDados } from '../dadosCliente';
 
 const mockNavigate = jest.fn();
-jest.mock('react-router-dom', () => ({ useNavigate: () => mockNavigate }), { virtual: true });
+jest.mock('react-router-dom', () => ({ useNavigate: () => mockNavigate, useLocation: () => ({ state: null }) }), { virtual: true });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let container;
@@ -73,6 +73,9 @@ describe('com o servidor', () => {
     servidor();
     await comFidelidade(<PontosPage />);
     expect(q('trocar-r1').textContent).toBe('Entrar para trocar');
+    expect(q('cadastro-pontos')).not.toBeNull(); // cliente novo vê o cadastro primeiro
+    await act(async () => { q('trocar-r1').click(); });
+    expect(q('modo-entrar').getAttribute('aria-pressed')).toBe('true');
     await act(async () => { digitar('pontos-telefone', '16999990000'); digitar('pontos-pin', '12ab3456789'); });
     expect(q('pontos-pin').value).toBe('123456');
     await act(async () => { q('pontos-entrar').click(); });
@@ -91,7 +94,7 @@ describe('com o servidor', () => {
     expect(q('trocar-r1').getAttribute('aria-pressed')).toBe('false');
     expect(window.localStorage.getItem('emaus.pontos.v1')).toBe('tk');
     await act(async () => { esquecerDados(); }); // LGPD: sai da conta também
-    expect(q('entrar-pontos')).not.toBeNull();
+    expect(q('acesso-pontos')).not.toBeNull();
     expect(window.localStorage.getItem('emaus.pontos.v1')).toBeNull();
     expect(chamadas.some(c => c[0] === '/public/pontos/sair' && c[2] === 'tk')).toBe(true);
   });
@@ -101,21 +104,52 @@ describe('com o servidor', () => {
     servidor({ '/public/pontos/eu': () => json({ detail: 'x' }, 401), '/public/pontos/entrar': () => json({ detail: 'Telefone ou PIN incorreto' }, 401) });
     await comFidelidade(<PontosPage />);
     expect(window.localStorage.getItem('emaus.pontos.v1')).toBeNull();
+    await act(async () => { q('modo-entrar').click(); });
+    expect(q('sem-cadastro')).toBeNull();
     await act(async () => { digitar('pontos-telefone', '16999990000'); digitar('pontos-pin', '111111'); });
     await act(async () => { q('pontos-entrar').click(); });
     expect(q('pontos-erro').textContent).toBe('Telefone ou PIN incorreto');
+    expect(q('sem-cadastro').textContent).toMatch(/Ainda não tem cadastro\? Crie em 1 minuto/);
+    await act(async () => { q('sem-cadastro-criar').click(); });
+    expect(q('pontos-telefone').value).toBe('(16) 99999-0000'); // leva o telefone digitado
+  });
+
+  test('Criar conta sem pedido: envia nome, telefone e PIN e explica o que falta', async () => {
+    const pendente = { telefone_mascarado: '(16) 9****-0000', nome: 'Bia Souza', saldo: 0, confirmada: false };
+    servidor({ '/public/pontos/cadastro': () => json({ token: 'tk', ...pendente }), '/public/pontos/eu': () => json({ ...pendente, extrato: [] }) });
+    await comFidelidade(<PontosPage />);
+    expect([q('modo-criar').textContent, q('modo-entrar').textContent]).toEqual(['Criar conta', 'Já tenho conta']);
+    await act(async () => { q('cadastro-enviar').click(); });
+    expect(q('cadastro-erro').textContent).toBe('Informe seu nome');
+    await act(async () => { digitar('conta-nome', 'Bia Souza'); digitar('pontos-telefone', '16999990000'); digitar('novo-pin', '902146'); digitar('repete-pin', '902146'); });
+    await act(async () => { q('cadastro-enviar').click(); });
+    expect(chamadas.find(c => c[0] === '/public/pontos/cadastro')[1]).toEqual({ nome: 'Bia Souza', telefone: '(16) 99999-0000', pin: '902146' });
+    expect(q('conta-pendente').textContent).toMatch(/Cadastro feito, Bia!.*faça um pedido pelo site/);
+    await act(async () => { q('pendente-entrar').click(); });
+    expect(q('entrar-pontos')).not.toBeNull();
   });
 
   test('criar conta: PINs iguais, com o link secreto do pedido', async () => {
     servidor();
-    await comFidelidade(<CriarContaPontos trackingToken="tok-1" />);
+    await comFidelidade(<CriarContaPontos trackingToken="tok-1" cliente={{ customer_name: 'Ana', customer_phone: '16999990000' }} />);
+    expect(container.textContent).toMatch(/Quer ganhar pontos com este pedido\? Crie sua conta/);
+    expect([q('conta-nome').value, q('pontos-telefone').value, q('pontos-telefone').readOnly]).toEqual(['Ana', '(16) 99999-0000', true]);
     await act(async () => { digitar('novo-pin', '123456'); digitar('repete-pin', '123450'); });
     await act(async () => { q('criar-conta-botao').click(); });
     expect(q('conta-erro').textContent).toMatch(/iguais/);
     await act(async () => { digitar('repete-pin', '123456'); });
     await act(async () => { q('criar-conta-botao').click(); });
-    expect(chamadas.find(c => c[0] === '/public/pontos/conta')[1]).toEqual({ tracking_token: 'tok-1', pin: '123456' });
+    expect(chamadas.find(c => c[0] === '/public/pontos/conta')[1]).toEqual({ tracking_token: 'tok-1', pin: '123456', nome: 'Ana' });
     expect(q('conta-pronta').textContent).toMatch(/Conta criada/);
+  });
+
+  test('na confirmação, telefone que já tem conta leva para "Já tenho conta"', async () => {
+    servidor({ '/public/pontos/conta': () => json({ detail: 'Este telefone já tem conta. Entre com o seu PIN.' }, 409) });
+    await comFidelidade(<CriarContaPontos trackingToken="tok-1" cliente={{ customer_name: 'Ana', customer_phone: '16999990000' }} />);
+    await act(async () => { digitar('novo-pin', '902146'); digitar('repete-pin', '902146'); });
+    await act(async () => { q('criar-conta-botao').click(); });
+    await act(async () => { q('conta-entrar').click(); });
+    expect(mockNavigate).toHaveBeenCalledWith('/pedir/pontos', { state: { modo: 'entrar' } });
   });
 
   test('cupom: mostra regra e validade; "Usar" vira "Na sacola" (texto, não só cor)', async () => {

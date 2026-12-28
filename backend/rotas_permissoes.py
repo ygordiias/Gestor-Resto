@@ -250,6 +250,7 @@ ROTAS = {
     "GET /api/public/imagens/{image_id}": PUBLICO,
     "POST /api/public/pedido": PUBLICO,
     "GET /api/public/pedido/{codigo}": PUBLICO,
+    "POST /api/public/pontos/cadastro": PUBLICO,
     "POST /api/public/pontos/conta": PUBLICO,
     "POST /api/public/pontos/entrar": PUBLICO,
     "GET /api/public/pontos/eu": PUBLICO,

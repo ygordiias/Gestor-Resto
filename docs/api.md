@@ -341,6 +341,7 @@ Fonte: `fidelidade.py`. As rotas do Gestor pedem o código `configuracoes`. Nasc
 | GET | `/api/public/fidelidade` | público | `{cupons_ativo, pontos_ativo, pontos_por_real, cupons[{codigo, titulo, percentual, minimo, fim}], recompensas[{id, nome, image_url, pontos, dinheiro, preco}]}`. Só o que vale agora e está à venda |
 | POST | `/api/public/cupom/validar` | público | `{codigo, subtotal, telefone?}` → `{ok, codigo, titulo, percentual, minimo}` ou 400. O desconto final é o do pedido |
 | POST | `/api/public/pontos/conta` | público | `{tracking_token, pin (6 números), nome?}` → `{token, telefone_mascarado, nome, saldo}`. O telefone é o do pedido. 404 sem pedido do site; 409 se já tem conta, ou se o PIN foi zerado e o pedido é anterior |
+| POST | `/api/public/pontos/cadastro` | público | `{nome, telefone, pin (6 números)}` → `{token, telefone_mascarado, nome, saldo: 0, confirmada: false}`. Mesma resposta para telefone com ou sem conta. Fica pendente (30 dias) e vira conta no primeiro `POST /public/pedido` com esse `X-Loja-Token` e esse telefone. 10 por hora por IP |
 | POST | `/api/public/pontos/entrar` | público | `{telefone, pin}` → igual. 401 errado (mesma resposta para telefone sem conta); 5 erros: 429 por 15 min |
 | GET | `/api/public/pontos/eu` | `X-Loja-Token` | `{telefone_mascarado, nome, saldo, extrato[{tipo, pontos, em, descricao}]}` (20 últimos). `tipo`: `ganho`, `troca`, `devolucao`, `estorno`. 401 sessão vencida |
 | POST | `/api/public/pontos/sair` | `X-Loja-Token` | Encerra a sessão |
