@@ -334,7 +334,7 @@ Contato: opcional, nunca impede o drink. Só é guardado com `aceita_contato: tr
 
 ## Fidelidade do site (cupons e pontos)
 
-Fonte: `fidelidade.py`. As rotas do Gestor pedem o código `configuracoes`. Nasce desligada (`settings/fidelidade`). Desligada, os campos `cupom` e `recompensa_id` do pedido são ignorados e nada muda. Sessão do cliente: cabeçalho `X-Loja-Token` (30 dias). Erros em português no `detail`; as rotas públicas têm limite por IP (429).
+Fonte: `fidelidade.py`. As rotas do Gestor pedem o código `cardapio` (aba Cardápio › Cupons e pontos). Nasce desligada (`settings/fidelidade`). Desligada, os campos `cupom` e `recompensa_id` do pedido são ignorados e nada muda. Sessão do cliente: cabeçalho `X-Loja-Token` (30 dias). Erros em português no `detail`; as rotas públicas têm limite por IP (429).
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|

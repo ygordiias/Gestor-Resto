@@ -148,7 +148,7 @@ A conta guarda o **modelo** no campo `role` (o mesmo de antes do PR 3, então o 
 | `bar` | Bar | `bar`, `cartas`, `tarefas`, `fichas` |
 | `grill` | Churrasqueira | `churrasqueira` |
 
-Cartas EMAÚS: `cartas` registra o drink e o bônus; `cartas_gerir` (só gestão) anula, reativa, estorna e vê contatos. Cupons e pontos do site ficam em `configuracoes`.
+Cartas EMAÚS: `cartas` registra o drink e o bônus; `cartas_gerir` (só gestão) anula, reativa, estorna e vê contatos. Cupons e pontos do site ficam em `cardapio`, como as Promoções.
 
 O **cargo** não é código: superadmin, gerente (`admin`) ou equipe. Só o cargo autoriza com PIN (cancelar, estornar, cortesia, sangria); ter a tela não dá PIN. Quem muda permissões: o superadmin muda qualquer conta e qualquer código; o gerente (código `usuarios`) só contas da equipe, só modelos da equipe, e só liga ou desliga códigos de Salão, Caixa e Produção. Ninguém muda as próprias telas. Toda mudança fica em `user_audit` (quem, quando, antes e depois); ligar e desligar a entrega fica em `delivery_audit`.
 

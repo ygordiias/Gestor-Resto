@@ -38,7 +38,7 @@ CODIGOS = {
     "fichas_editar": ("producao", "Criar e editar fichas técnicas", "acao"),
     "producao": ("producao", "Produção", "aba"),
     "dashboard": ("gestao", "Dashboard", "aba"),
-    "cardapio": ("gestao", "Cardápio, promoções e ligação NostFood", "aba"),
+    "cardapio": ("gestao", "Cardápio, promoções, cupons e ligação NostFood", "aba"),
     "estoque": ("gestao", "Estoque", "aba"),
     "cmv": ("gestao", "CMV", "aba"),
     "relatorios": ("gestao", "Relatórios", "aba"),
