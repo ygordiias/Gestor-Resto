@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authAPI, devicesAPI } from '../lib/api';
 import socketService from '../lib/socket';
 import { codigoDoAparelho, marcarPinObrigatorio, semPin } from '../lib/autorizacao';
-import { REFRESH_KEY, aoAtivarEmOutraJanela, clearSession, naCartaPublica, paginaDeEntrada, saveSession, startAutoRefresh } from '../lib/session';
+import { REFRESH_KEY, aoAtivarEmOutraJanela, clearSession, naPaginaDoCliente, paginaDeEntrada, saveSession, startAutoRefresh } from '../lib/session';
 
 const AuthContext = createContext(null);
 
@@ -69,7 +69,7 @@ export function AuthProvider({ children }) {
       onExpired: () => {
         const destino = paginaDeEntrada();
         setUser(null);
-        if (window.location.pathname !== destino.split('?')[0] && !naCartaPublica()) window.location.href = destino;
+        if (window.location.pathname !== destino.split('?')[0] && !naPaginaDoCliente()) window.location.href = destino;
       },
     });
   }, [user]);
@@ -80,7 +80,7 @@ export function AuthProvider({ children }) {
   // aqui, recarrega: o tempo real também precisa trocar de sessão.
   const pessoaAqui = !!user && !user.is_device;
   useEffect(() => aoAtivarEmOutraJanela((aparelho) => {
-    if (pessoaAqui) window.location.href = '/';
+    if (pessoaAqui && !naPaginaDoCliente()) window.location.href = '/';
     else setUser(aparelho);
   }), [pessoaAqui]);
 

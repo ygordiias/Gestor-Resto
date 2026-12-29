@@ -56,9 +56,13 @@ self.addEventListener('fetch', (event) => {
   // (evita servir bundle antigo apos deploy)
   const isNavigation = request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html');
   const isAppBundle = url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/');
-  if (isNavigation || isAppBundle) {
+  // Manifestos e ícones do app do cliente: do cache primeiro, uma logo nova nunca chegaria.
+  const isAppIdentity = url.pathname.endsWith('manifest.json') || url.pathname.startsWith('/pedir-icones/');
+  if (isNavigation || isAppBundle || isAppIdentity) {
+    // 'no-cache': confere com o servidor mesmo que o navegador tenha o HTML guardado, senão a
+    // versão velha seguiria depois de um deploy. O JS/CSS muda de nome a cada versão e não precisa.
     event.respondWith(
-      fetch(request)
+      (isAppBundle ? fetch(request) : fetch(request, { cache: 'no-cache' }))
         .then((response) => {
           if (response.ok) {
             const clone = response.clone();

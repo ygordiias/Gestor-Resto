@@ -190,9 +190,9 @@ export function startAutoRefresh({ onExpired } = {}) {
   };
 }
 
-// Página que o cliente abre pelo QR da carta. Sessão vencida neste celular não
-// pode levar o cliente para o login.
-export const naCartaPublica = () => /^\/carta(\/|$)/i.test(window.location.pathname || '');
+// Páginas do cliente: a loja (/pedir, e /cliente dos links antigos) e a carta do QR. Sessão
+// vencida neste celular não pode levar o cliente, nem o app do EMAÚS instalado, para o login.
+export const naPaginaDoCliente = () => /^\/(pedir|cliente|carta)(\/|$)/i.test(window.location.pathname || '');
 
 // Para onde vai quem perdeu a sessão: o aparelho fixo e os endereços /kds/*
 // voltam para /ativar (código novo do superadmin), guardando a tela em que

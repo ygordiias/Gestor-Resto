@@ -4,6 +4,13 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (app do EMAÚS)
+- Quem instala pelo `/pedir` ou pela página do pedido ganha o app "EMAÚS", com ícone próprio, que abre o cardápio. Antes vinha o "Gestor Restô", que abria o login. O app do Gestor não muda.
+- Ícone do hambúrguer com "EMAÚS" no app e no favicon das páginas públicas, com tela de abertura no mesmo laranja (#C2410C).
+- "Instalar o app" no fim do Início do site. No iPhone, mostra o caminho: Compartilhar › Adicionar à Tela de Início.
+- Celular com sessão vencida do Gestor não sai mais do `/pedir` para o login, e a tela de erro do site não oferece mais "Ir para Login".
+- Depois de um deploy, abrir ou recarregar o site e o Gestor confere sempre a versão no servidor, mesmo que o navegador tenha a página guardada.
+
 ### Adicionado (endereço e dados na sacola do site)
 - A rua acha o bairro: com 3 letras aparecem as ruas de São Carlos (ViaCEP) com bairro e CEP; o toque preenche rua, CEP, bairro e taxa. O CEP também preenche tudo. Se o ViaCEP não responder, o endereço é preenchido à mão.
 - O bairro do CEP é comparado com os bairros de entrega sem acento e com as abreviações abertas (Jd., Vl., Pq.). Sem par na lista: "Não entregamos em ... ainda", e o cliente ainda pode escolher outro na lista.
