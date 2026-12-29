@@ -1,12 +1,14 @@
 // Link de acompanhar do pedido do site: usa o código secreto (tracking_token), nunca o EM-0001.
+// Sempre no domínio do cliente, mesmo quando a equipe copia pelo Gestor.
+import { URL_DA_LOJA } from './enderecoDaLoja';
 
-export function trackingLinkFromToken(token, origin = window.location.origin) {
+export function trackingLinkFromToken(token, origin = URL_DA_LOJA) {
   if (!token) return null;
   return `${origin}/pedir/acompanhar/${encodeURIComponent(token)}`;
 }
 
 // Link de um pedido visto pela equipe: só pedido do site com código secreto.
-export function siteTrackingLink(order, origin = window.location.origin) {
+export function siteTrackingLink(order, origin = URL_DA_LOJA) {
   if (!order || order.origin !== 'web' || !order.tracking_token) return null;
   return trackingLinkFromToken(order.tracking_token, origin);
 }

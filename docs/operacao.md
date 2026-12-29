@@ -43,9 +43,10 @@ Não há `render.yaml` no repositório: a configuração fica no painel do Rende
 | Build | `pip install -r requirements.txt` | `npm ci && npm run build` |
 | Start | `uvicorn server:app --host 0.0.0.0 --port $PORT` | (estático) pasta publicada `build` |
 | Health check | `/api/health` (só o processo). `/health` também testa o MongoDB | — |
-| Rotas | — | Nesta ordem: 1) reescrever `/pedir/*` para `/pedir/index.html` (loja do EMAÚS); 2) reescrever `/*` para `/index.html` (SPA: `/kitchen`, `/cliente/...`) |
-| Variáveis | as do backend acima (obrigatórias: `MONGO_URL`, `DB_NAME`, `SECRET_KEY`, `CORS_ORIGINS`) | `REACT_APP_BACKEND_URL` |
+| Rotas | — | Nesta ordem: 1) reescrever `/pedir` para `/pedir/index.html`; 2) reescrever `/pedir/*` para `/pedir/index.html` (loja do EMAÚS); 3) reescrever `/*` para `/index.html` (SPA: `/kitchen`, `/cliente/...`) |
+| Variáveis | as do backend acima (obrigatórias: `MONGO_URL`, `DB_NAME`, `SECRET_KEY`, `CORS_ORIGINS`) | `REACT_APP_BACKEND_URL`; `REACT_APP_LOJA_URL` (opcional: URL dos links da loja, se não for `https://emausburguer.com.br`) |
 
+- **Domínios:** `gestorresto.com.br` é da equipe; `emausburguer.com.br` é do cliente, no mesmo site estático. No do cliente, `/` e as rotas do Gestor vão para `/pedir`, e `www` vai para o domínio sem `www`. Os dois precisam estar na `CORS_ORIGINS`. O domínio fica em `frontend/src/lib/enderecoDaLoja.js`. O link que o bot manda é salvo na tela do Bot.
 - A branch publicada é a `main`. Todo merge na `main` vai para produção. Mudanças entram por PR revisado.
 - O servidor **para no startup** (e o Render mantém a versão anterior no ar) se faltar `SECRET_KEY`, se ela for curta, se faltar ou for inválida a `CORS_ORIGINS` ou se o MongoDB não responder. Nos logs aparece só o tipo do erro, nunca o endereço do banco.
 - O IP de saída do Render precisa estar liberado no Atlas (Network Access).

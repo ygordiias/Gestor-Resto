@@ -1,11 +1,10 @@
 // Gera build/pedir/index.html: o HTML do /pedir já sai do servidor com a identidade do EMAÚS.
 // O iPhone usa o manifesto e o nome do HTML inicial ao "Adicionar à Tela de Início". Trocar as
 // tags depois, pelo React, não bastava: o ícone abria o login do Gestor.
-// O Render entrega pedir/index.html em /pedir porque o arquivo existe; para as telas de dentro
-// (/pedir/acompanhar/...), veja a regra em docs/operacao.md.
-
-// Endereço público da loja: troque só aqui quando o domínio mudar (a prévia de link exige URL completa).
-const URL_BASE = 'https://gestorresto.com.br';
+// O Render só entrega este arquivo em /pedir e /pedir/... com as regras de docs/operacao.md.
+// Também põe nos dois HTML o script que manda o domínio do cliente para a loja (destino.js).
+const { DOMINIO_DO_CLIENTE, URL_DA_LOJA } = require('../../src/lib/enderecoDaLoja');
+const destino = require('./destino');
 
 const TROCAS = [
   [/(<link rel="manifest" href=")[^"]*"/g, '/pedir-manifest.json'],
@@ -22,10 +21,10 @@ const PREVIA = [
   ['property', 'og:type', 'website'],
   ['property', 'og:site_name', 'EMAÚS Hamburgueria'],
   ['property', 'og:locale', 'pt_BR'],
-  ['property', 'og:url', `${URL_BASE}/pedir`],
+  ['property', 'og:url', `${URL_DA_LOJA}/pedir`],
   ['property', 'og:title', 'EMAÚS Hamburgueria – Peça online'],
   ['property', 'og:description', 'Veja o cardápio e faça seu pedido.'],
-  ['property', 'og:image', `${URL_BASE}/pedir-icones/previa-link.png`],
+  ['property', 'og:image', `${URL_DA_LOJA}/pedir-icones/previa-link.png`],
   ['property', 'og:image:type', 'image/png'],
   ['property', 'og:image:width', '1200'],
   ['property', 'og:image:height', '630'],
@@ -45,6 +44,16 @@ function htmlDaLoja(html) {
   return trocar(trocar(trocado, /<title>[^<]*<\/title>/g, () => '<title>EMAÚS · Cardápio</title>'), /<\/head>/g, () => `${ICONES}${PREVIA}</head>`);
 }
 
+// __trocandoDePagina: src/index.js não monta o app numa página que já está saindo.
+function comTrocaDeDominio(html, htmlDoGestor) {
+  const script = `<script>(function(){var d=(${destino.toString()})(window.location,${JSON.stringify(DOMINIO_DO_CLIENTE)},${htmlDoGestor});`
+    + 'if(d){window.__trocandoDePagina=true;window.location.replace(d);}})();</script>';
+  return trocar(html, /<head>/g, () => `<head>${script}`);
+}
+
+// Os dois HTML publicados, a partir do index.html do build.
+const paginas = (html) => ({ 'index.html': comTrocaDeDominio(html, true), 'pedir/index.html': comTrocaDeDominio(htmlDaLoja(html), false) });
+
 class HtmlDaLojaPlugin {
   apply(compiler) {
     const { Compilation, sources } = compiler.webpack;
@@ -54,11 +63,13 @@ class HtmlDaLojaPlugin {
         const pagina = compilation.getAsset('index.html');
         if (!pagina) { compilation.errors.push(new Error('html-da-loja: index.html não foi gerado')); return; }
         try {
-          compilation.emitAsset('pedir/index.html', new sources.RawSource(htmlDaLoja(pagina.source.source().toString())));
+          const prontas = paginas(pagina.source.source().toString());
+          compilation.updateAsset('index.html', new sources.RawSource(prontas['index.html']));
+          compilation.emitAsset('pedir/index.html', new sources.RawSource(prontas['pedir/index.html']));
         } catch (e) { compilation.errors.push(e); }
       });
     });
   }
 }
 
-module.exports = { HtmlDaLojaPlugin, htmlDaLoja, URL_BASE };
+module.exports = { HtmlDaLojaPlugin, htmlDaLoja, paginas };

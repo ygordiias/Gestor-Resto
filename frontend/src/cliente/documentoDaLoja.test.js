@@ -63,7 +63,8 @@ test('o HTML inicial do /pedir já é o do EMAÚS, igual ao que o React deixaria
 
 test('prévia do link: título, imagem 1200x630 e endereço completos no HTML inicial', () => {
   const fs = require('fs'); const path = require('path');
-  const { htmlDaLoja, URL_BASE } = require('../../plugins/html-da-loja');
+  const { htmlDaLoja } = require('../../plugins/html-da-loja');
+  const { URL_DA_LOJA } = require('../lib/enderecoDaLoja');
   const publico = path.join(__dirname, '../../public');
   const doGestor = fs.readFileSync(path.join(publico, 'index.html'), 'utf8');
   const doc = new DOMParser().parseFromString(htmlDaLoja(doGestor), 'text/html');
@@ -71,15 +72,13 @@ test('prévia do link: título, imagem 1200x630 e endereço completos no HTML in
   expect(ler('og:title')).toBe('EMAÚS Hamburgueria – Peça online');
   expect(ler('og:description')).toBeTruthy();
   expect(ler('og:type')).toBe('website');
-  expect(ler('og:url')).toBe(`${URL_BASE}/pedir`);
+  expect(ler('og:url')).toBe(`${URL_DA_LOJA}/pedir`);
   expect(ler('twitter:card')).toBe('summary_large_image');
-  expect(URL_BASE).toMatch(/^https:\/\/[^/]+$/);
-  expect(ler('og:image').startsWith(`${URL_BASE}/`)).toBe(true);
-  const png = fs.readFileSync(path.join(publico, ler('og:image').slice(URL_BASE.length)));
+  expect(URL_DA_LOJA).toBe('https://emausburguer.com.br');
+  expect(ler('og:image').startsWith(`${URL_DA_LOJA}/`)).toBe(true);
+  const png = fs.readFileSync(path.join(publico, ler('og:image').slice(URL_DA_LOJA.length)));
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
   expect(png.length).toBeLessThan(300 * 1024); // o WhatsApp ignora imagem pesada
-  // O endereço do site fica num lugar só.
-  expect(fs.readFileSync(path.join(__dirname, '../../plugins/html-da-loja/index.js'), 'utf8').split(URL_BASE)).toHaveLength(2);
   expect(doGestor).not.toMatch(/og:|twitter:/);
 });
 
@@ -92,7 +91,7 @@ test('manifesto do EMAÚS abre no /pedir e os ícones existem no tamanho declara
   const fs = require('fs'); const path = require('path');
   const publico = path.join(__dirname, '../../public');
   const m = JSON.parse(fs.readFileSync(path.join(publico, 'pedir-manifest.json'), 'utf8'));
-  expect(m).toMatchObject({ id: '/pedir', name: 'EMAÚS – Pedidos', short_name: 'EMAÚS', start_url: '/pedir', scope: '/pedir',
+  expect(m).toMatchObject({ id: '/pedir', name: 'EMAÚS – Pedidos', short_name: 'EMAÚS', start_url: '/pedir', scope: '/pedir', // relativos: valem nos dois domínios
     display: 'standalone', theme_color: '#C2410C', background_color: '#C2410C' });
   expect(m.icons.map(i => `${i.purpose} ${i.sizes}`)).toEqual(['any 192x192', 'any 512x512', 'maskable 512x512']);
   for (const i of [...m.icons, { src: '/pedir-icones/apple-touch-icon.png', sizes: '180x180' },
