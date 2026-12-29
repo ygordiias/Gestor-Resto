@@ -21,6 +21,8 @@ html.loja-documento { scroll-padding-bottom: calc(99px + env(safe-area-inset-bot
 .loja-botao-vazio, .loja-botao-vazio:hover { background: #FFFFFF; color: var(--loja-texto-2); border: 1px solid #8A8178; cursor: not-allowed; }
 .loja-link { min-height: 44px; font-size: 14px; font-weight: 700; }
 .loja-ilustrativa { margin: 0; padding: 26px 20px 0; text-align: center; font-size: 13px; line-height: 1.5; color: var(--loja-texto-suave); }
+.loja-instalar { padding: 18px 20px 0; text-align: center; }
+.loja-instalar p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--loja-texto-2); }
 .loja-vazio { padding: 48px 24px; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; font-size: 16px; color: var(--loja-texto-2); }
 .loja-vazio h2 { font-size: 24px; }
 .loja-vazio p { margin: 0; }

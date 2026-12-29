@@ -197,3 +197,5 @@ sequenceDiagram
 - `frontend/src/components/Layout.js`: menu lateral, notificações e rodapé de autoria.
 - `frontend/src/cliente/`: cardápio público do EMAÚS (tema próprio).
 - `frontend/public/sw.js`: service worker (PWA).
+- `frontend/public/manifest.json` é o app do Gestor; `pedir-manifest.json` é o do EMAÚS. `cliente/documentoDaLoja.js` troca um pelo outro enquanto a loja está na tela.
+- `frontend/public/pedir-icones/`: ícones do app do EMAÚS (provisórios, o mesmo "E" de `LogoEmaus.js`). Com a logo oficial, troque os cinco PNG mantendo nomes e tamanhos; nos `maskable`, o desenho fica nos 80% centrais.

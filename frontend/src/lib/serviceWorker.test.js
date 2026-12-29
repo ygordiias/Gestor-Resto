@@ -45,3 +45,16 @@ test('POST e socket.io não passam pelo service worker', () => {
   expect(disparar('https://loja.exemplo/api/public/pedido', { method: 'POST' })).toBeNull();
   expect(disparar('https://loja.exemplo/socket.io/?EIO=4')).toBeNull();
 });
+
+test('manifestos e ícones do app do cliente vêm da rede antes do cache (logo nova chega)', async () => {
+  const { disparar, ambiente } = carregar();
+  for (const u of ['/pedir-manifest.json', '/manifest.json', '/pedir-icones/icone-192.png']) await disparar(`https://loja.exemplo${u}`);
+  expect(ambiente.fetch).toHaveBeenCalledTimes(3);
+  expect(ambiente.caches.match).not.toHaveBeenCalled();
+});
+
+test('sem rede, o ícone do app abre o /pedir guardado, nunca a página do Gestor', async () => {
+  const { disparar, ambiente } = carregar({ fetchFalha: true });
+  await disparar('https://loja.exemplo/pedir', { mode: 'navigate' });
+  expect(ambiente.caches.match.mock.calls.map(([r]) => r.url)).toEqual(['https://loja.exemplo/pedir']);
+});

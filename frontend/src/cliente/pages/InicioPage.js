@@ -6,6 +6,7 @@ import StoreStatusBanner from '../components/StoreStatusBanner';
 import PedidoEmAndamento from '../components/PedidoEmAndamento';
 import SaudacaoCliente from '../components/SaudacaoCliente';
 import Destaques from '../components/Destaques';
+import InstalarApp from '../components/InstalarApp';
 import FooterTecnoDias from '../components/FooterTecnoDias';
 import SemCardapio from '../components/SemCardapio';
 import Foto from '../components/Foto';
@@ -127,6 +128,7 @@ export default function InicioPage({ onAbrir = nada, tipo = 'delivery', onTipo =
 
       <SaudacaoCliente />
       {products.length > 0 && <p className="loja-ilustrativa" data-testid="aviso-imagens">Imagens meramente ilustrativas</p>}
+      <InstalarApp />
       <FooterTecnoDias />
     </main>
   );

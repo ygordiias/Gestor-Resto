@@ -56,7 +56,9 @@ self.addEventListener('fetch', (event) => {
   // (evita servir bundle antigo apos deploy)
   const isNavigation = request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html');
   const isAppBundle = url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/');
-  if (isNavigation || isAppBundle) {
+  // Manifestos e ícones do app do cliente: do cache primeiro, uma logo nova nunca chegaria.
+  const isAppIdentity = url.pathname.endsWith('manifest.json') || url.pathname.startsWith('/pedir-icones/');
+  if (isNavigation || isAppBundle || isAppIdentity) {
     event.respondWith(
       fetch(request)
         .then((response) => {

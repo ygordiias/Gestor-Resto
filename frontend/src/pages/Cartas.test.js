@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import axios from 'axios';
 import api from '../lib/api';
-import { clearSession, naCartaPublica, saveSession } from '../lib/session';
+import { clearSession, naPaginaDoCliente, saveSession } from '../lib/session';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 jest.mock('react-router-dom', () => ({ useParams: () => ({ codigo: 'ABCD-EFGH-JKMN' }) }), { virtual: true });
@@ -81,8 +81,8 @@ describe('sessão vencida', () => {
     expect(localStorage.getItem('token')).toBeNull();
   });
 
-  test.each([['/carta/ABC', true], ['/cartas', false], ['/cardapio', false], ['/', false]])('%s é pública = %s', (path, sim) => {
+  test.each([['/carta/ABC', true], ['/pedir', true], ['/pedir/acompanhar/x', true], ['/cliente', true], ['/pedirx', false], ['/cartas', false], ['/cardapio', false], ['/', false]])('%s é pública = %s', (path, sim) => {
     window.history.pushState({}, '', path);
-    expect(naCartaPublica()).toBe(sim);
+    expect(naPaginaDoCliente()).toBe(sim);
   });
 });

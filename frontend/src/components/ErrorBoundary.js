@@ -1,4 +1,5 @@
 import React from 'react';
+import { naPaginaDoCliente } from '../lib/session';
 
 /**
  * Global Error Boundary - previne "tela branca" quando um componente React lança.
@@ -64,7 +65,7 @@ class ErrorBoundary extends React.Component {
             </h1>
             <p style={{ color: '#555', marginBottom: 24 }}>
               Ocorreu um erro inesperado ao carregar a tela. Nenhum dado foi perdido.
-              {telaFixa() ? 'A tela recarrega sozinha em 10 segundos.' : 'Você pode recarregar a página ou voltar para o login.'}
+              {telaFixa() ? 'A tela recarrega sozinha em 10 segundos.' : naPaginaDoCliente() ? 'Recarregue a página para continuar.' : 'Você pode recarregar a página ou voltar para o login.'}
             </p>
             <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
               <button
@@ -82,7 +83,7 @@ class ErrorBoundary extends React.Component {
               >
                 Recarregar
               </button>
-              {!telaFixa() && <button
+              {!telaFixa() && !naPaginaDoCliente() && <button
                 data-testid="error-boundary-login-btn"
                 onClick={this.handleGoLogin}
                 style={{
