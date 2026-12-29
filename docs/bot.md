@@ -12,6 +12,7 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
 | `referencias_cardapio.json` | Origem do nome de cada lanche: `nome`, `origem_do_nome`, `referencia`, `resumo`, `gancho`, `revisado` e, se preciso, `outros_nomes` (como o lanche aparece no cardápio: "O Rei Davi"). `referencia: null` = o nome não vem da Bíblia (Keto). |
 | `nomes.py` | Lista fixa dos lanches, normalização e busca do nome na mensagem. |
 | `bairros.py` | Acha o bairro de entrega na frase. Mesmas regras do site (`frontend/src/cliente/bairros.js`). |
+| `bebidas.py` | Acha a bebida citada na frase, com tamanho e sabor. |
 | `cerebro.py` | `responder(mensagem, contexto, cliente, saudar)`: regras fixas, sem banco e sem IA. |
 | `ia.py` | Conversa geral pela API do Claude, **desligada por padrão**. |
 | `rotas.py` | Rotas `/api/bot/*` (só admin), leitura do banco e a conferência das referências. |
@@ -38,6 +39,8 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
 - **Endereço:** o `address` do `GET /api/public/config` e um link de busca do Google Maps. Sem UF no cadastro, o bot completa com "São Carlos - SP".
 - **Vegano/vegetariano:** só os lanches que têm "vegano" ou "vegetariano" no nome ou na descrição do cardápio. Alergia continua indo para humano.
 - **Entrega por bairro:** bairros ativos do Gestor, sem acento e com abreviações (Jd., Vl., Pq.). Achou: "Sim" e a taxa. Nome parecido ou de vários bairros: pergunta qual é. Fora da lista: ainda não entregamos lá. Com a entrega desligada, o bot avisa.
+- **Bebida citada:** "quanto custa a coca?" responde nome e preço de todas as Cocas; com tamanho ou nome completo, só a pedida. "Quanto custa o refrigerante?" lista a categoria.
+- **Tempo de entrega:** vem do tempo estimado de cada bairro (Gestor, bairros de entrega). Com o bairro na pergunta, "cerca de 45 minutos"; sem ele, a faixa dos bairros ativos. Nunca um horário exato. Sem tempo cadastrado, o bot não diz número.
 - **Saudação:** "Paz do Senhor, {nome}! 🙏" na 1ª mensagem do dia daquele telefone (o dia vira às 05:00) ou quando o cliente cumprimenta.
   - "irmão/irmã" só aparece com o campo `tratamento` preenchido.
 - **Atendente humano:** reclamação, cancelamento, reembolso, alergia, item errado ou atrasado, pedido de atendente. A resposta vem com `encaminhar_humano: true`.
@@ -89,5 +92,10 @@ Para ligar, também é preciso instalar o SDK no backend (`pip install anthropic
 | `settings._id = "bot"` | `link_loja`, `categorias_lanche` e `ia_ativa`. |
 
 ## Revisar as referências
+
+Campos opcionais do JSON:
+- `texto`: resposta pronta escrita pelo dono, usada como está (Josué e Daniel).
+- `tambem_para`: outro item que usa a mesma referência (Combo Amós usa a do Amós).
+- `sem_referencia_esperada` (lista no fim do arquivo): itens sem nome bíblico. Não ficam pendentes na tela, e a pergunta sobre o nome recebe só a descrição do Gestor.
 
 Cada entrada começa com `revisado: false`. Depois de conferir a referência bíblica, mude para `true` no `referencias_cardapio.json`. A tela mostra quais faltam.

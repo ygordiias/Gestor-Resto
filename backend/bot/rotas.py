@@ -99,6 +99,7 @@ async def carregar_contexto(db, config: dict) -> cerebro.Contexto:
     entrega = delivery_zones.settings_view(await db.settings.find_one({"_id": delivery_zones.SETTINGS_ID}, {"_id": 0}))
     bairros = delivery_zones.public_view(await db.delivery_zones.find({}, {"_id": 0}).to_list(None))
     return cerebro.Contexto(produtos=produtos, categorias_lanche=set(config["categorias_lanche"]),
+                            categorias={c["id"]: c.get("name") or "" for c in config["categorias"]},
                             horario=situacao["horario"], aberto=situacao["aberto"], quando=situacao["quando"],
                             link_loja=link_loja, link_reservas=link_reservas,
                             cupons=await fidelidade.cupons_publicos(), endereco=(loja.get("address") or "").strip() or None,
@@ -109,7 +110,8 @@ async def carregar_contexto(db, config: dict) -> cerebro.Contexto:
 def comparar_cardapio(ctx: cerebro.Contexto) -> dict:
     """Lanches do cardápio sem referência e referências que não estão no cardápio."""
     lanches = [p for p in ctx.produtos if p.get("category_id") in ctx.categorias_lanche and p.get("name")]
-    sem_referencia = sorted({p["name"] for p in lanches if not nomes.referencia_de(p["name"])})
+    sem_referencia = sorted({p["name"] for p in lanches if not nomes.referencia_de(p["name"])
+                             and not nomes.sem_referencia_esperada(p["name"])})
     fora = sorted(r["nome"] for r in nomes.referencias()
                   if not any(nomes.nomes_iguais(p["name"], r["nome"]) for p in lanches))
     nao_revisadas = [r["nome"] for r in nomes.referencias() if not r.get("revisado")]

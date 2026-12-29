@@ -25,6 +25,7 @@ PASTA = Path(__file__).resolve().parent
 LANCHES = [
     "Sansão", "Salomão Rei", "Salomão Príncipe", "Elias", "Davi", "Maná", "Abraão",
     "Pedro", "Ester", "Keto", "Moisés", "Amós", "Jonas", "Joel", "Gideão", "Noé", "Mateus",
+    "Josué", "Daniel",
 ]
 
 MIN_LETRAS_ERRO_LEVE = 6
@@ -82,9 +83,12 @@ def nomes_iguais(a: str, b: str) -> bool:
 
 
 @lru_cache(maxsize=1)
+def _arquivo() -> dict:
+    return json.loads((PASTA / "referencias_cardapio.json").read_text(encoding="utf-8"))
+
+
 def _arquivo_referencias() -> tuple:
-    dados = json.loads((PASTA / "referencias_cardapio.json").read_text(encoding="utf-8"))
-    return tuple(dados["lanches"])
+    return tuple(_arquivo()["lanches"])
 
 
 @lru_cache(maxsize=1)
@@ -97,7 +101,13 @@ def referencias() -> List[dict]:
 
 
 def referencia_de(nome: str) -> Optional[dict]:
-    return next((r for r in referencias() if nomes_iguais(r["nome"], nome)), None)
+    return next((r for r in referencias()
+                 if any(nomes_iguais(n, nome) for n in [r["nome"], *r.get("tambem_para", [])])), None)
+
+
+def sem_referencia_esperada(nome: Optional[str]) -> bool:
+    """Item cujo nome não vem da Bíblia (Bauru, Piscina de cheddar): não é pendência."""
+    return any(nomes_iguais(n, nome) for n in _arquivo()["sem_referencia_esperada"])
 
 
 def achar_na_frase(texto_normalizado: str, nomes: List[str]) -> List[str]:

@@ -30,7 +30,7 @@ _NAO_E_LUGAR = set("""quanto quantos quantas qual quais que casa minha meu mim h
     todo toda todos todas qualquer regiao cartao dinheiro pix comer buscar retirar retirada viagem mesa loja balcao
     mesmo dia um uma dois duas tres site whatsapp ca aqui la gente nos eu voces vcs ai entrega entregar mais menos menor
     maior domicilio residencia carro moto motoboy ifood trabalho servico hotel faculdade escola""".split())
-_SOBRA = re.compile(r"\s+(hoje|agora|amanha|por favor|pf|pfv|tambem|tbm|quanto|qual|e quanto|a noite|de noite|ai|ne|voces|vcs"
+_SOBRA = re.compile(r"\s+(em quanto|demora\w*|hoje|agora|amanha|por favor|pf|pfv|tambem|tbm|quanto|qual|e quanto|a noite|de noite|ai|ne|voces|vcs"
                     r"|entreg\w+|fica|custa|obrigad\w)\b.*$")
 
 
@@ -68,7 +68,8 @@ def _tamanho_na_frase(chave: List[str], completo: bool, frase: List[str]) -> int
         if frase[i:i + n] != chave:
             continue
         # "Cidade Aracy 2" não é "Cidade Aracy".
-        if i + n == len(frase) - 1 and re.fullmatch(r"\d", frase[-1]):
+        depois = frase[i + n:]
+        if depois and re.fullmatch(r"\d", depois[0]) and (len(depois) == 1 or depois[1] in ("em", "hoje", "quanto", "qual", "demora", "e")):
             continue
         if completo or n == len(frase) or (i and frase[i - 1] in _ANTES):
             return n

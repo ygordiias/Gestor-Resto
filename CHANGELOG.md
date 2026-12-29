@@ -7,6 +7,9 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 ### Melhorado (Bot EMAÚS)
 - "Quanto custa o Josué?" responde só esse lanche: preço do site, descrição curta e link do cardápio.
 - O bot responde cupons ativos, endereço com Google Maps, opção vegana e entrega por bairro com a taxa, tudo lido do Gestor.
+- Bebida citada ("quanto custa a coca?") responde nome e preço, e não mais o cardápio de lanches.
+- "Entregam em quanto tempo?" responde o tempo estimado dos bairros do Gestor, sem prometer horário.
+- Josué e Daniel têm referência com o texto do dono; o Combo Amós usa a do Amós. Baurus e Piscina de cheddar saíram dos pendentes: o bot responde só a descrição.
 - Os nomes do cardápio com subtítulo ou sem acento ("Sansao - A Forca Bruta") encontram a referência certa. Quem não está na lista continua sem referência.
 - Sem link salvo na tela do bot, vale `https://emausburguer.com.br/cardapio`.
 
