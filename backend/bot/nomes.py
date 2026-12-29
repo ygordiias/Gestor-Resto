@@ -3,6 +3,9 @@
 Regras (definidas pelo dono em 08/12/2026):
 - Compara sem acento, sem maiúsculas e ignorando o que vier entre parênteses
   ("Noé (vegano)" = "Noé").
+- Vale o nome principal, antes de " - " ou ":": "Josue - O Conquistador Corajoso" = "Josué".
+  Nome da lista com duas palavras olha também o subtítulo: "Salomao - O Rei do Sabor" = "Salomão Rei".
+- Nome do cardápio escrito de outro jeito ("O Rei Davi") fica em `outros_nomes` no JSON.
 - Erro leve de digitação só vale para nomes com 6 letras ou mais (sansao,
   gideao, moises, abraao, salomao, mateus). Nomes curtos (Noé, Davi, Maná, Joel,
   Amós, Ester, Keto, Elias, Pedro, Jonas) precisam bater exatos depois de tirar o
@@ -22,6 +25,7 @@ PASTA = Path(__file__).resolve().parent
 LANCHES = [
     "Sansão", "Salomão Rei", "Salomão Príncipe", "Elias", "Davi", "Maná", "Abraão",
     "Pedro", "Ester", "Keto", "Moisés", "Amós", "Jonas", "Joel", "Gideão", "Noé", "Mateus",
+    "Josué", "Daniel",
 ]
 
 MIN_LETRAS_ERRO_LEVE = 6
@@ -34,9 +38,24 @@ def normalizar(texto: Optional[str]) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", sem_acento.lower()).split())
 
 
+# Traço colado nas duas letras faz parte do nome ("São-Carlense"); com espaço de um lado, separa.
+_SEPARADOR = re.compile(r"\s+[-–—]\s*|[-–—]\s+|:")
+
+
+@lru_cache(maxsize=2048)
 def nome_base(nome: Optional[str]) -> str:
-    """Nome normalizado sem o que vem entre parênteses: "Noé (vegano)" -> "noe"."""
-    return normalizar(re.sub(r"\([^)]*\)", " ", nome or ""))
+    """Nome principal normalizado: "Noé (vegano)" -> "noe"; "Josue - O Conquistador" -> "josue"."""
+    limpo = re.sub(r"\([^)]*\)", " ", nome or "").strip()
+    principal, *resto = _SEPARADOR.split(limpo, maxsplit=1)
+    base = normalizar(principal)
+    if not base:
+        return normalizar(limpo)
+    subtitulo = normalizar(" ".join(resto)).split()
+    for fixo in map(normalizar, LANCHES):
+        primeira, *outras = fixo.split()
+        if outras and base == primeira and all(p in subtitulo for p in outras):
+            return fixo
+    return _outros_nomes().get(base, base)
 
 
 def _distancia(a: str, b: str) -> int:
@@ -64,9 +83,17 @@ def nomes_iguais(a: str, b: str) -> bool:
 
 
 @lru_cache(maxsize=1)
+def _arquivo() -> dict:
+    return json.loads((PASTA / "referencias_cardapio.json").read_text(encoding="utf-8"))
+
+
 def _arquivo_referencias() -> tuple:
-    dados = json.loads((PASTA / "referencias_cardapio.json").read_text(encoding="utf-8"))
-    return tuple(dados["lanches"])
+    return tuple(_arquivo()["lanches"])
+
+
+@lru_cache(maxsize=1)
+def _outros_nomes() -> dict:
+    return {normalizar(outro): normalizar(r["nome"]) for r in _arquivo_referencias() for outro in r.get("outros_nomes", [])}
 
 
 def referencias() -> List[dict]:
@@ -74,7 +101,13 @@ def referencias() -> List[dict]:
 
 
 def referencia_de(nome: str) -> Optional[dict]:
-    return next((r for r in referencias() if nomes_iguais(r["nome"], nome)), None)
+    return next((r for r in referencias()
+                 if any(nomes_iguais(n, nome) for n in [r["nome"], *r.get("tambem_para", [])])), None)
+
+
+def sem_referencia_esperada(nome: Optional[str]) -> bool:
+    """Item cujo nome não vem da Bíblia (Bauru, Piscina de cheddar): não é pendência."""
+    return any(nomes_iguais(n, nome) for n in _arquivo()["sem_referencia_esperada"])
 
 
 def achar_na_frase(texto_normalizado: str, nomes: List[str]) -> List[str]:

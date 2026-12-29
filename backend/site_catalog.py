@@ -66,3 +66,9 @@ def hidden_reason(product: dict, used: dict, addon_categories: set):
     if product.get("is_available") is False or product.get("deleted"):
         return UNAVAILABLE
     return None
+
+
+def direct_price(product: dict) -> float:
+    """Preço do pedido direto (site/WhatsApp): o do site, se preenchido; senão o do salão."""
+    site = product.get("site_price")
+    return float(site) if site not in (None, "") else float(product.get("price", 0) or 0)

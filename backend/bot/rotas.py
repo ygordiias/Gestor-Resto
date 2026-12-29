@@ -17,13 +17,21 @@ from urllib.parse import urlsplit
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
+import delivery_zones
+import fidelidade
+import order_billing as billing
 import order_numbers
+import promotions
+import site_catalog
 from whatsapp.privacidade import texto_minimo
 from . import cerebro, funcionamento, ia, nomes, telefone as tel
 
 logger = logging.getLogger("bot")
 
 CONFIG_ID = "bot"
+# Domínio do cliente. É o mesmo de frontend/src/lib/enderecoDaLoja.js: mude nos dois.
+SITE_DA_LOJA = "https://emausburguer.com.br"
+_NOSSOS_SITES = {"emausburguer.com.br", "www.emausburguer.com.br", "gestorresto.com.br", "www.gestorresto.com.br"}
 # Categorias marcadas na 1ª vez (antes de o admin salvar): hambúrgueres e
 # especiais (peixe, frango, vegano), que também têm nome bíblico.
 _CATEGORIA_LANCHE_PADRAO = re.compile(r"hamb|burger|lanche|especia|artesana|vegan|peixe|frango|tilapia")
@@ -56,31 +64,54 @@ async def ler_config(db) -> dict:
 def links_do_site(link: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
     """(link para pedir, link das reservas) a partir do link salvo na tela do bot.
 
-    Só o endereço do site ("https://site") vira "https://site/pedir"; com caminho, vale
-    como foi salvo. As reservas ficam sempre em "/reservar" do mesmo site.
+    Sem link salvo, ou com a página inicial de um dos nossos domínios (o da equipe também),
+    vale o cardápio do domínio do cliente. Em outro site, só o endereço ("https://site") vira
+    "https://site/pedir"; com caminho, vale como foi salvo. As reservas ficam em "/reservar".
     """
-    if not link:
-        return None, None
-    partes = urlsplit(link)
+    partes = urlsplit(link or SITE_DA_LOJA)
+    if partes.netloc.lower() in _NOSSOS_SITES and partes.path.rstrip("/") in ("", "/pedir", "/cardapio"):
+        return f"{SITE_DA_LOJA}/cardapio", f"{SITE_DA_LOJA}/reservar"
     site = f"{partes.scheme}://{partes.netloc}"
     return (link if partes.path.strip("/") else f"{site}/pedir"), f"{site}/reservar"
 
 
-async def carregar_contexto(db, config: dict) -> cerebro.Contexto:
+async def _produtos(db) -> List[dict]:
+    """Produtos com o preço que o cliente paga no site: o do site e a promoção de agora."""
     produtos = await db.products.find(
-        {}, {"_id": 0, "id": 1, "name": 1, "description": 1, "price": 1, "is_available": 1,
-             "type": 1, "category_id": 1, "deleted": 1}).to_list(None)  # deleted: o Contexto separa
+        {}, {"_id": 0, "id": 1, "name": 1, "description": 1, "price": 1, "site_price": 1, "is_available": 1, "type": 1,
+             "category_id": 1, "site_visible": 1, "deleted": 1}).to_list(None)  # deleted: o Contexto separa
+    promos = await db.promotions.find({"is_active": True}, {"_id": 0}).to_list(None)
+    agora = promotions.now_local()
+    for p in produtos:
+        p["price"] = site_catalog.direct_price(p)
+        melhor = promotions.best_for(promos, p, billing.cents(p["price"]), "cardapio", agora)
+        if melhor:
+            p["price"] = round(melhor[1] / 100, 2)
+    return produtos
+
+
+async def carregar_contexto(db, config: dict) -> cerebro.Contexto:
+    produtos = await _produtos(db)
     situacao = await funcionamento.situacao(db)
     link_loja, link_reservas = links_do_site(config["link_loja"])
+    # Os mesmos dados do GET /api/public/config.
+    loja = await db.settings.find_one({"_id": "public_config"}, {"_id": 0, "address": 1}) or {}
+    entrega = delivery_zones.settings_view(await db.settings.find_one({"_id": delivery_zones.SETTINGS_ID}, {"_id": 0}))
+    bairros = delivery_zones.public_view(await db.delivery_zones.find({}, {"_id": 0}).to_list(None))
     return cerebro.Contexto(produtos=produtos, categorias_lanche=set(config["categorias_lanche"]),
+                            categorias={c["id"]: c.get("name") or "" for c in config["categorias"]},
                             horario=situacao["horario"], aberto=situacao["aberto"], quando=situacao["quando"],
-                            link_loja=link_loja, link_reservas=link_reservas)
+                            link_loja=link_loja, link_reservas=link_reservas,
+                            cupons=await fidelidade.cupons_publicos(), endereco=(loja.get("address") or "").strip() or None,
+                            bairros=bairros, entrega_ligada=entrega["enabled"] and bool(bairros),
+                            pedido_minimo=entrega["min_order"])
 
 
 def comparar_cardapio(ctx: cerebro.Contexto) -> dict:
     """Lanches do cardápio sem referência e referências que não estão no cardápio."""
     lanches = [p for p in ctx.produtos if p.get("category_id") in ctx.categorias_lanche and p.get("name")]
-    sem_referencia = sorted({p["name"] for p in lanches if not nomes.referencia_de(p["name"])})
+    sem_referencia = sorted({p["name"] for p in lanches if not nomes.referencia_de(p["name"])
+                             and not nomes.sem_referencia_esperada(p["name"])})
     fora = sorted(r["nome"] for r in nomes.referencias()
                   if not any(nomes.nomes_iguais(p["name"], r["nome"]) for p in lanches))
     nao_revisadas = [r["nome"] for r in nomes.referencias() if not r.get("revisado")]

@@ -12,7 +12,7 @@ const INTENCOES = {
   origem_nome: 'origem do nome', ingredientes: 'ingredientes', preco: 'preço', cardapio: 'cardápio',
   horario: 'horário', recomendacao: 'recomendação', bebidas: 'bebidas', batata: 'batata', pedido: 'pedido',
   humano: 'atendente humano', reserva: 'reserva', pagamento: 'pagamento', confirmacao: 'confirmação', status_pedido: 'status do pedido', cartao: 'cartão', acolhimento: 'acolhimento', despedida: 'despedida',
-  saudacao: 'saudação', lanche_nao_encontrado: 'lanche não encontrado', promocao: 'promoção', fora_do_escopo: 'fora do escopo',
+  saudacao: 'saudação', lanche_nao_encontrado: 'lanche não encontrado', promocao: 'promoção', cupons: 'cupons', endereco: 'endereço', vegano: 'vegano', entrega: 'entrega', fora_do_escopo: 'fora do escopo',
 };
 
 const errorText = e => {
@@ -170,7 +170,7 @@ export default function BotPage() {
                 {!status ? <Loader2 className="h-4 w-4 animate-spin" /> : (
                   <>
                     <StatusList title="Lanches do cardápio sem referência" items={status.lanches_sem_referencia}
-                      empty="Todos os lanches das categorias marcadas têm referência." testId="bot-sem-referencia" warn />
+                      empty="Nenhum lanche pendente nas categorias marcadas." testId="bot-sem-referencia" warn />
                     <StatusList title="Referências ainda não revisadas" items={status.referencias_nao_revisadas}
                       empty="Todas as referências foram revisadas." testId="bot-nao-revisadas" warn />
                     <StatusList title="Referências sem lanche no cardápio" items={status.referencias_fora_do_cardapio}
