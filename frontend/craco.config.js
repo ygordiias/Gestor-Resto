@@ -1,6 +1,7 @@
 // craco.config.js
 const path = require("path");
 require("dotenv").config();
+const { HtmlDaLojaPlugin } = require("./plugins/html-da-loja");
 
 // Environment variable overrides
 const config = {
@@ -46,6 +47,9 @@ const webpackConfig = {
             '**/public/**',
         ],
       };
+
+      // /pedir com HTML próprio (app do EMAÚS)
+      webpackConfig.plugins.push(new HtmlDaLojaPlugin());
 
       // Add health check plugin to webpack if enabled
       if (config.enableHealthCheck && healthPluginInstance) {

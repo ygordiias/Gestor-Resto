@@ -66,3 +66,34 @@ test('sem rede, o ícone do app abre o /pedir guardado, nunca a página do Gesto
   await disparar('https://loja.exemplo/pedir', { mode: 'navigate' });
   expect(ambiente.caches.match.mock.calls.map(([r]) => r.url)).toEqual(['https://loja.exemplo/pedir']);
 });
+
+// Cache de verdade (em memória), para provar o que volta em cada endereço sem rede.
+test('o /pedir nunca recebe o HTML do Gestor guardado, nem o da versão anterior do cache', async () => {
+  const caixas = new Map([['dynamic-v5', new Map([['https://loja.exemplo/pedir', 'GESTOR']])]]);
+  const abrirCaixa = (n) => { if (!caixas.has(n)) caixas.set(n, new Map()); return caixas.get(n); };
+  const chave = (r) => new URL(r.url || r, 'https://loja.exemplo').href;
+  const ouvintes = {}; let online = true;
+  const servidor = (r) => { const v = new URL(chave(r)).pathname.startsWith('/pedir') ? 'EMAUS' : 'GESTOR'; return { ok: true, v, clone: () => ({ v }) }; };
+  const ambiente = {
+    self: { location: { origin: 'https://loja.exemplo' }, addEventListener: (n, fn) => { ouvintes[n] = fn; }, skipWaiting() {}, clients: { claim() {} } },
+    caches: {
+      open: async (n) => ({ put: async (r, x) => { abrirCaixa(n).set(chave(r), x.v); }, addAll: async (l) => l.forEach(u => abrirCaixa(n).set(chave(u), 'GESTOR')) }),
+      keys: async () => [...caixas.keys()], delete: async (n) => caixas.delete(n),
+      match: async (r) => { for (const c of caixas.values()) if (c.has(chave(r))) return { v: c.get(chave(r)) }; return undefined; },
+    },
+    fetch: async (r) => { if (!online) throw new TypeError('Failed to fetch'); return servidor(r); },
+    Response: { error: () => ({ v: 'ERRO DE REDE' }) }, URL,
+  };
+  // eslint-disable-next-line no-new-func
+  new Function(...Object.keys(ambiente), CODIGO)(...Object.values(ambiente));
+  const evento = async (n) => { let p; ouvintes[n]({ waitUntil: (x) => { p = x; } }); await p; };
+  const navegar = async (u) => { let p; ouvintes.fetch({ request: { url: `https://loja.exemplo${u}`, method: 'GET', mode: 'navigate' }, respondWith: (x) => { p = x; } }); const r = await p; await new Promise(ok => setTimeout(ok)); return r.v; };
+
+  await evento('install'); await evento('activate');
+  online = false; // "/" e "/index.html" do Gestor estão guardados
+  expect([await navegar('/'), await navegar('/pedir'), await navegar('/pedir/acompanhar/abc')]).toEqual(['GESTOR', 'ERRO DE REDE', 'ERRO DE REDE']);
+  online = true;
+  expect([await navegar('/pedir'), await navegar('/pedir/acompanhar/abc')]).toEqual(['EMAUS', 'EMAUS']);
+  online = false;
+  expect([await navegar('/pedir'), await navegar('/pedir/acompanhar/abc'), await navegar('/')]).toEqual(['EMAUS', 'EMAUS', 'GESTOR']);
+});

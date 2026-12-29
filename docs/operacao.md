@@ -43,7 +43,7 @@ Não há `render.yaml` no repositório: a configuração fica no painel do Rende
 | Build | `pip install -r requirements.txt` | `npm ci && npm run build` |
 | Start | `uvicorn server:app --host 0.0.0.0 --port $PORT` | (estático) pasta publicada `build` |
 | Health check | `/api/health` (só o processo). `/health` também testa o MongoDB | — |
-| Rotas | — | Reescrever `/*` para `/index.html` (SPA: `/kitchen`, `/cliente/...`) |
+| Rotas | — | Nesta ordem: 1) reescrever `/pedir/*` para `/pedir/index.html` (loja do EMAÚS); 2) reescrever `/*` para `/index.html` (SPA: `/kitchen`, `/cliente/...`) |
 | Variáveis | as do backend acima (obrigatórias: `MONGO_URL`, `DB_NAME`, `SECRET_KEY`, `CORS_ORIGINS`) | `REACT_APP_BACKEND_URL` |
 
 - A branch publicada é a `main`. Todo merge na `main` vai para produção. Mudanças entram por PR revisado.
