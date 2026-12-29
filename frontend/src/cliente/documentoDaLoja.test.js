@@ -55,10 +55,32 @@ test('o HTML inicial do /pedir já é o do EMAÚS, igual ao que o React deixaria
   act(() => root.render(<Loja />));
   expect(tags(document.head)).toEqual(inicial);
   act(() => root.unmount());
-  const semDescricao = (l) => l.filter(t => !t.startsWith('description'));
+  const semDescricao = (l) => l.filter(t => !/^(description|twitter:)/.test(t)); // só importam no HTML inicial
   const depois = semDescricao(tags(document.head));
   document.head.innerHTML = cabeca(doGestor);
   expect(depois).toEqual(semDescricao(tags(document.head)));
+});
+
+test('prévia do link: título, imagem 1200x630 e endereço completos no HTML inicial', () => {
+  const fs = require('fs'); const path = require('path');
+  const { htmlDaLoja, URL_BASE } = require('../../plugins/html-da-loja');
+  const publico = path.join(__dirname, '../../public');
+  const doGestor = fs.readFileSync(path.join(publico, 'index.html'), 'utf8');
+  const doc = new DOMParser().parseFromString(htmlDaLoja(doGestor), 'text/html');
+  const ler = (p) => doc.querySelector(`meta[property="${p}"], meta[name="${p}"]`)?.content;
+  expect(ler('og:title')).toBe('EMAÚS Hamburgueria – Peça online');
+  expect(ler('og:description')).toBeTruthy();
+  expect(ler('og:type')).toBe('website');
+  expect(ler('og:url')).toBe(`${URL_BASE}/pedir`);
+  expect(ler('twitter:card')).toBe('summary_large_image');
+  expect(URL_BASE).toMatch(/^https:\/\/[^/]+$/);
+  expect(ler('og:image').startsWith(`${URL_BASE}/`)).toBe(true);
+  const png = fs.readFileSync(path.join(publico, ler('og:image').slice(URL_BASE.length)));
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+  expect(png.length).toBeLessThan(300 * 1024); // o WhatsApp ignora imagem pesada
+  // O endereço do site fica num lugar só.
+  expect(fs.readFileSync(path.join(__dirname, '../../plugins/html-da-loja/index.js'), 'utf8').split(URL_BASE)).toHaveLength(2);
+  expect(doGestor).not.toMatch(/og:|twitter:/);
 });
 
 test('se o index.html perder uma tag, o build para em vez de publicar o /pedir como Gestor', () => {

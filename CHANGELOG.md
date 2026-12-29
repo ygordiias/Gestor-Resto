@@ -6,6 +6,7 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ### Corrigido (app do EMAÚS no iPhone)
 - "Adicionar à Tela de Início" no `/pedir` criava um ícone que abria o login do Gestor. O HTML do `/pedir` agora já sai do servidor com o manifesto, o nome e o ícone do EMAÚS.
+- Link do `/pedir` no WhatsApp e nas redes mostra "EMAÚS Hamburgueria – Peça online" com imagem própria, no lugar de "Gestor Restô".
 
 ### Adicionado (app do EMAÚS)
 - Quem instala pelo `/pedir` ou pela página do pedido ganha o app "EMAÚS", com ícone próprio, que abre o cardápio. Antes vinha o "Gestor Restô", que abria o login. O app do Gestor não muda.

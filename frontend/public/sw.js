@@ -1,6 +1,7 @@
-const CACHE_NAME = 'gestor-resto-v5';
-const STATIC_CACHE = 'static-v5';
-const DYNAMIC_CACHE = 'dynamic-v5';
+// v6: apaga as cópias do /pedir guardadas com o HTML do Gestor, de antes de a loja ter HTML próprio.
+const CACHE_NAME = 'gestor-resto-v6';
+const STATIC_CACHE = 'static-v6';
+const DYNAMIC_CACHE = 'dynamic-v6';
 
 // Arquivos para cache estático
 const STATIC_ASSETS = [
@@ -113,7 +114,7 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Sem rede: o que estiver no cache; sem cache, erro de rede comum (sem promessa rejeitada).
+// Sem rede: só a cópia do mesmo endereço (o /pedir nunca recebe o HTML do Gestor); sem cópia, erro de rede comum (sem promessa rejeitada).
 function doCache(request) {
   return caches.match(request).then((r) => r || Response.error());
 }
