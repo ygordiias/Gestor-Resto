@@ -1,12 +1,12 @@
 import { siteTrackingLink, siteWhatsAppMessage, trackingLinkFromToken } from './siteOrderLink';
 
-const ORIGEM = 'https://gestorresto.com.br';
+const ORIGEM = 'https://emausburguer.com.br';
 const TOKEN = 'Abc_def-123456789012345';
 const site = { origin: 'web', order_code: 'EM-0007', tracking_token: TOKEN };
 
 test('link usa o código secreto, nunca o EM-0001', () => {
   const link = siteTrackingLink(site, ORIGEM);
-  expect(link).toBe(`${ORIGEM}/pedir/acompanhar/${TOKEN}`);
+  expect(link).toBe(`${ORIGEM}/acompanhar/${TOKEN}`);
   expect(link).not.toContain('EM-0007');
 });
 

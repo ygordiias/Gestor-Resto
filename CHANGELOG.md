@@ -4,6 +4,15 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (domínio do cliente)
+- `emausburguer.com.br` é o endereço da loja, direto na raiz: o cardápio em `/` e o pedido em `/acompanhar/...`. Nenhuma tela do Gestor abre ali, e `www` leva para o domínio sem `www`.
+- `gestorresto.com.br` continua com a equipe, e os links antigos em `/pedir` seguem valendo.
+- Link do pedido (caixa, mensagem do WhatsApp e página de acompanhar) e prévia do link usam `https://emausburguer.com.br`.
+- `npm run build:loja` gera o site só da loja, para o segundo site estático no Render.
+
+### Corrigido (HTML do /pedir em produção)
+- O Render entregava o HTML do Gestor em `/pedir` e o do EMAÚS só em `/pedir/`. Agora quem cai no HTML errado vai para o certo.
+
 ### Corrigido (app do EMAÚS no iPhone)
 - "Adicionar à Tela de Início" no `/pedir` criava um ícone que abria o login do Gestor. O HTML do `/pedir` agora já sai do servidor com o manifesto, o nome e o ícone do EMAÚS.
 - Link do `/pedir` no WhatsApp e nas redes mostra "EMAÚS Hamburgueria – Peça online" com imagem própria, no lugar de "Gestor Restô".

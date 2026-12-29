@@ -123,6 +123,7 @@ export default function ClienteApp() {
         <Route path="/checkout" element={<Navigate to={loja('/carrinho')} replace />} />
         <Route path="/confirmacao/:codigo" element={<ConfirmacaoAntiga />} />
         <Route path="/acompanhar/:codigo" element={<div className="loja-coluna"><AcompanharPage /></div>} />
+        <Route path="*" element={<Navigate to={loja()} replace />} />
       </Routes>
       </div>
       <div role="status" className="loja-aviso-rapido">{aviso && <div data-testid="aviso-rapido"><Certo t={20} />{aviso}</div>}</div>
