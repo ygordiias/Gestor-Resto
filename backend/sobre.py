@@ -1,4 +1,4 @@
-# Gestor Restô · criado e desenvolvido por Ygor Dias · Tecno Dias.
+# Gestor Restô · Desenvolvido por Tecno Dias.
 # Copyright (c) 2026 Ygor Dias — Tecno Dias. Todos os direitos reservados.
 """Identificação do sistema: nome, versão, autoria e commit em execução.
 

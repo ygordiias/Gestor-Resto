@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Gestor Restô · criado e desenvolvido por Ygor Dias · Tecno Dias.
+# Gestor Restô · Desenvolvido por Tecno Dias.
 """Exporta o OpenAPI do FastAPI para docs/openapi.json SEM subir servidor.
 
 Não conecta em banco: MONGO_URL aponta para um endereço inexistente só

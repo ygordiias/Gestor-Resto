@@ -32,7 +32,7 @@
 - [x] Confirmação com botão WhatsApp dinâmico
 - [x] Acompanhamento em tempo real (Socket.IO)
 - [x] Tema Emaús (gospel + rústico + moderno)
-- [x] "Made in TecnoDias" no footer
+- [x] "Desenvolvido por Tecno Dias" no footer
 - [x] Código de pedido: EM-0001, EM-0002...
 
 ### Rotas Públicas (backend)

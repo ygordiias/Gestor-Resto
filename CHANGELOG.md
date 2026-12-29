@@ -4,6 +4,9 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Alterado (assinatura)
+- Rodapé do site de pedidos: "Desenvolvido por Tecno Dias". Rodapé e login do Gestor: "Gestor Restô · Desenvolvido por Tecno Dias".
+
 ### Adicionado (domínio do cliente)
 - `emausburguer.com.br` é o endereço da loja, direto na raiz: o cardápio em `/` e o pedido em `/acompanhar/...`. Nenhuma tela do Gestor abre ali, e `www` leva para o domínio sem `www`.
 - `gestorresto.com.br` continua com a equipe, e os links antigos em `/pedir` seguem valendo.
