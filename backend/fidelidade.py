@@ -192,6 +192,15 @@ async def _conferir_cupom(codigo: str, telefone: Optional[str]) -> dict:
     return cupom
 
 
+async def cupons_publicos() -> list:
+    """Cupons que o cliente pode usar agora (site e bot). Vazio com os cupons desligados."""
+    if not (await _config())["cupons_ativo"]:
+        return []
+    ativos = await S.db.cupons.find({"ativo": True}, {"_id": 0}).to_list(None)
+    return [{k: c[k] for k in ("codigo", "titulo", "percentual", "minimo", "fim")}
+            for c in sorted(ativos, key=lambda c: (c["fim"], c["codigo"])) if _cupom_vale(c) and not _esgotado(c)]
+
+
 def _conferir_minimo(cupom: dict, subtotal_cents: int) -> None:
     if subtotal_cents < billing.cents(cupom.get("minimo")):
         raise _erro(f"O cupom {cupom['codigo']} vale a partir de {billing.brl(billing.cents(cupom['minimo']))} "
@@ -818,12 +827,7 @@ def registrar(api_router, app, server_module) -> None:
     @api_router.get("/public/fidelidade")
     async def fidelidade_publica():
         cfg = await _config()
-        cupons, recompensas = [], []
-        if cfg["cupons_ativo"]:
-            ativos = await S.db.cupons.find({"ativo": True}, {"_id": 0}).to_list(None)
-            cupons = [{k: c[k] for k in ("codigo", "titulo", "percentual", "minimo", "fim")}
-                      for c in sorted(ativos, key=lambda c: (c["fim"], c["codigo"]))
-                      if _cupom_vale(c) and not _esgotado(c)]
+        cupons, recompensas = await cupons_publicos(), []
         if cfg["pontos_ativo"]:
             ativas = await S.db.pontos_recompensas.find({"ativo": True}, {"_id": 0}).to_list(None)
             produtos, motivos = await _catalogo()

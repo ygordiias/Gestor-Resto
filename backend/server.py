@@ -1099,9 +1099,7 @@ async def _checked_site_fields(data: dict, product_id: Optional[str] = None) -> 
 
 
 def _site_price(product: dict) -> float:
-    """Preço do pedido direto (site/WhatsApp): o do site, se preenchido; senão o do salão."""
-    site = product.get("site_price")
-    return float(site) if site not in (None, "") else float(product.get("price", 0) or 0)
+    return site_catalog.direct_price(product)
 
 
 async def _site_side(product: dict) -> Optional[dict]:

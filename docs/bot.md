@@ -9,8 +9,9 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
 | Arquivo | O que é |
 |---|---|
 | `persona_emaus.md` | Personalidade e regras do atendimento. Serve de instrução para a IA quando ela for ligada. |
-| `referencias_cardapio.json` | Origem do nome de cada lanche: `nome`, `origem_do_nome`, `referencia`, `resumo`, `gancho`, `revisado`. `referencia: null` = o nome não vem da Bíblia (Keto). |
+| `referencias_cardapio.json` | Origem do nome de cada lanche: `nome`, `origem_do_nome`, `referencia`, `resumo`, `gancho`, `revisado` e, se preciso, `outros_nomes` (como o lanche aparece no cardápio: "O Rei Davi"). `referencia: null` = o nome não vem da Bíblia (Keto). |
 | `nomes.py` | Lista fixa dos lanches, normalização e busca do nome na mensagem. |
+| `bairros.py` | Acha o bairro de entrega na frase. Mesmas regras do site (`frontend/src/cliente/bairros.js`). |
 | `cerebro.py` | `responder(mensagem, contexto, cliente, saudar)`: regras fixas, sem banco e sem IA. |
 | `ia.py` | Conversa geral pela API do Claude, **desligada por padrão**. |
 | `rotas.py` | Rotas `/api/bot/*` (só admin), leitura do banco e a conferência das referências. |
@@ -23,6 +24,7 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
 - **Nomes:** compara sem acento, sem maiúsculas e ignorando parênteses ("Noé (vegano)" = "Noé").
   - Erro de uma letra só vale para nomes com 6 letras ou mais (sansao, gideao, moises, matheus).
   - Os nomes curtos precisam bater exatos, para "estar" não virar Ester nem "amanhã" virar Maná.
+  - Vale o nome principal, antes de " - " ou ":" ("Josue - O Conquistador Corajoso" = "Josué"). Para Salomão, o subtítulo diz qual é: "Salomao - O Rei do Sabor" = Salomão Rei.
   - Só "Salomão" responde as duas versões, Rei e Príncipe.
 - **Casos especiais da origem do nome:**
   - **Keto:** "é a nossa opção low carb, e o nome não vem da Bíblia".
@@ -31,6 +33,11 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
   - **`revisado: false`:** responde normalmente e grava o aviso `[BOT] referência ainda não revisada pelo dono: X` no log.
 - **Dados do Gestor:** preço, ingredientes, disponibilidade e horário vêm sempre do banco: `products`, e o horário único da loja (`settings.store_hours` e, sem ele, o das reservas), com aberto/fechado calculado no relógio de São Paulo (`bot/funcionamento.py`). Sem nenhum dia configurado, vale `settings.public_config` (`hours`, `open`).
   - Sem descrição, sem horário ou com produto indisponível, o bot diz que vai confirmar com a equipe, ou que o item está indisponível.
+- **Preço de um lanche:** nome, preço, começo da descrição e link. O preço é o do site, já com a promoção que vale na hora. Sem lanche citado, vai o cardápio inteiro.
+- **Cupons:** "tem cupom/desconto/promoção?" lista os cupons que valem agora, lidos do banco com a mesma regra do site (`fidelidade.cupons_publicos`): ligados, dentro da validade e não esgotados. No período da promoção de Natal, "tem promoção?" responde os dois.
+- **Endereço:** o `address` do `GET /api/public/config` e um link de busca do Google Maps. Sem UF no cadastro, o bot completa com "São Carlos - SP".
+- **Vegano/vegetariano:** só os lanches que têm "vegano" ou "vegetariano" no nome ou na descrição do cardápio. Alergia continua indo para humano.
+- **Entrega por bairro:** bairros ativos do Gestor, sem acento e com abreviações (Jd., Vl., Pq.). Achou: "Sim" e a taxa. Nome parecido ou de vários bairros: pergunta qual é. Fora da lista: ainda não entregamos lá. Com a entrega desligada, o bot avisa.
 - **Saudação:** "Paz do Senhor, {nome}! 🙏" na 1ª mensagem do dia daquele telefone (o dia vira às 05:00) ou quando o cliente cumprimenta.
   - "irmão/irmã" só aparece com o campo `tratamento` preenchido.
 - **Atendente humano:** reclamação, cancelamento, reembolso, alergia, item errado ou atrasado, pedido de atendente. A resposta vem com `encaminhar_humano: true`.
@@ -41,8 +48,8 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
   - Em 25/12 cita também os 50% nos drinks. Antes, diz quando começa; depois, diz que terminou.
   - O horário vem do Gestor; sem horário configurado, usa o da promoção.
   - O bot não valida carta, não registra foto e não pede CPF: isso é com a equipe, na loja. Problema com a carta ("não aceitaram", "veio sem") vai para humano.
-  - "Quais drinks tem?" continua sendo pergunta de bebida. "Tem promoção?" só cai aqui durante o período.
-- **Links:** configuráveis na tela, num campo só. Com `https://site/pedir`, o bot manda esse link para pedidos e `https://site/reservar` para reservas. Só `https://site` também funciona (vira `/pedir`). Vazio, o bot diz "Pode pedir pelo nosso site." sem link.
+  - "Quais drinks tem?" continua sendo pergunta de bebida. "Tem promoção?" só cai aqui durante o período; fora dele, mostra os cupons.
+- **Links:** configuráveis na tela, num campo só. Com `https://site/pedir`, o bot manda esse link para pedidos e `https://site/reservar` para reservas. Só `https://site` também funciona (vira `/pedir`). Vazio, ou com a página inicial de um dos nossos domínios, vale `https://emausburguer.com.br/cardapio` (`SITE_DA_LOJA` em `rotas.py`).
 - **Não confirma nada sozinho:** pedido, pagamento e reserva nunca são confirmados pelo bot. Ele manda o link e diz que quem confirma é o site ou a equipe.
 - **Falar com uma pessoa:** em várias respostas o bot lembra que basta escrever *atendente*.
 - **Produto excluído** (exclusão lógica, campo `deleted` da PR #18): para o bot ele não existe. Some do cardápio, preço, recomendação, ingredientes, bebidas, do texto enviado à IA e do quadro "Lanches sem referência", e passa a contar como "fora do cardápio". Perguntar a origem do nome dele dá "Não encontrei esse lanche no nosso cardápio", sem repetir o nome. Se outro produto ativo tiver o mesmo nome, vale o ativo.

@@ -414,7 +414,11 @@ def test_links_do_site_a_partir_de_um_campo_so():
     assert rotas.links_do_site("https://emaus.exemplo") == ("https://emaus.exemplo/pedir", "https://emaus.exemplo/reservar")
     assert rotas.links_do_site("https://emaus.exemplo/pedir") == ("https://emaus.exemplo/pedir",
                                                                   "https://emaus.exemplo/reservar")
-    assert rotas.links_do_site(None) == (None, None)
+    # Sem link salvo ou com a página inicial de um dos nossos domínios: o domínio do cliente.
+    nosso = ("https://emausburguer.com.br/cardapio", "https://emausburguer.com.br/reservar")
+    for salvo in (None, "", "https://emausburguer.com.br", "https://emausburguer.com.br/cardapio",
+                  "https://gestorresto.com.br/pedir", "https://www.emausburguer.com.br/pedir/"):
+        assert rotas.links_do_site(salvo) == nosso
 
 
 LINKS = dict(link_loja="https://emaus.exemplo/pedir", link_reservas="https://emaus.exemplo/reservar")
@@ -520,7 +524,7 @@ def test_promocao_horario_do_gestor_e_sem_link_configurado():
 
 def test_tem_promocao_sem_dizer_qual_so_no_periodo():
     assert perguntar("tem promoção hoje?", ctx=contexto(agora=JANEIRO))["intencao"] == "promocao"
-    assert perguntar("tem alguma promoção?", ctx=contexto(agora=FEVEREIRO))["intencao"] == "fora_do_escopo"
+    assert perguntar("tem alguma promoção?", ctx=contexto(agora=FEVEREIRO))["intencao"] == "cupons"
 
 
 @pytest.mark.parametrize("agora", [NATAL, JANEIRO, FEVEREIRO])
@@ -530,7 +534,7 @@ def test_tem_promocao_sem_dizer_qual_so_no_periodo():
     ("quero falar com um atendente sobre a carta", "humano"), ("tenho uma reclamação da carta", "humano"),
     ("não aceitaram minha carta", "humano"), ("meu pedido veio sem a carta", "humano"),
     ("não recebi a carta", "humano"), ("quero marcar uma mesa pra 4", "reserva"),
-    ("qual a localização de vocês?", "fora_do_escopo"), ("me manda foto do lanche Jonas", "ingredientes"),
+    ("qual a localização de vocês?", "endereco"), ("me manda foto do lanche Jonas", "ingredientes"),
     ("aceita cartão?", "pagamento"), ("manda o qr code do pix", "pagamento"), ("quem foi Pedro?", "origem_nome"),
     ("tem batata na promoção?", "batata"), ("quero fazer um pedido", "pedido"),
 ])
