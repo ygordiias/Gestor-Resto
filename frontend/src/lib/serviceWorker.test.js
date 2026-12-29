@@ -53,6 +53,14 @@ test('manifestos e ícones do app do cliente vêm da rede antes do cache (logo n
   expect(ambiente.caches.match).not.toHaveBeenCalled();
 });
 
+test('depois de um deploy, o HTML vem do servidor, não do cache do navegador nem do service worker', async () => {
+  const { disparar, ambiente } = carregar();
+  for (const u of ['/pedir', '/', '/login']) await disparar(`https://loja.exemplo${u}`, { mode: 'navigate' });
+  expect(ambiente.fetch.mock.calls.map(([r, o]) => [new URL(r.url).pathname, o])).toEqual(
+    ['/pedir', '/', '/login'].map(u => [u, { cache: 'no-cache' }]));
+  expect(ambiente.caches.match).not.toHaveBeenCalled();
+});
+
 test('sem rede, o ícone do app abre o /pedir guardado, nunca a página do Gestor', async () => {
   const { disparar, ambiente } = carregar({ fetchFalha: true });
   await disparar('https://loja.exemplo/pedir', { mode: 'navigate' });
