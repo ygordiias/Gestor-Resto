@@ -36,6 +36,36 @@ test('pela loja instala o EMAÚS; fora dela, o Gestor', () => {
   expect(ler()).toEqual(['/manifest.json', 'Gestor Restô', 'black-translucent', undefined, []]);
 });
 
+// O iPhone lê o HTML que veio do servidor: aqui nada de React na primeira parte.
+test('o HTML inicial do /pedir já é o do EMAÚS, igual ao que o React deixaria; ao sair, volta o do Gestor', () => {
+  const fs = require('fs'); const path = require('path');
+  const { htmlDaLoja } = require('../../plugins/html-da-loja');
+  const doGestor = fs.readFileSync(path.join(__dirname, '../../public/index.html'), 'utf8').replace(/%PUBLIC_URL%/g, '');
+  const cabeca = (html) => new DOMParser().parseFromString(html, 'text/html').head.innerHTML;
+  const tags = (raiz) => [...raiz.querySelectorAll('link, meta[name]:not([name="viewport"])')]
+    .map(e => [e.getAttribute('rel') || e.name, e.getAttribute('sizes') || '', e.getAttribute('href') || e.content].join(' ')).sort();
+
+  document.head.innerHTML = cabeca(htmlDaLoja(doGestor));
+  const inicial = tags(document.head);
+  expect(inicial).toEqual(expect.arrayContaining(['manifest  /pedir-manifest.json', 'apple-mobile-web-app-title  EMAÚS',
+    'apple-touch-icon  /pedir-icones/apple-touch-icon.png', 'theme-color  #FFFAF5']));
+  expect(document.head.innerHTML).not.toMatch(/"\/manifest\.json"|content="Gestor Restô|<title>Gestor/);
+
+  const root = createRoot(document.createElement('div'));
+  act(() => root.render(<Loja />));
+  expect(tags(document.head)).toEqual(inicial);
+  act(() => root.unmount());
+  const semDescricao = (l) => l.filter(t => !t.startsWith('description'));
+  const depois = semDescricao(tags(document.head));
+  document.head.innerHTML = cabeca(doGestor);
+  expect(depois).toEqual(semDescricao(tags(document.head)));
+});
+
+test('se o index.html perder uma tag, o build para em vez de publicar o /pedir como Gestor', () => {
+  const { htmlDaLoja } = require('../../plugins/html-da-loja');
+  expect(() => htmlDaLoja('<head><title>x</title></head>')).toThrow(/html-da-loja/);
+});
+
 test('manifesto do EMAÚS abre no /pedir e os ícones existem no tamanho declarado', () => {
   const fs = require('fs'); const path = require('path');
   const publico = path.join(__dirname, '../../public');
