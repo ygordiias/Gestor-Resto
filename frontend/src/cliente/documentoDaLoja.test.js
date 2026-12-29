@@ -25,13 +25,15 @@ test('pela loja instala o EMAÚS; fora dela, o Gestor', () => {
   const ler = () => [document.querySelector('link[rel="manifest"]').getAttribute('href'),
     document.querySelector('meta[name="apple-mobile-web-app-title"]').content,
     document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content,
-    document.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href')];
+    document.querySelector('link[rel="apple-touch-icon"]')?.getAttribute('href'),
+    [...document.querySelectorAll('link[rel="icon"]')].map(l => `${l.getAttribute('sizes')} ${l.getAttribute('href')}`)];
   const root = createRoot(document.createElement('div'));
   act(() => root.render(<Loja />));
-  expect(ler()).toEqual(['/pedir-manifest.json', 'EMAÚS', 'default', '/pedir-icones/apple-touch-icon.png']);
+  expect(ler()).toEqual(['/pedir-manifest.json', 'EMAÚS', 'default', '/pedir-icones/apple-touch-icon.png',
+    [16, 32, 48].map(n => `${n}x${n} /pedir-icones/favicon-${n}.png`)]);
   expect(document.querySelectorAll('link[rel="manifest"]')).toHaveLength(1);
   act(() => root.unmount());
-  expect(ler()).toEqual(['/manifest.json', 'Gestor Restô', 'black-translucent', undefined]);
+  expect(ler()).toEqual(['/manifest.json', 'Gestor Restô', 'black-translucent', undefined, []]);
 });
 
 test('manifesto do EMAÚS abre no /pedir e os ícones existem no tamanho declarado', () => {
@@ -39,9 +41,10 @@ test('manifesto do EMAÚS abre no /pedir e os ícones existem no tamanho declara
   const publico = path.join(__dirname, '../../public');
   const m = JSON.parse(fs.readFileSync(path.join(publico, 'pedir-manifest.json'), 'utf8'));
   expect(m).toMatchObject({ id: '/pedir', name: 'EMAÚS – Pedidos', short_name: 'EMAÚS', start_url: '/pedir', scope: '/pedir',
-    display: 'standalone', theme_color: COR_DA_BARRA, background_color: COR_DA_BARRA });
-  expect(m.icons.map(i => `${i.purpose} ${i.sizes}`)).toEqual(['any 192x192', 'any 512x512', 'maskable 192x192', 'maskable 512x512']);
-  for (const i of [...m.icons, { src: '/pedir-icones/apple-touch-icon.png', sizes: '180x180' }]) {
+    display: 'standalone', theme_color: '#C2410C', background_color: '#C2410C' });
+  expect(m.icons.map(i => `${i.purpose} ${i.sizes}`)).toEqual(['any 192x192', 'any 512x512', 'maskable 512x512']);
+  for (const i of [...m.icons, { src: '/pedir-icones/apple-touch-icon.png', sizes: '180x180' },
+    ...[16, 32, 48].map(n => ({ src: `/pedir-icones/favicon-${n}.png`, sizes: `${n}x${n}` }))]) {
     const png = fs.readFileSync(path.join(publico, i.src));
     expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe(i.sizes);
   }

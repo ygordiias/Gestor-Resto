@@ -16,6 +16,19 @@ const APP_DA_LOJA = [
   ['meta', 'name', 'apple-mobile-web-app-status-bar-style', 'content', 'default'],
 ];
 
+// Favicon do EMAÚS só na loja. O Gestor não tem tag de favicon, então estas entram e saem inteiras.
+const FAVICONS = [16, 32, 48];
+
+function porFavicon(lado) {
+  const el = document.createElement('link');
+  el.rel = 'icon';
+  el.type = 'image/png';
+  el.setAttribute('sizes', `${lado}x${lado}`);
+  el.setAttribute('href', `/pedir-icones/favicon-${lado}.png`);
+  document.head.appendChild(el);
+  return () => el.remove();
+}
+
 // Põe o valor da loja na tag (cria se faltar) e devolve a função que desfaz.
 function trocarTag([tag, chave, nome, atributo, valor]) {
   let el = document.head.querySelector(`${tag}[${chave}="${nome}"]`);
@@ -40,7 +53,7 @@ export function useDocumentoDaLoja() {
     const tela = document.querySelector('meta[name="viewport"]');
     const telaAntes = tela?.getAttribute('content');
     if (tela && !/viewport-fit/.test(telaAntes)) tela.setAttribute('content', `${telaAntes}, viewport-fit=cover`);
-    const desfazer = APP_DA_LOJA.map(trocarTag);
+    const desfazer = [...APP_DA_LOJA.map(trocarTag), ...FAVICONS.map(porFavicon)];
     return () => {
       desfazer.forEach(fn => fn());
       tela?.setAttribute('content', telaAntes);

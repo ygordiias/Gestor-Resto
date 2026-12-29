@@ -198,4 +198,4 @@ sequenceDiagram
 - `frontend/src/cliente/`: cardápio público do EMAÚS (tema próprio).
 - `frontend/public/sw.js`: service worker (PWA).
 - `frontend/public/manifest.json` é o app do Gestor; `pedir-manifest.json` é o do EMAÚS. `cliente/documentoDaLoja.js` troca um pelo outro enquanto a loja está na tela.
-- `frontend/public/pedir-icones/`: ícones do app do EMAÚS (provisórios, o mesmo "E" de `LogoEmaus.js`). Com a logo oficial, troque os cinco PNG mantendo nomes e tamanhos; nos `maskable`, o desenho fica nos 80% centrais.
+- `frontend/public/pedir-icones/`: ícones do app do EMAÚS e favicon das páginas públicas. Para trocar a arte, mantenha nomes e tamanhos; no `icon-maskable-512.png`, o desenho fica nos 80% centrais. Os SVG de origem estão em `docs/design/icones-app-emaus/` (o texto usa a fonte Anton, que precisa estar instalada para exportar).

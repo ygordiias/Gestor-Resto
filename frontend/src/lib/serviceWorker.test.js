@@ -48,7 +48,7 @@ test('POST e socket.io não passam pelo service worker', () => {
 
 test('manifestos e ícones do app do cliente vêm da rede antes do cache (logo nova chega)', async () => {
   const { disparar, ambiente } = carregar();
-  for (const u of ['/pedir-manifest.json', '/manifest.json', '/pedir-icones/icone-192.png']) await disparar(`https://loja.exemplo${u}`);
+  for (const u of ['/pedir-manifest.json', '/manifest.json', '/pedir-icones/icon-192.png']) await disparar(`https://loja.exemplo${u}`);
   expect(ambiente.fetch).toHaveBeenCalledTimes(3);
   expect(ambiente.caches.match).not.toHaveBeenCalled();
 });
