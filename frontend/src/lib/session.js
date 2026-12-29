@@ -10,6 +10,7 @@
 // novo dela, e não o login. Quem entrou antes desta versão não tem
 // refresh_token: entra de novo uma vez, quando o token atual vencer.
 import axios from 'axios';
+import { lojaNaRaiz } from './enderecoDaLoja';
 
 const API_URL = `${process.env.REACT_APP_BACKEND_URL}/api`;
 export const REFRESH_KEY = 'refresh_token';
@@ -190,9 +191,9 @@ export function startAutoRefresh({ onExpired } = {}) {
   };
 }
 
-// Páginas do cliente: a loja (/pedir, e /cliente dos links antigos) e a carta do QR. Sessão
+// Páginas do cliente: o domínio dele inteiro e, no da equipe, a loja (/pedir, e /cliente dos links antigos) e a carta do QR. Sessão
 // vencida neste celular não pode levar o cliente, nem o app do EMAÚS instalado, para o login.
-export const naPaginaDoCliente = () => /^\/(pedir|cliente|carta)(\/|$)/i.test(window.location.pathname || '');
+export const naPaginaDoCliente = () => lojaNaRaiz() || /^\/(pedir|cliente|carta)(\/|$)/i.test(window.location.pathname || '');
 
 // Para onde vai quem perdeu a sessão: o aparelho fixo e os endereços /kds/*
 // voltam para /ativar (código novo do superadmin), guardando a tela em que

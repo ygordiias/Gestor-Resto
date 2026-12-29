@@ -34,6 +34,8 @@ import FinanceiroPage from './pages/FinanceiroPage';
 import ProductionPage from './pages/ProductionPage';
 import ClienteApp from './cliente/ClienteApp';
 import RedirecionaLoja from './cliente/RedirecionaLoja';
+import RotasDoCliente from './cliente/RotasDoCliente';
+import { lojaNaRaiz } from './lib/enderecoDaLoja';
 import ReservarPage from './reservar/ReservarPage';
 import PrivacidadePage from './reservar/PrivacidadePage';
 import GrillPage from './pages/GrillPage';
@@ -391,7 +393,7 @@ function App() {
     <ErrorBoundary>
       <AuthProvider>
         <BrowserRouter>
-          <AppRoutes />
+          {lojaNaRaiz() ? <RotasDoCliente /> : <AppRoutes />}
           <CriarPinDialog />
           <Toaster position="top-right" richColors />
         </BrowserRouter>

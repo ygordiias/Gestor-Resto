@@ -1,9 +1,7 @@
-// Instalar o /pedir como app do EMAÚS (public/pedir-manifest.json).
+// Instalar a loja como app do EMAÚS (public/pedir-manifest.json ou, no domínio do cliente, emaus-manifest.json).
 // Android/computador: o Chrome avisa que dá para instalar (beforeinstallprompt) e o botão usa esse aviso.
 // iPhone: não existe esse aviso; a tela mostra o caminho pelo menu Compartilhar.
-import { LOJA } from './rotas';
-
-const naLoja = () => new RegExp(`^${LOJA}(/|$)`).test(window.location.pathname);
+import { naLoja } from './rotas';
 
 let convite = null;
 const ouvintes = new Set();

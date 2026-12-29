@@ -33,7 +33,7 @@ test('pedido do site: copia o link com o código secreto', async () => {
   render({ origin: 'web', order_code: 'EM-0007', tracking_token: TOKEN });
   expect(botao().textContent).toContain('Copiar link do pedido');
   await act(async () => { botao().click(); });
-  expect(writeText).toHaveBeenCalledWith(`https://emausburguer.com.br/pedir/acompanhar/${TOKEN}`);
+  expect(writeText).toHaveBeenCalledWith(`https://emausburguer.com.br/acompanhar/${TOKEN}`);
 });
 
 test('sem área de transferência: mostra o link para copiar à mão', async () => {

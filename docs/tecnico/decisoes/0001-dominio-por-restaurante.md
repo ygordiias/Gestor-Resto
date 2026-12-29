@@ -22,4 +22,4 @@ A loja online (pedido direto, sem iFood/99) vai ficar em `/pedir`. Hoje existe u
 
 ## Atualização de 2026-12-29
 
-A loja da EMAÚS passa a ter domínio próprio, `emausburguer.com.br`, no mesmo site estático; `gestorresto.com.br` fica para a equipe. Com dois domínios, o `window.location.origin` do caixa daria ao cliente o link do domínio da equipe. Por isso o item 2 muda: o domínio do cliente fica em **um** arquivo, `frontend/src/lib/enderecoDaLoja.js`. Outro restaurante muda essa linha na sua instalação. O item 3 deixa de valer.
+A loja da EMAÚS passa a ter domínio próprio, `emausburguer.com.br`, com a loja na raiz (sem `/pedir`), num segundo site estático do mesmo repositório; `gestorresto.com.br` fica para a equipe, e lá a loja continua em `/pedir`. Com dois domínios, o `window.location.origin` do caixa daria ao cliente o link do domínio da equipe. Por isso o item 2 muda: o domínio do cliente fica em **um** arquivo, `frontend/src/lib/enderecoDaLoja.js`. Outro restaurante muda essa linha na sua instalação. O item 3 deixa de valer.

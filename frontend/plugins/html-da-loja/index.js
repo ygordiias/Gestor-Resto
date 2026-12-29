@@ -2,12 +2,12 @@
 // O iPhone usa o manifesto e o nome do HTML inicial ao "Adicionar à Tela de Início". Trocar as
 // tags depois, pelo React, não bastava: o ícone abria o login do Gestor.
 // O Render só entrega este arquivo em /pedir e /pedir/... com as regras de docs/operacao.md.
-// Também põe nos dois HTML o script que manda o domínio do cliente para a loja (destino.js).
-const { DOMINIO_DO_CLIENTE, URL_DA_LOJA } = require('../../src/lib/enderecoDaLoja');
+// No site só da loja ("npm run build:loja"), o próprio index.html já é o do EMAÚS: em "/" o Render
+// sempre entrega o index.html, e nenhuma regra muda isso.
+const { DOMINIO_DO_CLIENTE, SITE_SO_DA_LOJA, URL_DA_LOJA } = require('../../src/lib/enderecoDaLoja');
 const destino = require('./destino');
 
 const TROCAS = [
-  [/(<link rel="manifest" href=")[^"]*"/g, '/pedir-manifest.json'],
   [/(<meta name="apple-mobile-web-app-title" content=")[^"]*"/g, 'EMAÚS'],
   [/(<meta name="apple-mobile-web-app-status-bar-style" content=")[^"]*"/g, 'default'],
   [/(<meta name="theme-color" content=")[^"]*"/g, '#FFFAF5'],
@@ -21,10 +21,10 @@ const PREVIA = [
   ['property', 'og:type', 'website'],
   ['property', 'og:site_name', 'EMAÚS Hamburgueria'],
   ['property', 'og:locale', 'pt_BR'],
-  ['property', 'og:url', `${URL_DA_LOJA}/pedir`],
+  ['property', 'og:url', `${URL_DA_LOJA}/`],
   ['property', 'og:title', 'EMAÚS Hamburgueria – Peça online'],
   ['property', 'og:description', 'Veja o cardápio e faça seu pedido.'],
-  ['property', 'og:image', `${URL_DA_LOJA}/pedir-icones/previa-link.png`],
+  ['property', 'og:image', new URL('/pedir-icones/previa-link.png', URL_DA_LOJA).href],
   ['property', 'og:image:type', 'image/png'],
   ['property', 'og:image:width', '1200'],
   ['property', 'og:image:height', '630'],
@@ -39,8 +39,9 @@ function trocar(html, padrao, novo) {
   return html.replace(padrao, novo);
 }
 
-function htmlDaLoja(html) {
-  const trocado = TROCAS.reduce((h, [padrao, valor]) => trocar(h, padrao, (_, antes) => `${antes}${valor}"`), html);
+function htmlDaLoja(html, manifesto = '/pedir-manifest.json') {
+  const trocas = [[/(<link rel="manifest" href=")[^"]*"/g, manifesto], ...TROCAS];
+  const trocado = trocas.reduce((h, [padrao, valor]) => trocar(h, padrao, (_, antes) => `${antes}${valor}"`), html);
   return trocar(trocar(trocado, /<title>[^<]*<\/title>/g, () => '<title>EMAÚS · Cardápio</title>'), /<\/head>/g, () => `${ICONES}${PREVIA}</head>`);
 }
 
@@ -51,8 +52,10 @@ function comTrocaDeDominio(html, htmlDoGestor) {
   return trocar(html, /<head>/g, () => `<head>${script}`);
 }
 
-// Os dois HTML publicados, a partir do index.html do build.
-const paginas = (html) => ({ 'index.html': comTrocaDeDominio(html, true), 'pedir/index.html': comTrocaDeDominio(htmlDaLoja(html), false) });
+// Os HTML publicados, a partir do index.html do build.
+const paginas = (html, soDaLoja = SITE_SO_DA_LOJA) => (soDaLoja
+  ? { 'index.html': comTrocaDeDominio(htmlDaLoja(html, '/emaus-manifest.json'), false) }
+  : { 'index.html': comTrocaDeDominio(html, true), 'pedir/index.html': comTrocaDeDominio(htmlDaLoja(html), false) });
 
 class HtmlDaLojaPlugin {
   apply(compiler) {
@@ -63,9 +66,9 @@ class HtmlDaLojaPlugin {
         const pagina = compilation.getAsset('index.html');
         if (!pagina) { compilation.errors.push(new Error('html-da-loja: index.html não foi gerado')); return; }
         try {
-          const prontas = paginas(pagina.source.source().toString());
-          compilation.updateAsset('index.html', new sources.RawSource(prontas['index.html']));
-          compilation.emitAsset('pedir/index.html', new sources.RawSource(prontas['pedir/index.html']));
+          const { 'index.html': raiz, ...outras } = paginas(pagina.source.source().toString());
+          compilation.updateAsset('index.html', new sources.RawSource(raiz));
+          Object.entries(outras).forEach(([nome, html]) => compilation.emitAsset(nome, new sources.RawSource(html)));
         } catch (e) { compilation.errors.push(e); }
       });
     });

@@ -1,4 +1,4 @@
-// /cliente/... (links antigos, já enviados a clientes) -> /pedir/..., sem perder o resto do endereço.
+// /cliente/... (links antigos, já enviados a clientes) -> endereço de hoje, sem perder o resto do endereço.
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { caminhoNovo } from './rotas';

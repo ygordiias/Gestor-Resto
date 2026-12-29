@@ -3,6 +3,7 @@
 // Também troca a identidade do app instalado: pelo /pedir instala o EMAÚS, pelo resto o Gestor.
 // Ao sair da loja, tudo volta como estava.
 import { useEffect } from 'react';
+import { lojaNaRaiz } from '../lib/enderecoDaLoja';
 
 export const CLASSE = 'loja-documento';
 export const COR_DA_BARRA = '#FFFAF5';
@@ -11,9 +12,9 @@ export const COR_DA_BARRA = '#FFFAF5';
 // O HTML do /pedir já vem assim do servidor (plugins/html-da-loja), que é o que o iPhone lê. Aqui
 // cobre quem chega à loja por outra página. Último valor: o do Gestor (public/index.html), que volta
 // na saída mesmo quando a página abriu direto no /pedir; null = o Gestor não tem a tag.
-const IDENTIDADE = [
+const identidade = () => [
   ['meta[name="theme-color"]', 'content', COR_DA_BARRA, '#111827'],
-  ['link[rel="manifest"]', 'href', '/pedir-manifest.json', '/manifest.json'],
+  ['link[rel="manifest"]', 'href', lojaNaRaiz() ? '/emaus-manifest.json' : '/pedir-manifest.json', '/manifest.json'],
   ['link[rel="apple-touch-icon"]', 'href', '/pedir-icones/apple-touch-icon.png', null],
   ['meta[name="apple-mobile-web-app-title"]', 'content', 'EMAÚS', 'Gestor Restô'],
   // No iPhone, "black-translucent" deixaria o relógio branco sobre o fundo claro da loja.
@@ -41,9 +42,10 @@ export function useDocumentoDaLoja() {
     const tela = document.querySelector('meta[name="viewport"]');
     const telaAntes = tela?.getAttribute('content');
     if (tela && !/viewport-fit/.test(telaAntes)) tela.setAttribute('content', `${telaAntes}, viewport-fit=cover`);
-    IDENTIDADE.forEach(([seletor, atributo, daLoja]) => porTag(seletor, atributo, daLoja));
+    const tags = identidade();
+    tags.forEach(([seletor, atributo, daLoja]) => porTag(seletor, atributo, daLoja));
     return () => {
-      IDENTIDADE.forEach(([seletor, atributo, , doGestor]) => porTag(seletor, atributo, doGestor));
+      tags.forEach(([seletor, atributo, , doGestor]) => porTag(seletor, atributo, doGestor));
       tela?.setAttribute('content', telaAntes);
       html.classList.remove(CLASSE);
     };

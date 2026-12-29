@@ -4,7 +4,7 @@ import { URL_DA_LOJA } from './enderecoDaLoja';
 
 export function trackingLinkFromToken(token, origin = URL_DA_LOJA) {
   if (!token) return null;
-  return `${origin}/pedir/acompanhar/${encodeURIComponent(token)}`;
+  return `${origin}/acompanhar/${encodeURIComponent(token)}`;
 }
 
 // Link de um pedido visto pela equipe: só pedido do site com código secreto.

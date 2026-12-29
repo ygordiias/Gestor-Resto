@@ -12,7 +12,7 @@ export const ABAS = [
 ];
 
 export const abaDoCaminho = (pathname) => {
-  const resto = (pathname || '').replace(/\/+$/, '');
+  const resto = (pathname || '').replace(/\/+$/, '') || '/';
   return ABAS.find(a => loja(a.caminho) === resto)?.id || null;
 };
 

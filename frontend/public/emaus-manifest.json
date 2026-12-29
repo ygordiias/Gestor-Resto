@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "EMAÚS – Pedidos",
+  "short_name": "EMAÚS",
+  "description": "Cardápio e pedidos do EMAÚS",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#C2410C",
+  "theme_color": "#C2410C",
+  "icons": [
+    { "src": "/pedir-icones/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/pedir-icones/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/pedir-icones/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "categories": ["food"]
+}

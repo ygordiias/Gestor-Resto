@@ -68,6 +68,7 @@
   "scripts": {
     "start": "craco start",
     "build": "craco build",
+    "build:loja": "REACT_APP_SITE_DA_LOJA=1 craco build",
     "test": "craco test"
   },
   "browserslist": {

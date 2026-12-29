@@ -72,7 +72,7 @@ test('prévia do link: título, imagem 1200x630 e endereço completos no HTML in
   expect(ler('og:title')).toBe('EMAÚS Hamburgueria – Peça online');
   expect(ler('og:description')).toBeTruthy();
   expect(ler('og:type')).toBe('website');
-  expect(ler('og:url')).toBe(`${URL_DA_LOJA}/pedir`);
+  expect(ler('og:url')).toBe('https://emausburguer.com.br/');
   expect(ler('twitter:card')).toBe('summary_large_image');
   expect(URL_DA_LOJA).toBe('https://emausburguer.com.br');
   expect(ler('og:image').startsWith(`${URL_DA_LOJA}/`)).toBe(true);
@@ -91,7 +91,7 @@ test('manifesto do EMAÚS abre no /pedir e os ícones existem no tamanho declara
   const fs = require('fs'); const path = require('path');
   const publico = path.join(__dirname, '../../public');
   const m = JSON.parse(fs.readFileSync(path.join(publico, 'pedir-manifest.json'), 'utf8'));
-  expect(m).toMatchObject({ id: '/pedir', name: 'EMAÚS – Pedidos', short_name: 'EMAÚS', start_url: '/pedir', scope: '/pedir', // relativos: valem nos dois domínios
+  expect(m).toMatchObject({ id: '/pedir', name: 'EMAÚS – Pedidos', short_name: 'EMAÚS', start_url: '/pedir', scope: '/pedir',
     display: 'standalone', theme_color: '#C2410C', background_color: '#C2410C' });
   expect(m.icons.map(i => `${i.purpose} ${i.sizes}`)).toEqual(['any 192x192', 'any 512x512', 'maskable 512x512']);
   for (const i of [...m.icons, { src: '/pedir-icones/apple-touch-icon.png', sizes: '180x180' },
@@ -99,6 +99,9 @@ test('manifesto do EMAÚS abre no /pedir e os ícones existem no tamanho declara
     const png = fs.readFileSync(path.join(publico, i.src));
     expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe(i.sizes);
   }
+  // No domínio do cliente, o mesmo app abre na raiz.
+  const daRaiz = JSON.parse(fs.readFileSync(path.join(publico, 'emaus-manifest.json'), 'utf8'));
+  expect(daRaiz).toEqual({ ...m, id: '/', start_url: '/', scope: '/' });
   const gestor = JSON.parse(fs.readFileSync(path.join(publico, 'manifest.json'), 'utf8'));
   expect(gestor).toMatchObject({ name: 'Gestor Restô', start_url: '/' });
 });

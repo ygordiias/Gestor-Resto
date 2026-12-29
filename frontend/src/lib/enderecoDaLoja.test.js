@@ -1,15 +1,18 @@
-// Domínio do cliente (emausburguer.com.br) x domínio da equipe (gestorresto.com.br).
+// Domínio do cliente (emausburguer.com.br) x domínio da equipe (gestorresto.com.br): HTML e links.
+import { lojaNaRaiz } from './enderecoDaLoja';
 import { siteTrackingLink } from './siteOrderLink';
 
 const fs = require('fs');
 const path = require('path');
 const { paginas } = require('../../plugins/html-da-loja');
 
-const prontas = paginas(fs.readFileSync(path.join(__dirname, '../../public/index.html'), 'utf8'));
+const modelo = fs.readFileSync(path.join(__dirname, '../../public/index.html'), 'utf8');
+const daEquipe = paginas(modelo, false);
+const doCliente = paginas(modelo, true);
 
 // Roda o script que está de fato no HTML publicado, com um endereço falso no lugar da página.
-function abrir(url, pagina = 'index.html') {
-  const script = prontas[pagina].match(/<head><script>([\s\S]*?)<\/script>/)[1];
+function abrir(url, html) {
+  const script = html.match(/<head><script>([\s\S]*?)<\/script>/)[1];
   const { hostname, pathname, search, hash } = new URL(url);
   const janela = { location: { hostname, pathname, search, hash, replace: jest.fn() } };
   // eslint-disable-next-line no-new-func
@@ -19,37 +22,41 @@ function abrir(url, pagina = 'index.html') {
   return ida ? ida[0] : null;
 }
 
-test.each(['/', '/login', '/dashboard', '/kds/kitchen', '/pedirx', '/qualquer/coisa'])('emausburguer.com.br%s vai para /pedir', (rota) => {
-  expect(abrir(`https://emausburguer.com.br${rota}`)).toBe('/pedir');
-  expect(abrir(`https://www.emausburguer.com.br${rota}`)).toBe('https://emausburguer.com.br/pedir');
+test('a loja fica na raiz só no domínio do cliente', () => {
+  expect(['emausburguer.com.br', 'www.emausburguer.com.br'].map(h => lojaNaRaiz(h))).toEqual([true, true]);
+  expect(['gestorresto.com.br', 'localhost', 'emausburguer.com.br.golpe.com'].map(h => lojaNaRaiz(h))).toEqual([false, false, false]);
 });
 
-test('www vai para o domínio sem www sem perder o pedido nem a campanha', () => {
-  for (const pagina of ['index.html', 'pedir/index.html']) {
-    expect(abrir('https://www.emausburguer.com.br/pedir/acompanhar/abc?x=1#y', pagina)).toBe('https://emausburguer.com.br/pedir/acompanhar/abc?x=1#y');
-  }
-  expect(abrir('https://emausburguer.com.br/?utm_source=ig')).toBe('/pedir?utm_source=ig');
+test('site do cliente: o HTML inicial da raiz já é o do EMAÚS, com o app abrindo em "/"', () => {
+  expect(Object.keys(doCliente)).toEqual(['index.html']);
+  const doc = new DOMParser().parseFromString(doCliente['index.html'], 'text/html');
+  expect(doc.querySelector('link[rel="manifest"]').getAttribute('href')).toBe('/emaus-manifest.json');
+  expect(doc.querySelector('meta[name="apple-mobile-web-app-title"]').content).toBe('EMAÚS');
+  expect(doc.querySelector('meta[property="og:url"]').content).toBe('https://emausburguer.com.br/');
+  expect(doc.querySelector('meta[property="og:image"]').content).toBe('https://emausburguer.com.br/pedir-icones/previa-link.png');
+  expect(doc.head.innerHTML).not.toMatch(/"\/manifest\.json"|Gestor Restô/);
 });
 
-test('no domínio do cliente, a loja, a carta e as reservas abrem; link antigo /cliente vai para /pedir', () => {
-  for (const rota of ['/pedir/', '/pedir/acompanhar/abc', '/carta/ABC', '/reservar', '/privacidade']) expect(abrir(`https://emausburguer.com.br${rota}`)).toBeNull();
-  expect(abrir('https://emausburguer.com.br/cliente/acompanhar/abc?x=1')).toBe('/pedir/acompanhar/abc?x=1');
+test('site da equipe: "/" é do Gestor e /pedir é do EMAÚS', () => {
+  expect(daEquipe['index.html']).toMatch(/href="(%PUBLIC_URL%)?\/manifest\.json"/);
+  expect(daEquipe['index.html']).toContain('Gestor Restô');
+  expect(daEquipe['pedir/index.html']).toContain('href="/pedir-manifest.json"');
 });
 
-test('gestorresto.com.br continua igual', () => {
-  for (const rota of ['/', '/login', '/dashboard', '/kds/kitchen', '/cliente/x', '/carta/ABC', '/pedir/acompanhar/abc']) {
-    expect(abrir(`https://gestorresto.com.br${rota}`)).toBeNull();
-  }
-});
-
-test('"/pedir" que recebeu o HTML do Gestor vai para "/pedir/"; com o HTML certo fica, sem laço', () => {
-  for (const site of ['https://gestorresto.com.br', 'https://emausburguer.com.br']) {
-    expect(abrir(`${site}/pedir?a=1`)).toBe('/pedir/?a=1');
-    expect(abrir(`${site}/pedir/`)).toBeNull();
-    expect(abrir(`${site}/pedir`, 'pedir/index.html')).toBeNull();
+test('www vai para o domínio sem www, sem perder o caminho', () => {
+  for (const html of [doCliente['index.html'], daEquipe['index.html'], daEquipe['pedir/index.html']]) {
+    expect(abrir('https://www.emausburguer.com.br/acompanhar/abc?x=1#y', html)).toBe('https://emausburguer.com.br/acompanhar/abc?x=1#y');
+    expect(abrir('https://emausburguer.com.br/', html)).toBeNull();
   }
 });
 
-test('link do pedido copiado pela equipe sai no domínio do cliente', () => {
-  expect(siteTrackingLink({ origin: 'web', tracking_token: 'abc' })).toBe('https://emausburguer.com.br/pedir/acompanhar/abc');
+test('gestorresto.com.br continua igual; só "/pedir" com o HTML do Gestor vai para "/pedir/", sem laço', () => {
+  const site = 'https://gestorresto.com.br';
+  for (const rota of ['/', '/login', '/dashboard', '/cliente/x', '/pedir/', '/pedir/acompanhar/abc']) expect(abrir(site + rota, daEquipe['index.html'])).toBeNull();
+  expect(abrir(`${site}/pedir?a=1`, daEquipe['index.html'])).toBe('/pedir/?a=1');
+  expect(abrir(`${site}/pedir`, daEquipe['pedir/index.html'])).toBeNull();
+});
+
+test('link do pedido copiado pela equipe sai no domínio do cliente, sem /pedir', () => {
+  expect(siteTrackingLink({ origin: 'web', tracking_token: 'abc' })).toBe('https://emausburguer.com.br/acompanhar/abc');
 });
