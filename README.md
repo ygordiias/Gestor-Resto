@@ -142,4 +142,4 @@ No Linux Mint, o executável pode se chamar `chromium-browser` (pacote apt) ou s
 ## Autor
 
 **Ygor Dias**, CEO e fundador da Tecno Dias e do EMAÚS.
-Gestor Restô · criado e desenvolvido por Ygor Dias · Tecno Dias.
+Gestor Restô · Desenvolvido por Tecno Dias.

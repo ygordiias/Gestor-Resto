@@ -1,4 +1,4 @@
-# Gestor Restô · criado e desenvolvido por Ygor Dias · Tecno Dias.
+# Gestor Restô · Desenvolvido por Tecno Dias.
 """GET /api/versao: público, sem banco, com autoria e commit (OFFLINE)."""
 import sobre
 from _offline_app import call

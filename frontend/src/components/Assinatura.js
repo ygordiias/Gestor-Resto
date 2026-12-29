@@ -1,4 +1,4 @@
-// Gestor Restô · criado e desenvolvido por Ygor Dias · Tecno Dias.
+// Gestor Restô · Desenvolvido por Tecno Dias.
 import React from 'react';
 
 export default function Assinatura({ className = '' }) {
@@ -7,7 +7,7 @@ export default function Assinatura({ className = '' }) {
       className={`text-center text-xs text-muted-foreground/70 ${className}`}
       data-testid="assinatura-autoria"
     >
-      Gestor Restô · criado e desenvolvido por Ygor Dias · Tecno Dias
+      Gestor Restô · Desenvolvido por Tecno Dias
     </footer>
   );
 }

@@ -19,6 +19,9 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 - Link do pedido (caixa, mensagem do WhatsApp e página de acompanhar) e prévia do link usam `https://emausburguer.com.br`.
 - `npm run build:loja` gera o site só da loja, para o segundo site estático no Render.
 
+### Alterado (assinatura)
+- Rodapé do site de pedidos: "Desenvolvido por Tecno Dias". Rodapé e login do Gestor: "Gestor Restô · Desenvolvido por Tecno Dias".
+
 ### Corrigido (HTML do /pedir em produção)
 - O Render entregava o HTML do Gestor em `/pedir` e o do EMAÚS só em `/pedir/`. Agora quem cai no HTML errado vai para o certo.
 

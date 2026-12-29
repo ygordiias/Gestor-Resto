@@ -4,7 +4,7 @@ import React from 'react';
 export default function FooterTecnoDias() {
   return (
     <footer className="loja-rodape" data-testid="footer-tecnodias">
-      Made in <strong>TecnoDias</strong>
+      Desenvolvido por <strong>Tecno Dias</strong>
     </footer>
   );
 }
