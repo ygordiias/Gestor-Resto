@@ -78,6 +78,17 @@ INDEXES = [
     ("expenses", [("data_pagamento", ASCENDING), ("data_vencimento", ASCENDING)], "expenses_pagamento_vencimento"),
     ("expenses", [("categoria", ASCENDING), ("data_competencia", ASCENDING)], "expenses_categoria_competencia"),
     ("expenses", [("payroll_profile_id", ASCENDING), ("data_vencimento", ASCENDING)], "expenses_folha_vencimento"),
+    # Notas de compra: a mesma nota não entra duas vezes (cancelada pode ser lançada de novo).
+    ("expenses", [("chave_nota", ASCENDING)], "expenses_chave_nota_unique",
+     {"unique": True, "partialFilterExpression": {"chave_nota": {"$type": "string"}, "cancelada": False}}),
+    ("expenses", [("cnpj_fornecedor", ASCENDING), ("criado_em", DESCENDING)], "expenses_cnpj_criado",
+     {"partialFilterExpression": {"cnpj_fornecedor": {"$type": "string"}}}),
+    # Estoque automático (estoque_auto.py): coleções novas.
+    ("stock_entries", [("id", ASCENDING)], "stock_entries_id_unique", {"unique": True}),
+    ("stock_entries", [("criado_em", DESCENDING)], "stock_entries_criado"),
+    ("stock_entries", [("despesa_id", ASCENDING)], "stock_entries_despesa"),
+    ("stock_rules", [("chave", ASCENDING)], "stock_rules_chave_unique", {"unique": True}),
+    ("stock_aliases", [("chave", ASCENDING)], "stock_aliases_chave_unique", {"unique": True}),
     ("payroll_profiles", [("id", ASCENDING)], "payroll_profiles_id_unique", {"unique": True}),
     ("receivables", [("id", ASCENDING)], "receivables_id_unique", {"unique": True}),
     ("receivables", [("order_id", ASCENDING)], "receivables_order_id_unique",

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Layout from '../components/Layout';
+import NotasCompra from '../components/NotasCompra';
+import ResultadoMes from '../components/ResultadoMes';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { Button } from '../components/ui/button';
@@ -998,14 +1000,18 @@ export default function FinanceiroPage() {
   return (
     <Layout title="Financeiro">
       <div className="p-3 sm:p-6 max-w-5xl mx-auto">
-        <Tabs defaultValue="lancar">
+        <Tabs defaultValue="notas">
           <TabsList className="w-full overflow-x-auto justify-start flex-nowrap">
+            <TabsTrigger value="notas">Notas</TabsTrigger>
+            <TabsTrigger value="lucro">Lucro</TabsTrigger>
             <TabsTrigger value="lancar">Lançar</TabsTrigger>
             <TabsTrigger value="contas">A vencer</TabsTrigger>
             <TabsTrigger value="folha">Folha</TabsTrigger>
             <TabsTrigger value="recebiveis">Recebíveis</TabsTrigger>
             <TabsTrigger value="projecao">Projeção</TabsTrigger>
           </TabsList>
+          <TabsContent value="notas"><NotasCompra onSaved={bump} /></TabsContent>
+          <TabsContent value="lucro"><ResultadoMes refreshKey={refreshKey} /></TabsContent>
           <TabsContent value="lancar" className="space-y-4">
             <QuickExpense onSaved={bump} />
             <DueBills refreshKey={refreshKey} onChanged={bump} />

@@ -452,3 +452,45 @@ def growth(daily_gross: dict, daily_net_values: dict, periods: list) -> list[dic
                      "variacao_pct_vs_anterior": var})
         prev = net
     return rows
+
+
+# ------------------------------------------------------------------ resultado do mês
+COBERTURA_MINIMA = 50  # % da venda com ficha técnica para o CMV servir de base
+COMPRAS_MINIMAS = 15  # % da receita: abaixo disso faltam notas, e a conta pelas compras mostraria lucro falso
+
+
+def month_result(receita: int, taxa_plataforma: int, compras: int, cmv: int, venda_com_ficha: int,
+                 venda_total: int, contas: int) -> dict:
+    """Está dando lucro? Valores em centavos.
+
+    A comida entra UMA vez em cada conta, vista por dois lados:
+    - pelo CMV: o que saiu nos pratos vendidos (ficha técnica x venda);
+    - pelas compras: o que foi gasto nas notas do período.
+    Venda sem ficha entra no CMV com o mesmo percentual da venda que tem ficha (estimado).
+    Situação: lucro ou prejuizo quando as contas possíveis concordam; atencao quando uma
+    dá lucro e a outra não; sem_dados quando nenhuma das duas pode ser feita.
+    """
+    cobertura = round(venda_com_ficha / venda_total * 100, 1) if venda_total else 0.0
+    sobra = receita - taxa_plataforma - contas
+    cmv_est = lucro_cmv = None
+    if venda_com_ficha > 0 and cmv > 0 and cobertura >= COBERTURA_MINIMA:
+        cmv_est = round(cmv * venda_total / venda_com_ficha)
+        lucro_cmv = sobra - cmv_est
+    lucro_compras = sobra - compras if receita > 0 and compras * 100 >= receita * COMPRAS_MINIMAS else None
+    possiveis = [v for v in (lucro_cmv, lucro_compras) if v is not None]
+    if receita <= 0 or not possiveis:
+        situacao = "sem_dados"
+    elif all(v > 0 for v in possiveis):
+        situacao = "lucro"
+    elif all(v <= 0 for v in possiveis):
+        situacao = "prejuizo"
+    else:
+        situacao = "atencao"
+
+    def pct(v):
+        return round(v / receita * 100, 1) if v is not None and receita > 0 else None
+
+    return {"situacao": situacao, "cobertura_fichas_pct": cobertura,
+            "cmv_estimado_cents": cmv_est, "lucro_cmv_cents": lucro_cmv, "lucro_compras_cents": lucro_compras,
+            "cmv_pct": pct(cmv_est), "compras_pct": pct(compras) if compras > 0 else None,
+            "margem_cmv_pct": pct(lucro_cmv), "margem_compras_pct": pct(lucro_compras)}

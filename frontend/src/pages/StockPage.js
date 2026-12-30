@@ -12,6 +12,8 @@ import { stockAPI, productsAPI } from '../lib/api';
 import { formatDate } from '../lib/utils';
 import { formatUnitCost } from '../lib/units';
 import { DeleteReasonDialog, DeletedItemsList } from '../components/SoftDelete';
+import EntradaEstoque from '../components/EntradaEstoque';
+import BaixaVendas from '../components/BaixaVendas';
 import { toast } from 'sonner';
 import { 
   Plus, 
@@ -21,7 +23,9 @@ import {
   Scale,
   Droplet,
   Trash2,
-  Archive
+  Archive,
+  Mic,
+  ListChecks
 } from 'lucide-react';
 
 export default function StockPage() {
@@ -36,6 +40,7 @@ export default function StockPage() {
   const [deletedStock, setDeletedStock] = useState([]);
   const [deleting, setDeleting] = useState(null); // {item, usedBy}
   const [failures, setFailures] = useState([]);
+  const [painel, setPainel] = useState(null); // null | entrada | vendas
   const [form, setForm] = useState({
     product_id: '',
     name: '',
@@ -247,6 +252,18 @@ export default function StockPage() {
   return (
     <Layout title="Estoque">
       <div className="space-y-6" data-testid="stock-page">
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Button className="h-14 text-base" variant={painel === 'entrada' ? 'default' : 'outline'} aria-expanded={painel === 'entrada'}
+            onClick={() => setPainel(painel === 'entrada' ? null : 'entrada')} data-testid="abrir-entrada">
+            <Mic className="h-5 w-5 mr-2" />Dar entrada (voz ou texto)
+          </Button>
+          <Button className="h-14 text-base" variant={painel === 'vendas' ? 'default' : 'outline'} aria-expanded={painel === 'vendas'}
+            onClick={() => setPainel(painel === 'vendas' ? null : 'vendas')} data-testid="abrir-vendas">
+            <ListChecks className="h-5 w-5 mr-2" />O que cada venda baixa
+          </Button>
+        </div>
+        {painel === 'entrada' && <EntradaEstoque onSaved={fetchData} />}
+        {painel === 'vendas' && <BaixaVendas />}
         {/* Saldo negativo: a venda nunca é bloqueada por falta de estoque; a baixa acontece e o saldo fica negativo */}
         {stock.some(it => Number(it.quantity) < 0) && (
           <Card className="border-destructive bg-destructive/10" data-testid="stock-negative">

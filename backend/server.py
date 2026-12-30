@@ -66,6 +66,7 @@ import delivery_zones
 import product_options
 import sobre
 import cmv
+import estoque_auto
 from cartas_emaus import criar_router_cartas, preparar_cartas
 
 ROOT_DIR = Path(__file__).parent
@@ -3582,12 +3583,15 @@ async def deduct_item_stock(item: dict, quantity, order_code: str = ""):
     (batata do combo, refrigerante escolhido). Item sem escolhas: igual a deduct_stock."""
     for pid in product_options.stock_parts(item):
         await deduct_stock(pid, quantity, order_code=order_code)
+    await estoque_auto.baixar(item, quantity, order_code)  # bebida pelo nome, refri do combo e regras da casa
 
 
 async def restore_item_stock(item: dict, quantity, order_code: str = ""):
     """Devolução inversa de deduct_item_stock."""
-    for pid in product_options.stock_parts(item):
-        await restore_stock(pid, quantity, order_code=order_code)
+    if not item.get("stock_auto_total"):
+        for pid in product_options.stock_parts(item):
+            await restore_stock(pid, quantity, order_code=order_code)
+    await estoque_auto.devolver(item, quantity)
 
 
 @api_router.get("/stock", response_model=List[dict], dependencies=[Depends(get_current_user)])
@@ -6768,6 +6772,9 @@ async def get_public_order_status(codigo: str, request: Request):
 from financial_modules import register_finance_routes
 # lambda: os testes trocam server.db; a quitação usa a mesma autorização de admin do caixa.
 register_finance_routes(api_router, lambda: db, require_role, UserRole, _authorize_admin)
+
+# Baixa automática das vendas e entrada por nota ou voz (estoque_auto.py)
+estoque_auto.register(api_router, sys.modules[__name__])
 
 # Financeiro (despesas, folha, recebíveis, projeção): rotas em /api/finance/*
 from finance_module import register_finance_module

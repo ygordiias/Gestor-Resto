@@ -4,6 +4,20 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (estoque automático)
+- Pedido do iFood e da 99 baixa o estoque pelo nome do item, mesmo sem ligação com o cardápio. Antes nenhum item do delivery baixava. A cozinha e o bar não mudam.
+- Combo: sai um refri em lata, o citado na observação ou o padrão da casa.
+- Bebida do salão cujo estoque não estava ligado ao cardápio baixa a de mesmo nome.
+- Estoque › O que cada venda baixa: mostra o que sai em cada item vendido e deixa definir (ex.: 1 carne + 1 pão).
+- Estoque › Dar entrada: fale ou escreva o que comprou; a lista é conferida antes de somar. Dá para desfazer.
+- Nota de compra: os itens dão entrada no estoque e atualizam o custo médio. O sistema aprende o nome da nota e quantas unidades vêm em cada pacote.
+
+### Adicionado (notas de compra e lucro)
+- Financeiro › Notas: escanear o QR da nota com a câmera preenche valor, loja, data e itens; a pessoa escolhe a categoria (carne, pão, mercado e outras) e escreve do que é o gasto. Também dá para digitar a chave ou lançar sem nota.
+- A mesma nota não entra duas vezes. Foto da nota é opcional. Loja já usada volta com o nome e a categoria da última compra.
+- Se a SEFAZ não responder, a nota é lançada com o valor digitado.
+- Financeiro › Lucro: responde se o mês está dando lucro, pelo CMV e pelas compras, com os avisos do que falta lançar.
+
 ### Melhorado (Bot EMAÚS)
 - "Quanto custa o Josué?" responde só esse lanche: preço do site, descrição curta e link do cardápio.
 - O bot responde cupons ativos, endereço com Google Maps, opção vegana e entrega por bairro com a taxa, tudo lido do Gestor.
