@@ -464,6 +464,14 @@ export const stockAPI = {
   restore: (id, reason) => api.post(`/stock/${id}/restore`, { reason: reason || null }),
   getDeductionFailures: () => api.get('/stock/deduction-failures'),
   resolveDeductionFailure: (id) => api.post(`/stock/deduction-failures/${id}/resolve`),
+  // Baixa automática das vendas e entrada por nota, voz ou texto (estoque_auto.py).
+  consumo: () => api.get('/estoque/consumo', { timeout: 60000 }),
+  salvarConsumo: (data) => api.put('/estoque/consumo', data),
+  salvarRefriPadrao: (id) => api.put('/estoque/refri-padrao', { stock_item_id: id }),
+  interpretar: (data) => api.post('/estoque/entradas/interpretar', data),
+  darEntrada: (data) => api.post('/estoque/entradas', data),
+  entradas: (params) => api.get('/estoque/entradas', { params }),
+  desfazerEntrada: (id) => api.post(`/estoque/entradas/${id}/desfazer`),
 };
 
 // Cash Register
@@ -533,6 +541,10 @@ export const financeAPI = {
     }
     return { data };
   },
+  // Notas de compra: ler o QR (a consulta à SEFAZ pode levar alguns segundos), gravar e listar.
+  scanPurchase: (codigo) => api.post('/finance/purchases/scan', { codigo }, { timeout: 20000 }),
+  createPurchase: (data) => api.post('/finance/purchases', data),
+  listPurchases: (params) => api.get('/finance/purchases', { params }),
   receiptUrl: (expenseId, receiptId) => `/finance/expenses/${expenseId}/receipts/${receiptId}`,
   getPayroll: (mes) => api.get('/finance/payroll', { params: { mes } }),
   listProfiles: () => api.get('/finance/payroll/profiles', { params: { limit: 200 } }),

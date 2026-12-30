@@ -271,6 +271,17 @@ Itens cancelados antes da baixa nunca têm baixa.
 - No lançamento, insumo com problema vira aviso em `stock_warnings` (sem registrar falha).
 - Pedidos NostFood: a falta de saldo também baixa e deixa negativo; `stock_pending` fica só para item sem ligação ou erro inesperado.
 
+### Baixa automática pelo nome (`estoque_auto.py`, `estoque_nomes.py`)
+
+Roda junto com a baixa normal e só acrescenta o que ela não cobre; nada baixa duas vezes. O que saiu fica em `stock_auto` no item, por unidade, e a devolução usa esse registro.
+
+- Item da NostFood sem ligação: acha o produto pelo nome e baixa a receita dele. Sem produto nem regra, continua pendente. Não muda estação nem nome do item.
+- Bebida sem estoque ligado: baixa o produto acabado de mesmo nome (tamanho e "zero" precisam bater). Nome que serve para dois itens não baixa.
+- Combo ("combo" no nome, ou marcado na tela): 1 refri em lata. A NostFood não informa o refri escolhido; vale o citado na observação ou o padrão.
+- Adicional do app ("+ Batata frita + Coca-Cola lata"): cada parte baixa o seu item.
+- Regra da casa (`stock_rules`): itens por unidade vendida, para salão e delivery. A receita tem prioridade no item que está nas duas. A regra não entra no CMV: o custo vem da ficha técnica.
+- Entradas ficam em `stock_entries` (só inclusão, com desfazer); nomes aprendidos da nota, em `stock_aliases`.
+
 ### Exclusão lógica (cardápio e estoque)
 
 - Só admin e superadmin (pelo token). Motivo obrigatório. Nada é apagado: o documento ganha `deleted`, `deleted_reason`, `deleted_by`, `deleted_at` e uma entrada em `deletion_history`; restaurar acrescenta outra entrada.
@@ -383,6 +394,18 @@ Fonte: `product_options.py`. Editor: Cardápio › botão **Escolhas** de cada p
 - Fora do horário o site mostra, escrito, "Fechado agora · abre <dia> às <hora>" e **não recebe pedido** (`POST /api/public/pedido` responde 409 com o mesmo texto). Aberto, `GET /api/public/config` traz `store_status` com "Aberto agora · fecha <dia> às <hora>".
 - Sem nenhum dia marcado, o site recebe pedidos a qualquer hora (como antes) e a página de reservas fica fechada.
 - O horário que já estava nas reservas virou o horário da loja, sem precisar preencher de novo. Ao salvar, ele é gravado também nas configurações de reservas, para um rollback do deploy continuar com o mesmo horário.
+
+## Notas de compra e lucro do mês
+
+Fonte: `nota_compra.py`, `finance_module.py` (`/finance/purchases*`, `/finance/reports/result`), `finance_calc.month_result`.
+
+- A nota de compra é uma despesa com `origem: "compra"`, `categoria_compra` (carne, pão, mercado...), `chave_nota` e `itens_nota`. As categorias de comida, bebida e embalagem entram em `insumos`; gás e manutenção, nas suas; limpeza e combustível, em `outros`.
+- A chave da nota é única entre as despesas não canceladas (índice `expenses_chave_nota_unique`). Excluir a nota libera a chave.
+- O QR normal da NFC-e não traz o valor: o servidor lê a página pública da SEFAZ-SP. O endereço é montado no servidor, nunca o que veio do QR. Sem resposta, o valor é digitado. NF-e (DANFE) e notas de outros estados trazem só a chave.
+- **Lucro** = venda de produtos − taxa das plataformas − contas da casa − comida. A comida nunca é somada duas vezes: é vista pelo CMV (o que foi vendido × ficha) e, em outra conta, pelas compras (`insumos`).
+- "Lucro" ou "prejuízo" só quando as contas possíveis concordam; se discordam, "no limite". O CMV precisa de 50% da venda com custo na ficha (o resto é estimado na mesma proporção); as compras precisam chegar a 15% da venda.
+- Mês em andamento: vendas e compras até hoje; contas da casa na proporção dos dias. Os 10% e a taxa de entrega ficam fora.
+- Os itens conferidos na nota dão entrada no estoque (`/estoque/entradas`) e o custo vira a média ponderada. Excluir a nota desfaz a entrada.
 
 ## Notas fiscais
 

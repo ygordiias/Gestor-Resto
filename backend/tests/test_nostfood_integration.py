@@ -608,9 +608,9 @@ def test_unlinked_item(env):
     assert any(ev == "nostfood_alert" and d["type"] == "unlinked_item" for ev, d in env.emitted)
     status, listed = call("GET", f"{N}/produtos-sem-ligacao", token=T_ADMIN)
     assert status == 200 and listed[0]["nostfood_name"] == "Coca-Cola lata" and listed[0]["nostfood_id"] == "12"
-    # baixa de estoque de item sem ligação vira pendência (nunca abate outro item)
+    # item sem ligação baixa o estoque de mesmo nome (estoque_auto.py), sem mudar a cozinha
     call("PUT", f"/api/orders/{o['id']}/item/{coca['id']}/status", token=T_KITCHEN, body={"status": "delivered"})
-    assert orders(env)[0]["items"][1]["stock_pending"] is True and stock(env, "s-coca") == 24
+    assert orders(env)[0]["items"][1]["stock_pending"] is False and stock(env, "s-coca") == 22  # 2 unidades
 
     assert call("POST", f"{N}/ligar-produto", token=T_CASHIER,
                 body={"nostfood_id": "12", "product_id": "p-coca"})[0] == 403

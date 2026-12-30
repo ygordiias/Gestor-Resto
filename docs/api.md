@@ -99,6 +99,29 @@ Tablet fixo da Cozinha, do Bar ou da Churrasqueira, sem login de pessoa (`backen
 
 A sessão do aparelho se renova como a das pessoas, mas não vence parada. O token de renovação imediatamente anterior continua aceito até o aparelho usar o token novo pela primeira vez, ou por no máximo 24 h depois da troca, o que vier primeiro (nas pessoas, 1 minuto): o backend pode cair logo depois da troca. O aparelho do setor Cozinha abre duas telas, `/kds/kitchen` e `/kds/grill`, com a mesma sessão; o do Bar abre `/kds/bar`. Passo a passo em [kds-aparelho-fixo.md](kds-aparelho-fixo.md).
 
+## Estoque automático
+
+| Método | Rota | Código | Descrição |
+|---|---|---|---|
+| GET | `/api/estoque/consumo?dias=30` | estoque | O que cada nome vendido tira do estoque |
+| PUT | `/api/estoque/consumo` | estoque | `{nome, partes: [{stock_item_id, quantidade}], refri}` |
+| PUT | `/api/estoque/refri-padrao` | estoque | `{stock_item_id}` |
+| POST | `/api/estoque/entradas/interpretar` | estoque ou financeiro | `{texto}` ou `{itens}` → linhas para conferir. Não grava |
+| POST | `/api/estoque/entradas` | estoque ou financeiro | `{request_id, origem, despesa_id?, linhas}`. Repetir o `request_id` não soma de novo |
+| GET | `/api/estoque/entradas` | estoque ou financeiro | Últimas entradas |
+| POST | `/api/estoque/entradas/{id}/desfazer` | estoque ou financeiro | Tira do estoque o que a entrada somou |
+
+## Financeiro: notas de compra e lucro
+
+Todas pedem o código `financeiro`.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/api/finance/purchases/scan` | `{codigo}` (texto do QR ou chave de 44 posições) → chave, número, valor, data, fornecedor, itens, `tipo_sugerido` e `ja_lancada`. Não grava. 422 se não for nota |
+| POST | `/api/finance/purchases` | `{tipo, descricao, valor, data_compra, fornecedor?, chave?, itens?, pago, data_vencimento?, forma_pagamento?}`. 409 se a nota já foi lançada |
+| GET | `/api/finance/purchases?mes=AAAA-MM` | Notas do mês (com itens) e total por categoria |
+| GET | `/api/finance/reports/result?mes=AAAA-MM` | Resultado do mês pelo CMV e pelas compras: `situacao` (`lucro`, `prejuizo`, `atencao`, `sem_dados`), valores e avisos |
+
 ## Cardápio
 
 | Método | Rota | Permissão | Descrição |

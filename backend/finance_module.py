@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 
 import finance_calc as fc
+import nota_compra
 from operational_modules import detect_photo_type
 
 MAX_RECEIPT_BYTES = 6 * 1024 * 1024
@@ -117,6 +118,37 @@ class ExpenseIn(BaseModel):
     recorrente: Optional[Recorrencia] = None
 
     @field_validator("data_competencia", "data_vencimento", "data_pagamento")
+    @classmethod
+    def check_dates(cls, v):
+        return _iso_day(v)
+
+
+class CodigoNota(BaseModel):
+    codigo: str = Field(min_length=10, max_length=3000)
+
+
+class ItemNota(BaseModel):
+    nome: str = Field(min_length=1, max_length=120)
+    quantidade: float = Field(ge=0, le=1_000_000)
+    unidade: str = Field(default="", max_length=10)
+    valor_unitario: float = Field(ge=0, le=1_000_000)
+    valor_total: float = Field(ge=0, le=1_000_000)
+
+
+class CompraIn(BaseModel):
+    """Compra com nota. `descricao` diz do que é o gasto; `tipo` é a categoria simples."""
+    tipo: Literal[tuple(nota_compra.TIPOS)]  # type: ignore[valid-type]
+    descricao: str = Field(min_length=2, max_length=200)
+    valor: float = Field(gt=0, le=1_000_000)
+    data_compra: str
+    fornecedor: Optional[str] = Field(default=None, max_length=120)
+    chave: Optional[str] = Field(default=None, max_length=60)
+    itens: list[ItemNota] = Field(default_factory=list, max_length=nota_compra.MAX_ITENS)
+    pago: bool = True
+    data_vencimento: Optional[str] = None  # só quando ainda não foi pago
+    forma_pagamento: Optional[str] = Field(default=None, max_length=40)
+
+    @field_validator("data_compra", "data_vencimento")
     @classmethod
     def check_dates(cls, v):
         return _iso_day(v)
@@ -252,7 +284,7 @@ class ReceivableEdit(BaseModel):
 
 
 # Campos acompanhados na auditoria; *_cents aparecem em reais com o nome sem o sufixo.
-EXPENSE_AUDIT_FIELDS = ("descricao", "categoria", "fornecedor", "valor_cents", "data_competencia",
+EXPENSE_AUDIT_FIELDS = ("descricao", "categoria", "categoria_compra", "fornecedor", "valor_cents", "data_competencia",
                         "data_vencimento", "data_pagamento", "forma_pagamento", "numero_nota", "observacao",
                         "recorrente", "cancelada")
 PAYROLL_AUDIT_FIELDS = ("nome", "user_id", "employee_credit_id", "tipo", "valor_cents", "dias_pagamento",
@@ -277,7 +309,7 @@ def audit_changes(before: dict, after: dict, fields) -> list[dict]:
 
 # ------------------------------------------------------------------ saída
 def _expense_out(e: dict) -> dict:
-    out = {k: v for k, v in e.items() if k not in ("_id", "valor_cents", "comprovantes")}
+    out = {k: v for k, v in e.items() if k not in ("_id", "valor_cents", "comprovantes", "itens_nota")}
     out["valor"] = fc.money(e.get("valor_cents", 0))
     out["status"] = ("cancelada" if e.get("cancelada") else "paga" if e.get("data_pagamento") else "em_aberto")
     out["comprovantes"] = [{k: c.get(k) for k in ("id", "content_type", "nome", "enviado_por", "enviado_em")}
@@ -443,6 +475,8 @@ def register_finance_module(api_router, server_module):
             raise HTTPException(status_code=409, detail="Lançamento pago não pode ser editado: reabra com motivo antes")
         if "recorrente" in upd and bool(upd["recorrente"]) != bool(e.get("is_modelo")):
             raise HTTPException(status_code=422, detail="Não é possível transformar lançamento em recorrente (ou o contrário)")
+        if e.get("categoria_compra") and upd.get("categoria", e["categoria"]) != e["categoria"]:
+            upd["categoria_compra"] = None  # a categoria simples (carne, pão...) deixou de valer
         mudancas = audit_changes(e, upd, EXPENSE_AUDIT_FIELDS)
         if not mudancas:
             return _expense_out(e)
@@ -575,6 +609,91 @@ def register_finance_module(api_router, server_module):
             raise HTTPException(status_code=404, detail="Arquivo do comprovante não encontrado")
         return Response(content=data, media_type=entry["content_type"],
                         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+    # ================================================================ notas de compra
+    async def nota_ja_lancada(chave: str) -> dict | None:
+        return await db.expenses.find_one({"chave_nota": chave, "cancelada": False}, {"_id": 0})
+
+    def ler_ou_422(codigo: str) -> dict:
+        try:
+            return nota_compra.ler_codigo(codigo)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    @api_router.post("/finance/purchases/scan")
+    async def scan_purchase(data: CodigoNota, current_user: dict = Depends(admin_only)):
+        """Lê o QR ou a chave e devolve o que deu para preencher. Não grava nada."""
+        lido = ler_ou_422(data.codigo)
+        out = {k: lido[k] for k in ("chave", "modelo", "cnpj", "numero_nota", "valor", "data")}
+        out.update({"fornecedor": None, "tipo_sugerido": None, "itens": [], "ja_lancada": None, "consultada": False})
+        repetida = await nota_ja_lancada(lido["chave"])
+        if repetida:
+            out["ja_lancada"] = {"descricao": repetida["descricao"], "valor": fc.money(repetida["valor_cents"]),
+                                 "data": repetida["data_competencia"], "por": (repetida.get("criado_por") or {}).get("nome")}
+            return out
+        anterior = await db.expenses.find({"cnpj_fornecedor": lido["cnpj"], "cancelada": False}, {"_id": 0}) \
+            .sort("criado_em", -1).limit(1).to_list(1)
+        if anterior:  # loja conhecida: nome e categoria da última compra
+            out["fornecedor"] = anterior[0].get("fornecedor")
+            out["tipo_sugerido"] = anterior[0].get("categoria_compra")
+        pagina = await nota_compra.consultar_sefaz(lido)
+        if pagina:
+            out.update({"consultada": True, "valor": pagina["valor"], "data": pagina["data"] or out["data"],
+                        "fornecedor": out["fornecedor"] or pagina["fornecedor"], "itens": pagina["itens"]})
+        return out
+
+    @api_router.post("/finance/purchases")
+    async def create_purchase(data: CompraIn, current_user: dict = Depends(admin_only)):
+        """Grava a compra como despesa. A mesma nota não entra duas vezes (409)."""
+        if not data.pago and not data.data_vencimento:
+            raise HTTPException(status_code=422, detail="Informe o vencimento da nota que ainda não foi paga")
+        if data.data_compra > fc.today_local().isoformat():
+            raise HTTPException(status_code=422, detail="A data da compra não pode ser no futuro")
+        lido = ler_ou_422(data.chave) if data.chave else None
+        if lido and await nota_ja_lancada(lido["chave"]):
+            raise HTTPException(status_code=409, detail="Essa nota já foi lançada")
+        now = utc_now()
+        doc = {
+            "id": str(uuid.uuid4()), "origem": "compra", "descricao": data.descricao.strip(),
+            "categoria": nota_compra.TIPOS[data.tipo][1], "categoria_compra": data.tipo,
+            "fornecedor": (data.fornecedor or "").strip() or None, "valor_cents": _money_cents(data.valor),
+            "data_competencia": data.data_compra,
+            "data_vencimento": data.data_compra if data.pago else data.data_vencimento,
+            "data_pagamento": data.data_compra if data.pago else None,
+            "forma_pagamento": data.forma_pagamento, "numero_nota": lido["numero_nota"] if lido else None,
+            "observacao": None, "recorrente": None, "is_modelo": False, "cancelada": False, "comprovantes": [],
+            "itens_nota": [i.model_dump() for i in data.itens],
+            "criado_por": who(current_user), "criado_em": now,
+        }
+        if data.pago:
+            doc.update({"pago_por": who(current_user), "pago_em": now})
+        if lido:
+            doc.update({"chave_nota": lido["chave"], "cnpj_fornecedor": lido["cnpj"]})
+        try:
+            await db.expenses.insert_one(dict(doc))
+        except DuplicateKeyError:  # dois aparelhos salvando a mesma nota
+            raise HTTPException(status_code=409, detail="Essa nota já foi lançada")
+        return _expense_out(doc)
+
+    @api_router.get("/finance/purchases")
+    async def list_purchases(mes: Optional[str] = None, skip: int = Query(0, ge=0),
+                             limit: int = Query(50, ge=1, le=PAGE_MAX), current_user: dict = Depends(admin_only)):
+        """Compras do mês: total por categoria simples e as notas, da mais nova para a mais antiga."""
+        month = _month(mes)
+        days = fc.month_days(month)
+        q = {"origem": "compra", "cancelada": False,
+             "data_competencia": {"$gte": days[0].isoformat(), "$lte": days[-1].isoformat()}}
+        por_tipo = {}
+        async for e in db.expenses.find(q, {"_id": 0, "categoria_compra": 1, "valor_cents": 1}):
+            t = por_tipo.setdefault(e.get("categoria_compra") or "outros", {"total": 0, "notas": 0})
+            t["total"] += int(e.get("valor_cents", 0))
+            t["notas"] += 1
+        listing = await page(db.expenses, q, [("data_competencia", -1), ("criado_em", -1)], skip, limit,
+                             lambda e: {**_expense_out(e), "itens": e.get("itens_nota") or []})
+        return {"mes": month, **listing, "valor_total": fc.money(sum(t["total"] for t in por_tipo.values())),
+                "por_tipo": [{"tipo": k, "nome": nota_compra.TIPOS.get(k, ("Outros",))[0], "notas": v["notas"],
+                              "total": fc.money(v["total"])}
+                             for k, v in sorted(por_tipo.items(), key=lambda x: -x[1]["total"])]}
 
     # ================================================================ folha
     async def check_links(data: PayrollIn):
@@ -1015,11 +1134,8 @@ def register_finance_module(api_router, server_module):
                 "por_fornecedor": [{"fornecedor": k, "valor": fc.money(v)}
                                    for k, v in sorted(by_supplier.items(), key=lambda x: -x[1])]}
 
-    @api_router.get("/finance/reports/cmv")
-    async def report_cmv(inicio: str, fim: str, skip: int = Query(0, ge=0),
-                         limit: int = Query(50, ge=1, le=PAGE_MAX), current_user: dict = Depends(admin_only)):
-        """CMV teórico do período: quantidade vendida (inclusive cortesia) x custo atual da ficha (receita)."""
-        a, b = _range(inicio, fim)
+    async def cmv_rows(a: date, b: date):
+        """(linhas por produto, CMV, venda dos produtos, produtos sem ficha), valores em centavos."""
         rows = await product_rows(a, b)
         ids = [r["product_id"] for r in rows.values() if r["product_id"]]
         recipes = {}
@@ -1041,6 +1157,79 @@ def register_finance_module(api_router, server_module):
                         "quantidade_cortesia": r["quantidade_cortesia"], "receita": fc.money(r["receita_cents"]),
                         "custo_unitario": fc.money(unit_cost) if unit_cost is not None else None,
                         "cmv": fc.money(cost) if cost is not None else None, "tem_ficha": recipe is not None})
+        return out, cmv_total, sales_total, missing
+
+    @api_router.get("/finance/reports/result")
+    async def report_result(mes: Optional[str] = None, current_user: dict = Depends(admin_only)):
+        """Está dando lucro? Vendas do mês contra CMV, compras com nota e as contas da casa.
+
+        Mês atual: vendas e compras até hoje, e as contas do mês (aluguel, folha...) na
+        proporção dos dias que já passaram. 10% e taxa de entrega ficam fora da conta.
+        """
+        month = _month(mes)
+        days, hoje = fc.month_days(month), fc.today_local()
+        if days[0] > hoje:
+            raise HTTPException(status_code=422, detail="Esse mês ainda não começou")
+        a, fim_mes = days[0], days[-1]
+        b = min(fim_mes, hoje)
+        cfg = await settings()
+        orders, recs = await load_orders(a, b)
+        vendas = fc.sales_summary(orders, cfg["taxa_plataforma_pct"], recs)
+        linhas, cmv, venda_total, _ = await cmv_rows(a, b)
+        sem_custo = [r for r in linhas if not r["cmv"]]  # sem ficha, ou ficha com custo zerado no estoque
+        com_ficha = venda_total - sum(fc.cents(r["receita"]) for r in sem_custo)
+        por_cat = {}
+        async for e in db.expenses.find(
+                {"is_modelo": {"$ne": True}, "cancelada": {"$ne": True},
+                 "data_competencia": {"$gte": a.isoformat(), "$lte": fim_mes.isoformat()}},
+                {"_id": 0, "categoria": 1, "valor_cents": 1, "data_competencia": 1}):
+            cat = e.get("categoria") or "outros"
+            if cat in ("insumos", "taxas_plataforma") and e["data_competencia"] > b.isoformat():
+                continue
+            por_cat[cat] = por_cat.get(cat, 0) + int(e.get("valor_cents", 0))
+        compras = por_cat.pop("insumos", 0)
+        receita = fc.cents(vendas["total"]["venda_produtos"])
+        # Taxa das plataformas pode estar nas vendas e também lançada como despesa: vale a maior, uma vez só.
+        taxa = max(fc.cents(vendas["total"]["taxa_plataforma"]), por_cat.pop("taxas_plataforma", 0))
+        contas_mes = sum(por_cat.values())
+        contas = round(contas_mes * b.day / len(days))
+        res = fc.month_result(receita, taxa, compras, cmv, com_ficha, venda_total, contas)
+        avisos = []
+        for cat, frase in (("folha", "Folha não foi lançada"), ("aluguel", "Aluguel não foi lançado"),
+                           ("energia", "Energia não foi lançada")):
+            if not por_cat.get(cat):
+                avisos.append(f"{frase} neste mês: o lucro pode estar aparecendo maior do que é.")
+        if not compras:
+            avisos.append("Nenhuma compra de insumo lançada no período: lance as notas para comparar com o CMV.")
+        elif res["lucro_compras_cents"] is None and receita > 0:
+            avisos.append(f"As compras lançadas são menos de {fc.COMPRAS_MINIMAS}% da venda: parece que faltam notas, "
+                          "por isso ainda não entram na resposta.")
+        if sem_custo:
+            avisos.append(f"{len(sem_custo)} produto(s) vendido(s) sem custo na ficha técnica: "
+                          + ("o CMV deles é estimado." if res["cmv_estimado_cents"] is not None
+                             else "ainda não dá para usar o CMV."))
+        if not taxa and any(vendas["por_canal"][c]["pedidos"] for c in fc.PLATFORMS):
+            avisos.append("Houve venda por iFood ou 99 com taxa zero: confira a taxa em Recebíveis.")
+        diferenca = compras - res["cmv_estimado_cents"] if compras and res["cmv_estimado_cents"] is not None else None
+        return {"mes": month, "inicio": a.isoformat(), "fim": b.isoformat(), "mes_fechado": hoje > fim_mes,
+                **{(k[:-6] if k.endswith("_cents") else k):
+                   (fc.money(v) if k.endswith("_cents") and v is not None else v) for k, v in res.items()},
+                "receita": fc.money(receita), "taxa_plataforma": fc.money(taxa), "compras": fc.money(compras),
+                "contas": fc.money(contas), "contas_mes": fc.money(contas_mes),
+                "contas_por_categoria": [{"categoria": k, "total": fc.money(v)}
+                                         for k, v in sorted(por_cat.items(), key=lambda x: -x[1]) if v],
+                "diferenca_compras_cmv": fc.money(diferenca) if diferenca is not None else None,
+                "fora_da_conta": {"taxa_servico": vendas["total"]["taxa_servico"],
+                                  "taxa_entrega": vendas["total"]["taxa_entrega"]},
+                "produtos_sem_custo": sorted(r["produto"] or "?" for r in sem_custo)[:50],
+                "avisos": avisos}
+
+    @api_router.get("/finance/reports/cmv")
+    async def report_cmv(inicio: str, fim: str, skip: int = Query(0, ge=0),
+                         limit: int = Query(50, ge=1, le=PAGE_MAX), current_user: dict = Depends(admin_only)):
+        """CMV teórico do período: quantidade vendida (inclusive cortesia) x custo atual da ficha (receita)."""
+        a, b = _range(inicio, fim)
+        out, cmv_total, sales_total, missing = await cmv_rows(a, b)
         out.sort(key=lambda r: (r["tem_ficha"], -(r["cmv"] or 0)))
         return {"inicio": a.isoformat(), "fim": b.isoformat(), "items": out[skip:skip + limit], "total": len(out),
                 "skip": skip, "limit": limit, "cmv_total": fc.money(cmv_total), "receita_produtos": fc.money(sales_total),

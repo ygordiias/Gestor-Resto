@@ -33,6 +33,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from pymongo.errors import DuplicateKeyError
 
+import estoque_auto
 import kds_batches
 import permissoes
 import kds_cancel
@@ -798,6 +799,12 @@ async def safe_deduct(order: dict, item: dict) -> bool:
     if order.get("is_test"):
         return False  # pedido de teste nunca mexe em estoque nem em CMV
     if item.get("unlinked"):
+        # Sem ligação: baixa pelo nome. A cozinha continua como está; só o estoque é mexido.
+        if await estoque_auto.baixar(item, item["quantity"], order.get("id", "")):
+            item["stock_deducted"] = True
+            item["stock_pending"] = False
+            item.pop("stock_pending_reason", None)
+            return True
         item["stock_pending"] = True
         item["stock_pending_reason"] = "item sem ligação com produto do Gestor"
         return False
@@ -811,6 +818,7 @@ async def safe_deduct(order: dict, item: dict) -> bool:
         item["stock_pending_reason"] = str(detail)[:300]
         item["stock_pending_at"] = _now_iso()
         return False
+    await estoque_auto.baixar(item, item["quantity"], order.get("id", ""))  # adicionais, refri do combo
     item["stock_deducted"] = True
     item.pop("stock_pending_reason", None)
     item["stock_pending"] = False
@@ -1194,7 +1202,7 @@ async def cancel_external(external_id, order_number, reason, origin) -> str:
         elif item.get("stock_deducted"):
             # Não começou: devolve a baixa (se houve alguma).
             try:
-                await S.restore_stock(item["product_id"], item["quantity"], order_code=order["id"])
+                await S.restore_item_stock(item, item["quantity"], order_code=order["id"])
                 item["stock_deducted"] = False
                 restored.append(item["id"])
             except Exception as e:
