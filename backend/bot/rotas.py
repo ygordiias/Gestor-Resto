@@ -24,7 +24,7 @@ import order_numbers
 import promotions
 import site_catalog
 from whatsapp.privacidade import texto_minimo
-from . import cerebro, funcionamento, ia, nomes, telefone as tel
+from . import alta_demanda, cerebro, funcionamento, ia, nomes, telefone as tel
 
 logger = logging.getLogger("bot")
 
@@ -48,6 +48,7 @@ class BotConfig(BaseModel):
     link_loja: Optional[str] = Field(default=None, max_length=300)
     categorias_lanche: List[str] = Field(default_factory=list)
     ia_ativa: bool = False
+    alta_demanda: Optional[bool] = None  # None = não muda
 
 
 async def ler_config(db) -> dict:
@@ -57,7 +58,8 @@ async def ler_config(db) -> dict:
     if marcadas is None:
         marcadas = [c["id"] for c in categorias if _CATEGORIA_LANCHE_PADRAO.search(nomes.normalizar(c.get("name")))]
     return {"link_loja": salvo.get("link_loja") or None, "categorias_lanche": marcadas,
-            "ia_ativa": bool(salvo.get("ia_ativa")), "categorias": categorias,
+            "ia_ativa": bool(salvo.get("ia_ativa")), "alta_demanda": bool(salvo.get("alta_demanda")),
+            "categorias": categorias,
             "padrao": salvo.get("categorias_lanche") is None}
 
 
@@ -146,59 +148,99 @@ async def _primeira_do_dia(db, telefone: Optional[str]) -> bool:
     return True
 
 
-# Status do pedido pelo telefone (5B): só pedidos online do site e do WhatsApp,
-# das últimas 24 h; responde só status e Nº, nunca endereço nem itens.
+# Status do pedido pelo telefone ou pelo número (5B): pedidos online do site, do WhatsApp, do iFood
+# e da 99, das últimas 24 h; responde só status e Nº, nunca endereço nem itens.
 STATUS_TEXTO = {
     "pending": "foi recebido e está aguardando o preparo",
     "preparing": "está em preparo",
+    "out_for_delivery": "já saiu para a entrega",
+    "left_kitchen": "já saiu da nossa cozinha",
     "delivered": "já foi entregue",
     "cancelled": "foi cancelado",
 }
 
 
 def texto_status(pedido: dict) -> str:
-    status = pedido.get("status")
+    status = alta_demanda.etapa(pedido)
     if status == "ready":
         frase = ("está pronto e aguardando a retirada" if pedido.get("delivery_type") == "pickup"
                  else "está pronto e vai sair para a entrega")
     else:
         frase = STATUS_TEXTO.get(status) or "está em andamento"
-    codigo = pedido.get("order_code")
-    numero = pedido.get("order_number")
-    nome = f"Seu pedido {codigo}" if codigo else "Seu pedido"
-    if numero is not None:
-        nome += f" (Nº {numero})"
-    return f"{nome} {frase} 🙏"
+    return f"{alta_demanda.rotulo(pedido)} {frase} 🙏"
 
 
-async def status_do_pedido(db, telefone: Optional[str], agora: Optional[datetime] = None) -> str:
-    if not tel.chave(telefone):
-        return ("Para consultar, preciso que a mensagem venha do WhatsApp usado no pedido 🙏 "
-                "Se preferir, chamo um atendente da casa.")
+async def achar_pedido(db, telefone: Optional[str], codigo: Optional[str] = None,
+                       agora: Optional[datetime] = None) -> Optional[dict]:
+    """Pedido online das últimas 24 h: pelo número que o cliente escreveu; sem ele, pelo telefone.
+
+    Com vários do mesmo telefone, vale o que ainda está em andamento e, entre eles, o mais novo.
+    """
     agora = agora or datetime.now(timezone.utc)
     desde = (agora - timedelta(hours=24)).isoformat()
     candidatos = await db.orders.find(
-        {"source": "online", "origin": {"$in": ["web", "whatsapp"]}, "created_at": {"$gte": desde}},
-        {"_id": 0, "customer_phone": 1, "status": 1, "order_code": 1, "order_number": 1,
-         "delivery_type": 1, "created_at": 1}).to_list(None)
-    meus = [p for p in candidatos if tel.mesmo_telefone(p.get("customer_phone"), telefone)]
-    if not meus:
+        {"source": "online", "origin": {"$in": ["web", "whatsapp", "nostfood"]}, "created_at": {"$gte": desde},
+         "is_test": {"$ne": True}},
+        {"_id": 0, "id": 1, "source": 1, "origin": 1, "customer_phone": 1, "status": 1, "is_closed": 1, "order_code": 1,
+         "order_number": 1, "delivery_type": 1, "created_at": 1, "items.status": 1, "items.counter_item": 1,
+         "delivery_out_at": 1, "delivery_cash": 1, "external_source": 1, "external_display_code": 1,
+         "external_origin_platform": 1, "nostfood_status": 1}).to_list(None)
+    meus = [p for p in candidatos if codigo and codigo in (p.get("order_code"), str(p.get("external_display_code") or ""))]
+    if not meus and tel.chave(telefone):
+        meus = [p for p in candidatos if tel.mesmo_telefone(p.get("customer_phone"), telefone)]
+    return max(meus, default=None, key=lambda p: (
+        alta_demanda.etapa(p) not in ("delivered", "cancelled", "left_kitchen"), str(p.get("created_at") or "")))
+
+
+async def status_do_pedido(db, telefone: Optional[str], agora: Optional[datetime] = None,
+                           codigo: Optional[str] = None) -> str:
+    if not tel.chave(telefone) and not codigo:
+        return ("Para consultar, preciso que a mensagem venha do WhatsApp usado no pedido 🙏 "
+                "Se preferir, chamo um atendente da casa.")
+    pedido = await achar_pedido(db, telefone, codigo, agora)
+    if not pedido:
         return ("Não encontrei pedido feito com este número nas últimas 24 horas 🙏 "
-                "Se foi por outro número, me passe o código do pedido que eu chamo um atendente.")
-    return texto_status(max(meus, key=lambda p: str(p.get("created_at") or "")))
+                "Se foi por outro telefone, me mande o *número do pedido* ou escreva *atendente*.")
+    return texto_status(pedido)
 
 
-async def atender(db, mensagem: str, cliente: Optional[dict] = None) -> dict:
-    """Ponto de entrada do bot (a rota de teste hoje; o WhatsApp na 5B)."""
+async def atender(db, mensagem: str, cliente: Optional[dict] = None, consultas: Optional[dict] = None) -> dict:
+    """Ponto de entrada do bot (tela de teste e WhatsApp).
+
+    `consultas`: {"pedido_id", "vezes"} da conversa, para o modo alta demanda variar o texto e
+    chamar a equipe. A resposta traz `consulta` {pedido_id, vezes, avisar} quando falou de um pedido.
+    """
     config = await ler_config(db)
+    telefone = (cliente or {}).get("telefone")
+    codigo = alta_demanda.codigo_na_frase(mensagem)
     ctx = await carregar_contexto(db, config)
-    saudar = await _primeira_do_dia(db, (cliente or {}).get("telefone"))
+    saudar = await _primeira_do_dia(db, telefone)
     resposta = cerebro.responder(mensagem, ctx, cliente, saudar)
     resposta["ia"] = False
-    if resposta["intencao"] == "status_pedido":
-        resposta["texto"] = await status_do_pedido(db, (cliente or {}).get("telefone"))
-        if saudar:
-            resposta["texto"] = f"{cerebro._saudacao_texto(cliente)} {resposta['texto']}"
+    saudacao = f"{cerebro._saudacao_texto(cliente)} " if saudar else ""
+
+    if config["alta_demanda"]:
+        sobre_pedido = alta_demanda.fala_do_pedido(mensagem)
+        pedido = None
+        if sobre_pedido or alta_demanda.pergunta_de_tempo(mensagem):
+            pedido = await achar_pedido(db, telefone, codigo)
+            # "quanto tempo demora?" de quem não tem pedido em andamento é pergunta de entrega.
+            sobre_pedido = sobre_pedido or bool(pedido and alta_demanda.etapa(pedido) in alta_demanda.ESPERANDO)
+        if sobre_pedido:
+            pedido_id = (pedido or {}).get("id")
+            antes = consultas or {}
+            vezes = (antes.get("vezes") or 0) + 1 if antes and antes.get("pedido_id") == pedido_id else 1
+            pronta = alta_demanda.responder(pedido, vezes)
+            resposta.update(texto=f"{saudacao}{pronta['texto']}", intencao="status_pedido", lanche=None,
+                            encaminhar_humano=pronta["humano"],
+                            consulta={"pedido_id": pedido_id, "vezes": vezes, "avisar": pronta["avisar"]})
+            return resposta
+        if resposta["intencao"] in ("pedido", "entrega") and ctx.aberto is not False:
+            resposta["texto"] += alta_demanda.MOVIMENTO
+    if resposta["intencao"] == "status_pedido" or (
+            resposta["intencao"] == "fora_do_escopo" and alta_demanda.so_o_codigo(mensagem)):
+        resposta["intencao"] = "status_pedido"
+        resposta["texto"] = f"{saudacao}{await status_do_pedido(db, telefone, codigo=codigo)}"
     if resposta["intencao"] == "fora_do_escopo":
         texto = await ia.responder(texto_minimo(mensagem), ctx, config["ia_ativa"])
         if texto:
@@ -245,7 +287,8 @@ def register_bot_routes(api_router, get_db, require_role, UserRole):
             raise HTTPException(status_code=422, detail="Categoria não encontrada")
         await db.settings.update_one({"_id": CONFIG_ID}, {"$set": {
             "link_loja": link, "categorias_lanche": list(dict.fromkeys(data.categorias_lanche)),
-            "ia_ativa": data.ia_ativa, "updated_at": datetime.now(timezone.utc).isoformat(),
+            "ia_ativa": data.ia_ativa,
+            **({} if data.alta_demanda is None else {"alta_demanda": data.alta_demanda}), "updated_at": datetime.now(timezone.utc).isoformat(),
             "updated_by": current_user.get("name")}}, upsert=True)
         return await bot_ler_config(current_user)
 
