@@ -37,6 +37,7 @@ import order_billing as billing
 import taxa_servico
 import gaveta
 import andamento
+import fechamento
 import avisos_pedido
 import bebidas_caixa
 import cobranca
@@ -1766,7 +1767,9 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    
+    if order.get("is_closed"):  # tela da cozinha atrasada: não desfaz o "entregue" do fechamento
+        raise HTTPException(status_code=409, detail=fechamento.ja_fechado(order))
+
     etapa_antes = andamento.etapa(order)
     target_item = None
     previous_status = None
@@ -1792,7 +1795,9 @@ async def update_item_status(order_id: str, item_id: str, status_data: dict):
             await deduct_item_stock(target_item, target_item["quantity"])
             target_item["stock_deducted"] = True
     
-    await db.orders.update_one({"id": order_id}, {"$set": {"items": order["items"]}})
+    saved = await db.orders.update_one({"id": order_id, "is_closed": {"$ne": True}}, {"$set": {"items": order["items"]}})
+    if saved.matched_count != 1:  # o caixa fechou no meio
+        raise await _recusa_de_fechamento(order_id, BILLING_CONFLICT)
     await nostfood.on_item_status_changed(order_id, new_status)
     
     # Emit updates
@@ -1917,7 +1922,7 @@ async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(g
     if not order:
         raise HTTPException(status_code=404, detail="Comanda não encontrada")
     if order.get("is_closed"):
-        raise HTTPException(status_code=400, detail="Comanda já fechada")
+        raise HTTPException(status_code=400, detail=fechamento.ja_fechado(order))
     if order.get("status") == OrderStatus.CANCELLED.value:
         raise HTTPException(status_code=400, detail="Comanda já cancelada")
     _refuse_if_partially_paid(order, "cancelar a comanda")
@@ -1943,7 +1948,7 @@ async def cancel_order(order_id: str, data: dict, current_user: dict = Depends(g
         }, "$inc": {"billing_version": 1}}
     )
     if saved.matched_count != 1:
-        raise HTTPException(status_code=409, detail=BILLING_CONFLICT)
+        raise await _recusa_de_fechamento(order_id, BILLING_CONFLICT)
     if change_movement:
         await db.cash_movements.insert_one(change_movement)
     # Libera a mesa
@@ -1988,10 +1993,53 @@ async def _authorize_admin(current_user: dict, data: dict, what: str) -> dict:
     return await autorizacao.autorizar(current_user, data, what)
 
 
+async def _recusa_de_fechamento(order_id: str, se_aberto: str, esperar: bool = False) -> HTTPException:
+    """409 de quem perdeu a corrida: diz quem fechou e a que horas; se o pedido segue aberto, `se_aberto`.
+
+    esperar=True: o MongoDB recusou porque outra transação está gravando o pedido agora. Espera ela
+    terminar (até 1 s) para poder dizer o nome."""
+    for tentativa in range(10 if esperar else 1):
+        if tentativa:
+            await asyncio.sleep(0.1)
+        atual = await db.orders.find_one({"id": order_id}, {"_id": 0}) or {}
+        if atual.get("is_closed"):
+            return HTTPException(status_code=409, detail=fechamento.ja_fechado(atual))
+    return HTTPException(status_code=409, detail=se_aberto)
+
+
+async def _baixar_estoque_do_fechado(order: dict) -> None:
+    """Baixa o que ainda não baixou de um pedido que ACABOU de ser fechado por esta requisição.
+
+    Só quem ganhou o fechamento chega aqui, então dois caixas não baixam em dobro. O pedido já está
+    fechado: falha de um item fica registrada e não derruba a resposta."""
+    changed = False
+    for item in order.get("items", []):
+        if item.get("status") == "cancelled" or item.get("stock_deducted"):
+            continue
+        if nostfood.is_nostfood(order):
+            await nostfood.safe_deduct(order, item)  # falha vira pendência do item
+            changed = True
+            continue
+        try:
+            await deduct_item_stock(item, item["quantity"], order_code=order.get("id", ""))
+            item["stock_deducted"] = True
+            changed = True
+        except Exception as e:  # noqa: BLE001
+            logger.exception(f"[fechamento] Baixa falhou para {item.get('product_name')}")
+            await record_stock_failure(
+                "erro_inesperado", item.get("product_id"),
+                f"{item.get('product_name') or 'item'}: baixa não executada ({type(e).__name__}); item ficou sem baixa",
+                order.get("id", ""))
+    if changed:
+        await db.orders.update_one({"id": order["id"]}, {"$set": {"items": order["items"]}})
+
+
 async def _load_open_order(order_id: str) -> dict:
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Comanda não encontrada")
+    if order.get("is_closed"):
+        raise HTTPException(status_code=400, detail=fechamento.ja_fechado(order))
     try:
         billing.ensure_editable(order)
         troco_delivery.checar_mudanca(order)
@@ -2202,6 +2250,8 @@ async def dispatch_delivery_cash(order_id: str, current_user: dict = Depends(get
 
 async def _dispatch_without_change(order: dict, current_user: dict) -> dict:
     """Saída de entrega que não leva troco (cartão, voucher, Pix)."""
+    if order.get("is_closed"):
+        raise HTTPException(status_code=409, detail=fechamento.ja_fechado(order))
     if order.get("is_closed") or order.get("status") == "cancelled":
         raise HTTPException(status_code=409, detail="Pedido já finalizado ou cancelado")
     saved = await db.orders.update_one(
@@ -2219,7 +2269,7 @@ async def _return_without_change(order: dict, data: dict, current_user: dict) ->
     `method` só é preciso quando o motoboy recebeu de outra forma (ou no "cartão" antigo do site,
     que não diz se é crédito ou débito). O valor nunca vem da tela."""
     if order.get("is_closed"):
-        raise HTTPException(status_code=409, detail="Pedido já finalizado")
+        raise HTTPException(status_code=409, detail=fechamento.ja_fechado(order))
     if not order.get("delivery_out_at"):
         raise HTTPException(status_code=409, detail="Registre primeiro a saída para entrega")
     falta = billing.remaining_cents(order)
@@ -2240,6 +2290,8 @@ async def confirm_delivery_cash_return(order_id: str, data: Optional[dict] = Non
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
     if andamento.do_site(order) and andamento.e_entrega(order) and order.get("payment_method") != "cash":
         return await _return_without_change(order, data, current_user)
+    if order.get("is_closed"):
+        raise HTTPException(status_code=409, detail=fechamento.ja_fechado(order))
     try:
         troco_delivery.checar_volta(order)
     except troco_delivery.TrocoError as exc:
@@ -2249,25 +2301,22 @@ async def confirm_delivery_cash_return(order_id: str, data: Optional[dict] = Non
         raise HTTPException(status_code=409, detail="Abra o caixa para receber o dinheiro do motoboy")
     recebido = troco_delivery.recebido_centavos(order)
     now_iso = datetime.now(timezone.utc).isoformat()
-    for item in order.get("items", []):
-        if item.get("status") == "cancelled" or item.get("stock_deducted"):
-            continue
-        await deduct_item_stock(item, item["quantity"], order_code=order_id)  # com as escolhas (batata, refri)
-        item["stock_deducted"] = True
     dc = {**order["delivery_cash"], "status": "returned", "returned_at": now_iso,
           "returned_by_id": current_user.get("id"), "returned_by_name": current_user.get("name"),
           "return_register_id": register["id"], "received_amount": recebido / 100}
     saved = await db.orders.update_one(
         {"id": order_id, "is_closed": False},
-        {"$set": {"items": order.get("items", []), "delivery_cash": dc, "is_closed": True, "closed_at": now_iso,
+        {"$set": {"items": fechamento.entregar_itens(order.get("items", [])), "delivery_cash": dc,
+                  "is_closed": True, "closed_at": now_iso, **fechamento.por(current_user),
                   "status": OrderStatus.DELIVERED.value, "payment_status": "paid",
                   "settlement_status": nostfood.PAID_AT_REGISTER}})
     if saved.modified_count != 1:
-        raise HTTPException(status_code=409, detail="Pedido já foi finalizado")
+        raise await _recusa_de_fechamento(order_id, "O pedido mudou. Confira e tente de novo")
     pay = Payment(order_id=order_id, amount=recebido / 100, method="cash").model_dump()
     pay.update({"created_at": now_iso, "created_by_id": current_user["id"], "created_by_name": current_user.get("name"),
                 "register_id": register["id"], "kind": "delivery_return"})
     await db.payments.insert_one(pay)
+    await _baixar_estoque_do_fechado(order)
     updated = await db.orders.find_one({"id": order_id}, {"_id": 0})
     await emit_staff("order_closed", {"order_id": order_id})
     return updated
@@ -2855,7 +2904,7 @@ async def complete_online_order(
     if not order:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
     if order.get("is_closed"):
-        raise HTTPException(status_code=409, detail="Pedido já finalizado")
+        raise HTTPException(status_code=409, detail=fechamento.ja_fechado(order))
     if order.get("source") != "online":
         raise HTTPException(status_code=400, detail="Use o fechamento normal para pedidos presenciais")
     if order.get("status") == "cancelled" or order.get("is_comp"):
@@ -2871,22 +2920,14 @@ async def complete_online_order(
     if existing:
         raise HTTPException(status_code=409, detail="Pedido já possui pagamentos; confira antes de finalizar")
 
-    for item in order.get("items", []):
-        if item.get("status") == "cancelled" or item.get("stock_deducted"):
-            continue
-        if nostfood.is_nostfood(order):
-            await nostfood.safe_deduct(order, item)  # falha vira pendência, não trava o caixa
-            continue
-        await deduct_item_stock(item, item["quantity"], order_code=order_id)
-        item["stock_deducted"] = True
-
     closed_at = datetime.now(timezone.utc).isoformat()
     result = await db.orders.update_one(
         {"id": order_id, "is_closed": False},
         {"$set": {
-            "items": order.get("items", []),
+            "items": fechamento.entregar_itens(order.get("items", [])),
             "is_closed": True,
             "closed_at": closed_at,
+            **fechamento.por(current_user),
             "status": OrderStatus.DELIVERED.value,
             "settlement_status": "pending_platform",
             "settlement_gross": order.get("total", 0),
@@ -2895,7 +2936,8 @@ async def complete_online_order(
         }}
     )
     if result.modified_count != 1:
-        raise HTTPException(status_code=409, detail="Pedido já foi finalizado")
+        raise await _recusa_de_fechamento(order_id, "O pedido mudou. Confira e tente de novo")
+    await _baixar_estoque_do_fechado(order)
     await emit_staff("order_closed", {"order_id": order_id})
     return {
         "message": "Pedido online finalizado; aguardando repasse da plataforma",
@@ -2973,6 +3015,10 @@ def _is_write_conflict(exc: Exception) -> bool:
     return getattr(exc, "code", None) == 112 or bool(has_label and has_label("TransientTransactionError"))
 
 
+FECHAMENTO_MUDOU = ("Pedido já está fechado ou mudou (item, desconto ou pagamento parcial) "
+                    "depois que a tela carregou. Confira e tente de novo.")
+
+
 class _OrderAlreadyClosed(Exception):
     pass
 
@@ -2989,7 +3035,7 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     if order.get("is_closed"):
-        raise HTTPException(status_code=409, detail="Pedido já está fechado")
+        raise HTTPException(status_code=409, detail=fechamento.ja_fechado(order))
     collect_on_delivery = nostfood.is_to_collect(order)
     own_site = nostfood.is_own_site(order)
     if order.get("source") == "online" and not collect_on_delivery and not own_site:
@@ -3026,7 +3072,8 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
         "is_closed": True,
         "closed_at": closed_at,
         "status": OrderStatus.DELIVERED.value,
-        "closed_by_id": current_user["id"],
+        **fechamento.por(current_user),
+        "items": fechamento.entregar_itens(order.get("items", [])),
     }
     if own_site and not is_comp:
         close_set.update({"payment_status": "paid", "settlement_status": nostfood.PAID_AT_REGISTER})
@@ -3092,11 +3139,10 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
                         session=session,
                     )
     except _OrderAlreadyClosed:
-        raise HTTPException(
-            status_code=409,
-            detail="Pedido já está fechado ou mudou (item, desconto ou pagamento parcial) "
-                   "depois que a tela carregou. Confira e tente de novo.")
+        raise await _recusa_de_fechamento(order_id, FECHAMENTO_MUDOU)
     except PyMongoError as exc:
+        if _is_write_conflict(exc):  # outro caixa está fechando este pedido agora; nada foi gravado aqui
+            raise await _recusa_de_fechamento(order_id, FECHAMENTO_MUDOU, esperar=True)
         if _transaction_unsupported(exc):
             logger.error("[close_order] banco sem suporte a transação (%s); nada foi gravado", type(exc).__name__)
             raise HTTPException(
@@ -3110,27 +3156,7 @@ async def close_order(order_id: str, payment_data: dict, current_user: dict = De
     # Baixa automática de estoque dos itens ainda não deduzidos. Só quem fechou
     # a comanda chega aqui, então não há baixa em dobro por duplo clique.
     # Cortesia TAMBEM consome estoque (mesmo com preco zero).
-    changed = False
-    for item in order.get("items", []):
-        if item.get("status") == "cancelled":
-            continue
-        if not item.get("stock_deducted"):
-            if collect_on_delivery:
-                await nostfood.safe_deduct(order, item)  # falha vira pendência do item
-                changed = True
-                continue
-            try:
-                await deduct_item_stock(item, item["quantity"], order_code=order.get("id", ""))
-                item["stock_deducted"] = True
-                changed = True
-            except Exception as e:  # noqa: BLE001 - a comanda já está fechada; a falha fica registrada
-                logger.exception(f"[close_order] Baixa falhou para {item.get('product_name')}")
-                await record_stock_failure(
-                    "erro_inesperado", item.get("product_id"),
-                    f"{item.get('product_name') or 'item'}: baixa não executada ({type(e).__name__}); item ficou sem baixa",
-                    order.get("id", ""))
-    if changed:
-        await db.orders.update_one({"id": order_id}, {"$set": {"items": order["items"]}})
+    await _baixar_estoque_do_fechado(order)
 
     # Update table
     await release_physical_tab(order)
@@ -3225,7 +3251,7 @@ async def quick_cancel_order(order_id: str, data: dict, current_user: dict = Dep
     if not order:
         raise HTTPException(status_code=404, detail="Pedido não encontrado")
     if order.get("is_closed"):
-        raise HTTPException(status_code=400, detail="Pedido já está fechado")
+        raise HTTPException(status_code=400, detail=fechamento.ja_fechado(order))
     _refuse_if_partially_paid(order, "cancelar o pedido")
     _refuse_if_change_is_out(order)
 
@@ -3246,8 +3272,8 @@ async def quick_cancel_order(order_id: str, data: dict, current_user: dict = Dep
         cancelled_items.append(item)
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    await db.orders.update_one(
-        {"id": order_id},
+    saved = await db.orders.update_one(
+        {"id": order_id, "is_closed": False},
         {"$set": {
             "items": cancelled_items,
             "status": "cancelled",
@@ -3261,6 +3287,8 @@ async def quick_cancel_order(order_id: str, data: dict, current_user: dict = Dep
             **kds_cancel.order_cancel_fields({"items": cancelled_items}),
         }}
     )
+    if saved.matched_count != 1:
+        raise await _recusa_de_fechamento(order_id, BILLING_CONFLICT)
 
     # Liberar mesa
     await release_physical_tab(order)
@@ -6775,6 +6803,10 @@ register_finance_routes(api_router, lambda: db, require_role, UserRole, _authori
 
 # Baixa automática das vendas e entrada por nota ou voz (estoque_auto.py)
 estoque_auto.register(api_router, sys.modules[__name__])
+
+# Histórico de pedidos fechados, só leitura (historico_pedidos.py)
+import historico_pedidos
+historico_pedidos.register(api_router, sys.modules[__name__])
 
 # Financeiro (despesas, folha, recebíveis, projeção): rotas em /api/finance/*
 from finance_module import register_finance_module

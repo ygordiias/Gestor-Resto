@@ -59,6 +59,9 @@ Fonte: `server.py` (`close_order`, `_validate_close_payments`).
 - **Com pagamento parcial, o fechamento cobra só o que falta** (`total − paid_amount`) e só esse restante soma no `total_sales`. Comanda já zerada fecha sem pagamento novo.
 - **O pagamento que fecha entra no pedido igual aos parciais**: soma em `paid_amount` e vai para `partial_payments` com `kind = "final"` (forma, valor já sem o troco, troco, autor, horário e `register_id`). Pedido fechado fica com Falta pagar = 0. Vale para mesa, comanda física e NostFood "Receber na entrega" (mesmo fechamento). Cortesia/permuta fechada não é pagamento e não mexe em `paid_amount`.
 - O fechamento é condicionado à `billing_version` lida: se entrou item, desconto, cortesia ou pagamento parcial depois que a tela carregou, devolve 409 e não grava nada.
+- Todo fechamento grava `closed_by_id` e `closed_by_name`. Quem tenta de novo recebe "Já fechado por <nome> às HH:MM" (`backend/fechamento.py`), e o estoque só baixa para quem ganhou o fechamento.
+- **Fechar entrega os itens:** os que não estavam cancelados viram `delivered`, e o status que a cozinha tinha deixado fica em `status_before_close`. `ready_at` não é inventado. Pedido fechado não aceita mais mudança de status pela cozinha (409).
+- **Histórico de pedidos** (`backend/historico_pedidos.py`): consulta dos fechados, sem editar nem reabrir. Telefone e endereço de pedido online somem depois de 90 dias.
 - Cada pagamento grava `register_id` do caixa aberto, quem lançou e `kind` (`final` no fechamento, `partial` no pagamento parcial).
 - Depois de confirmado: baixa de estoque dos itens que ainda não tiveram baixa (cortesia também), libera a comanda e a mesa e avisa as telas.
 

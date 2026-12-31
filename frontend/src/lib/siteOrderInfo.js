@@ -1,7 +1,7 @@
 // Entrega, pagamento e troco do pedido feito no site: as mesmas linhas no caixa e na comanda impressa.
 import { formatarTelefone } from './telefone';
 
-const PAGAMENTO = { pix: 'Pix', card: 'Cartão', cash: 'Dinheiro', credit: 'Crédito', debit: 'Débito', voucher: 'Voucher', pix_online: 'Pix online' };
+export const PAGAMENTO = { pix: 'Pix', card: 'Cartão', cash: 'Dinheiro', credit: 'Crédito', debit: 'Débito', voucher: 'Voucher', pix_online: 'Pix online' };
 const reais = (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`;
 
 export function siteOrderLines(order) {

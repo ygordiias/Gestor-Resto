@@ -158,6 +158,8 @@ Todas pedem o código `financeiro`.
 
 | Método | Rota | Permissão | Descrição |
 |---|---|---|---|
+| GET | `/api/order-history` | caixa | Pedidos fechados, 50 por página, só leitura. Filtros: `start` e `end` (dia de operação; padrão hoje e ontem), `kind` (`entrega`, `retirada`, `salao`), `origin` (`site`, `salao`, `99`, `ifood`, `nostfood`, `outros`), `q` (código, nome, telefone ou rua; ignora as datas) e `page` |
+| GET | `/api/order-history/{order_id}` | caixa | Um pedido fechado: endereço em partes, pagamentos e quem fez cada passo. Pedido aberto dá 404 |
 | GET | `/api/orders` | admin | Lista com filtros `status` e `is_closed` |
 | GET | `/api/orders/open` | equipe | Todos os pedidos abertos (sem limite), do mais antigo para o mais novo. Pedido do site traz `pick_drinks` ("PEGAR BEBIDAS: …" ou null): bebidas simples que o caixa põe na embalagem |
 | GET | `/api/orders/table/{table_id}` | equipe | Pedido aberto da mesa |

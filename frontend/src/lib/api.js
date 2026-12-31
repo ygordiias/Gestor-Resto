@@ -323,6 +323,9 @@ export const ordersAPI = {
     }
   },
   get: (id) => api.get(`/orders/${id}`),
+  // Histórico: pedidos fechados, só leitura.
+  history: (params) => api.get('/order-history', { params }),
+  historyDetail: (id) => api.get(`/order-history/${id}`),
   // Observação nova para o KDS (qualquer pedido): pedido inteiro ou um item.
   addObservation: (orderId, text, itemId = null) =>
     api.post(`/orders/${orderId}/observacao`, itemId ? { text, item_id: itemId } : { text }),

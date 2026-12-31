@@ -25,7 +25,6 @@ import {
   PartialPaymentDialog,
   PartialPaymentsList,
   isSalonBilling,
-  preBillLineExtras,
 } from '../components/CashierBilling';
 import { AutorizacaoDialog, useAutorizacao } from '../components/Autorizacao';
 import { orderSummary } from '../lib/billing';
@@ -63,10 +62,11 @@ import {
   owesCash,
 } from '../components/OnlineOrderBadge';
 import { useAuth } from '../contexts/AuthContext';
+import { escapeReceipt, printPreBill } from '../lib/impressao';
 import { tem } from '../lib/permissoes';
 import { OrderHeader } from '../components/OrderHeader';
 import { orderTitle } from '../lib/orderIdentity';
-import { itemOptionLines, nomeDoItem } from '../lib/itemOptions';
+import { nomeDoItem } from '../lib/itemOptions';
 import ItemOptions from '../components/ItemOptions';
 import {
   CreditCard,
@@ -94,278 +94,6 @@ const initialMethod = (order) => {
   if (!isSiteOrder(order)) return 'cash';
   return PAYMENT_METHODS.some((m) => m.value === order.payment_method) ? order.payment_method : '';
 };
-// ======================================================
-// GESTOR RESTO - IMPRESSAO TERMICA
-// Etapa 1: pre-conta nao fiscal
-// Compatível com Chrome / Windows 11
-// Bobinas de 58 mm e 80 mm
-// ======================================================
-
-const escapeReceipt = (value) =>
-  String(value ?? '').replace(/[&<>"']/g, (ch) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  }[ch]));
-
-function printPreBill(order, paperWidth = '80') {
-  if (!order) return;
-
-  const width = paperWidth === '58' ? '58mm' : '80mm';
-
-  const receiptWindow = window.open(
-    '',
-    '_blank',
-    'width=450,height=650'
-  );
-
-  if (!receiptWindow) {
-    toast.error(
-      'O Chrome bloqueou a impressão. Permita pop-ups para este site.'
-    );
-    return;
-  }
-
-  // Mesmo número dos cards e do KDS (lib/orderIdentity.js).
-  const identifier = orderTitle(order);
-
-  const items = (order.items || []).filter(
-    (item) => item.status !== 'cancelled'
-  );
-
-  // Observações novas (KDS): as de um item saem embaixo dele; as do pedido
-  // inteiro (ou de item que não aparece aqui) saem num bloco próprio.
-  const observations = order.observations || [];
-  const printedIds = new Set(items.map(item => item.id));
-  const observationLine = (obs) => {
-    const when = obs.created_at
-      ? new Date(obs.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-      : '';
-    const who = [obs.author_name, when].filter(Boolean).join(', ');
-    return `${escapeReceipt(obs.text)}${who ? ` (${escapeReceipt(who)})` : ''}`;
-  };
-  const itemObservations = (item) => observations
-    .filter(obs => obs.item_id === item.id)
-    .map(obs => `<tr><td colspan="2" class="note">Observação: ${observationLine(obs)}</td></tr>`)
-    .join('');
-  const orderObservations = observations.filter(obs => !obs.item_id || !printedIds.has(obs.item_id));
-  const orderObservationsHtml = orderObservations.length
-    ? `<div class="line"></div><p><strong>OBSERVAÇÕES</strong></p>${orderObservations
-      .map(obs => `<div class="note">${obs.item_name ? `${escapeReceipt(obs.item_name)}: ` : ''}${observationLine(obs)}</div>`)
-      .join('')}`
-    : '';
-
-  const rows = items.map((item) => `
-    <tr>
-      <td>
-        ${escapeReceipt(item.quantity)}x
-        ${escapeReceipt(itemDisplayName(item))}
-      </td>
-      <td class="right">
-        ${escapeReceipt(
-          formatCurrency(
-            Number(item.unit_price || 0) *
-            Number(item.quantity || 0)
-          )
-        )}
-      </td>
-    </tr>
-    ${preBillLineExtras(item, escapeReceipt)}
-    ${itemOptionLines(item)
-      .map(line => `<tr><td colspan="2" class="note">${escapeReceipt(line)}</td></tr>`)
-      .join('')}
-    ${
-      item.notes
-        ? `<tr>
-            <td colspan="2" class="note">
-              Obs.: ${escapeReceipt(item.notes)}
-            </td>
-          </tr>`
-        : ''
-    }
-    ${itemObservations(item)}
-  `).join('');
-
-  // Promoções, descontos e cortesias saem separados (já estão fora do subtotal).
-  const summary = orderSummary(order);
-  const summaryRow = (label, value) => `
-          <tr>
-            <td>${escapeReceipt(label)}</td>
-            <td class="right">${escapeReceipt(formatCurrency(value))}</td>
-          </tr>`;
-  const adjustmentsHtml = [
-    summary.promo > 0 ? summaryRow('Promoções concedidas', summary.promo) : '',
-    summary.discount > 0 ? summaryRow('Descontos concedidos', summary.discount) : '',
-    summary.courtesy > 0 ? summaryRow('Cortesias', summary.courtesy) : '',
-  ].join('');
-  const paidHtml = summary.paid > 0 ? `
-        <table>
-          ${summaryRow('Pago', summary.paid)}
-          <tr><td><strong>FALTA PAGAR</strong></td>
-            <td class="right"><strong>${escapeReceipt(formatCurrency(summary.remaining))}</strong></td></tr>
-        </table>
-        <div class="line"></div>` : '';
-
-  // Pedido do site: entrega, endereço, pagamento e troco.
-  const siteHtml = siteOrderLines(order)
-    .map((line) => (line === order.pick_drinks
-      ? `<div style="border:2px solid #000;padding:4px;margin:4px 0;font-size:15px;font-weight:bold">${escapeReceipt(line)}</div>`
-      : `<div>${escapeReceipt(line)}</div>`)).join('');
-
-  const html = `
-    <!doctype html>
-    <html lang="pt-BR">
-      <head>
-        <meta charset="utf-8" />
-        <title>Pré-conta - ${escapeReceipt(identifier)}</title>
-
-        <style>
-          @page {
-            size: ${width} auto;
-            margin: 2mm;
-          }
-
-          * {
-            box-sizing: border-box;
-          }
-
-          body {
-            font-family: monospace;
-            font-size: 12px;
-            width: ${width};
-            max-width: 100%;
-            margin: 0 auto;
-            padding: 3mm;
-            color: #000;
-          }
-
-          h1, h2, p {
-            text-align: center;
-            margin: 3px 0;
-          }
-
-          h1 {
-            font-size: 16px;
-          }
-
-          h2 {
-            font-size: 12px;
-          }
-
-          .line {
-            border-top: 1px dashed #000;
-            margin: 8px 0;
-          }
-
-          table {
-            width: 100%;
-            border-collapse: collapse;
-          }
-
-          td {
-            vertical-align: top;
-            padding: 3px 0;
-          }
-
-          .right {
-            text-align: right;
-            white-space: nowrap;
-          }
-
-          .note {
-            font-size: 10px;
-          }
-
-          .total {
-            font-size: 15px;
-            font-weight: bold;
-            display: flex;
-            justify-content: space-between;
-          }
-
-          @media print {
-            body {
-              width: auto;
-              padding: 0;
-            }
-          }
-        </style>
-      </head>
-
-      <body>
-        <h1>EMAÚS</h1>
-        <h2>HAMBURGUERIA & RESTAURANTE</h2>
-
-        <p>PRÉ-CONTA - NÃO FISCAL</p>
-
-        <div class="line"></div>
-
-        <p>${escapeReceipt(identifier)}</p>
-        <p>${escapeReceipt(new Date().toLocaleString('pt-BR'))}</p>
-
-        <div class="line"></div>
-        ${siteHtml ? `${siteHtml}<div class="line"></div>` : ''}
-
-        <table>
-          ${rows}
-        </table>
-        ${orderObservationsHtml}
-
-        <div class="line"></div>
-
-        <table>
-          ${adjustmentsHtml}
-          <tr>
-            <td>Subtotal</td>
-            <td class="right">
-              ${escapeReceipt(
-                formatCurrency(order.subtotal ?? order.total)
-              )}
-            </td>
-          </tr>
-
-          <tr>
-            <td>Serviço</td>
-            <td class="right">
-              ${escapeReceipt(
-                formatCurrency(order.service_fee ?? 0)
-              )}
-            </td>
-          </tr>
-          ${order.origin === 'web' && order.delivery_fee > 0 ? summaryRow('Taxa de entrega', order.delivery_fee) : ''}
-        </table>
-
-        <div class="line"></div>
-
-        <div class="total">
-          <span>TOTAL</span>
-          <span>
-            ${escapeReceipt(formatCurrency(order.total))}
-          </span>
-        </div>
-
-        <div class="line"></div>
-        ${paidHtml}
-
-        <p>Documento não fiscal.</p>
-        <p>Pagamento não confirmado.</p>
-
-        <script>
-          window.addEventListener('load', () => {
-            window.focus();
-            window.print();
-          });
-        </script>
-      </body>
-    </html>
-  `;
-
-  receiptWindow.document.open();
-  receiptWindow.document.write(html);
-  receiptWindow.document.close();
-}
 // Impressão térmica da prévia do fechamento
 function printCashPreview(report, paperWidth, receiptWindow) {
   const width = paperWidth === '58' ? '58mm' : '80mm';
@@ -1146,6 +874,7 @@ export default function CashierPage() {
 
   } catch (error) {
     toast.error(error.message || 'Erro ao finalizar pedido online');
+    await fetchData(); // outro caixa pode ter fechado: tira o card da tela
   } finally {
     setClosingOrder(false);
   }
@@ -1551,7 +1280,7 @@ export default function CashierPage() {
                         <CardContent className="p-3 sm:p-4">
                           <div className="flex justify-between items-start mb-2 gap-2">
                             <div className="min-w-0 space-y-1">
-                              <OrderHeader order={order} size="sm" />
+                              <OrderHeader order={order} size="sm" codigoGrande />
                               {isOnlineOrder(order) && <OnlineOrderBadge order={order} showCode={false} />}
                             </div>
                             <span className="text-xs text-muted-foreground shrink-0">
@@ -1620,6 +1349,11 @@ export default function CashierPage() {
                 <CardHeader className="pb-2">
                   <div className="flex justify-between items-center gap-2">
                     <CardTitle className="font-heading text-lg">
+                      {selectedOrder.order_code && (
+                        <span className="block font-sans text-3xl font-black leading-tight" data-testid="selected-order-code">
+                          {selectedOrder.order_code}
+                        </span>
+                      )}
                       {orderTitle(selectedOrder)}
                     </CardTitle>
                     <Button
