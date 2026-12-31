@@ -65,6 +65,7 @@ export default function BotPage() {
     try {
       await api.put('/bot/config', {
         link_loja: config.link_loja || null, categorias_lanche: config.categorias_lanche, ia_ativa: config.ia_ativa,
+        alta_demanda: !!config.alta_demanda,
       });
       toast.success('Configuração do bot salva');
       await carregar();
@@ -210,6 +211,18 @@ export default function BotPage() {
                           </label>
                         ))}
                       </div>
+                    </div>
+                    <div className="rounded-md border p-3">
+                      <label className="flex items-center gap-2 text-sm font-medium">
+                        <input type="checkbox" checked={!!config.alta_demanda}
+                          onChange={e => setConfig(c => ({ ...c, alta_demanda: e.target.checked }))}
+                          data-testid="bot-alta-demanda" />
+                        Modo alta demanda: {config.alta_demanda ? 'LIGADO' : 'desligado'}
+                      </label>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Para dias de muito movimento. O bot consulta o pedido, responde com os textos prontos e avisa quando
+                        sair para entrega. Cancelamento, item errado e alergia vão para a equipe. Clique em salvar depois de mudar.
+                      </p>
                     </div>
                     <label className="flex items-center gap-2 text-sm">
                       <input type="checkbox" checked={!!config.ia_ativa} disabled={!config.ia.chave_configurada}

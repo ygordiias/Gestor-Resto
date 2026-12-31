@@ -59,6 +59,16 @@ Não confundir com a "Central IA EMAÚS v0.7" (projeto separado, Ollama local), 
 - **Status do pedido:** "cadê meu pedido?" consulta pelo telefone os pedidos online do site e do WhatsApp das últimas 24 h e responde só status e Nº. Detalhes em [whatsapp.md](whatsapp.md).
 - **Fora das regras:** "Posso te mandar o cardápio ou chamar um atendente da casa". Com a IA ligada, essa é a única intenção que vai para o Claude.
 
+## Modo alta demanda
+
+Fonte: `backend/bot/alta_demanda.py`; os textos ficam todos em `RESPOSTAS`. Liga na tela **Bot EMAÚS** (`settings.bot.alta_demanda`).
+
+- "Tá demorando", "não chegou", "já saiu?" ou só o número do pedido: consulta o pedido e responde o texto da etapa (fila, preparo, pronto, saiu).
+- Acha pelo telefone ou pelo número, em pedidos do site, WhatsApp, iFood e 99 das últimas 24 h. Sem achar, pede o número; na segunda vez, chama a equipe.
+- 45 min ou mais: pede desculpas. 90 min ou mais, 3ª pergunta, entregue ou cancelado: entra na fila da equipe. Na fila, sem ninguém assumir, o bot ainda responde o status.
+- Prometeu avisar: a tarefa de fundo confere a cada minuto e avisa uma vez. Na 99 e no iFood, depende da saída marcada na NostFood.
+- Desligado: atraso vai direto para a equipe, como antes.
+
 ## Categorias que contam como lanche
 
 São editáveis na tela. Enquanto o admin não salvar, vêm marcadas as categorias com "hamb", "burger", "lanche", "especia", "artesana", "vegan", "peixe", "frango" ou "tilapia" no nome (hambúrgueres e especiais).
