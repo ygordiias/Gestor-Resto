@@ -74,5 +74,5 @@ test('salvar envia link e categorias marcadas', async () => {
   act(() => q('bot-cat-c-beb').click());
   await act(async () => q('bot-salvar').click());
   expect(api.put).toHaveBeenCalledWith('/bot/config',
-    { link_loja: 'https://emaus.exemplo', categorias_lanche: ['c-hamb', 'c-beb'], ia_ativa: false });
+    { link_loja: 'https://emaus.exemplo', categorias_lanche: ['c-hamb', 'c-beb'], ia_ativa: false, alta_demanda: false });
 });

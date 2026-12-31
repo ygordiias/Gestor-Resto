@@ -16,6 +16,15 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 - Fechar o pedido agora entrega os itens. Antes o item podia ficar "em preparo" para sempre (EM-0011).
 - No Caixa e no painel Entregas, o código EM-0011 é o número grande do card.
 
+### Adicionado (bot: modo alta demanda)
+- Bot EMAÚS › Modo alta demanda: em dia cheio, "tá demorando" e "não chegou" recebem o status real do pedido com texto pronto, em vez de calar o bot. Cancelamento, alergia, item errado ou faltando seguem para a equipe.
+- O bot avisa quando o pedido sai para entrega, se prometeu avisar.
+- Pedido com 90 min ou mais, terceira pergunta, entregue ou cancelado: a equipe é chamada.
+- "Cadê meu pedido?" acha também pedidos da 99 e do iFood, pelo telefone ou pelo número do pedido.
+
+### Corrigido (bot)
+- O status vinha do pedido, que só muda no fechamento: o bot dizia "aguardando o preparo" até o caixa fechar. Agora vem dos itens da cozinha.
+
 ### Adicionado (estoque automático)
 - Pedido do iFood e da 99 baixa o estoque pelo nome do item, mesmo sem ligação com o cardápio. Antes nenhum item do delivery baixava. A cozinha e o bar não mudam.
 - Combo: sai um refri em lata, o citado na observação ou o padrão da casa.

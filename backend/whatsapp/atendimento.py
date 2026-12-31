@@ -29,7 +29,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 
-from bot import cerebro, funcionamento
+from bot import alta_demanda, cerebro, funcionamento
 from bot import rotas as bot_rotas
 from bot import telefone as tel
 from . import meta
@@ -141,7 +141,11 @@ async def processar_mensagem(srv, entrada: dict, simulada: bool = False) -> Opti
         "$inc": {"nao_lidas": 1}})
 
     if conversa.get("modo") == "humano":
-        await _avisar_equipe(srv, conversa["id"])  # bot calado: a equipe responde
+        # Bot calado: a equipe responde. Em alta demanda, enquanto ninguém assumiu, ele ainda
+        # diz como está o pedido, para o cliente não ficar no vácuo na fila.
+        if await _responde_na_fila(db, conversa, entrada):
+            await _responder_pedido_na_fila(db, conversa, entrada, agora)
+        await _avisar_equipe(srv, conversa["id"])
         return conversa
 
     if (entrada.get("tipo") or "text") != "text" or not (entrada.get("texto") or "").strip():
@@ -149,11 +153,14 @@ async def processar_mensagem(srv, entrada: dict, simulada: bool = False) -> Opti
         return conversa
 
     cliente = {"nome": conversa.get("nome_perfil"), "telefone": conversa["wa_id"]}
-    resposta = await bot_rotas.atender(db, entrada["texto"], cliente)
+    resposta = await bot_rotas.atender(db, entrada["texto"], cliente, conversa.get("consulta_pedido"))
     texto = resposta["texto"]
+    await _guardar_consulta(db, conversa, resposta)
     if resposta["encaminhar_humano"]:
         aberta = await loja_aberta(db)
-        if cerebro.so_pediu_atendente(entrada["texto"]):
+        if resposta.get("consulta"):
+            pass  # alta demanda: o texto pronto já diz que a equipe foi chamada
+        elif cerebro.so_pediu_atendente(entrada["texto"]):
             texto = TEXTO_ATENDENTE_ABERTO if aberta else TEXTO_ATENDENTE_FECHADO
         else:
             texto = TEXTO_PASSOU_ABERTO if aberta else TEXTO_PASSOU_FECHADO
@@ -165,6 +172,29 @@ async def processar_mensagem(srv, entrada: dict, simulada: bool = False) -> Opti
         logger.info("[WHATSAPP] conversa %s passou para atendente humano", conversa["id"])
         await _avisar_equipe(srv, conversa["id"])
     return conversa
+
+
+async def _guardar_consulta(db, conversa: dict, resposta: dict) -> None:
+    consulta = resposta.get("consulta")
+    if consulta:
+        await db.whatsapp_conversas.update_one({"id": conversa["id"]}, {"$set": {
+            "consulta_pedido": {"pedido_id": consulta["pedido_id"], "vezes": consulta["vezes"]},
+            "aviso_pedido_id": consulta["pedido_id"] if consulta["avisar"] else None}})
+
+
+async def _responde_na_fila(db, conversa: dict, entrada: dict) -> bool:
+    if conversa.get("atendente_id") or not conversa.get("aguardando"):
+        return False
+    if (entrada.get("tipo") or "text") != "text" or not alta_demanda.fala_do_pedido(entrada.get("texto")):
+        return False
+    return (await bot_rotas.ler_config(db))["alta_demanda"]
+
+
+async def _responder_pedido_na_fila(db, conversa: dict, entrada: dict, agora: datetime) -> None:
+    cliente = {"nome": conversa.get("nome_perfil"), "telefone": conversa["wa_id"]}
+    resposta = await bot_rotas.atender(db, entrada["texto"], cliente, conversa.get("consulta_pedido"))
+    await _guardar_consulta(db, conversa, resposta)
+    await _enviar(db, conversa, resposta["texto"], "bot", agora, intencao=resposta["intencao"])
 
 
 async def atualizar_status(db, item: dict) -> None:
@@ -198,6 +228,27 @@ async def verificar_esperas(srv, agora: Optional[datetime] = None) -> int:
     return enviados
 
 
+async def avisar_saidas(srv, agora: Optional[datetime] = None) -> int:
+    """Cumpre o "eu te aviso quando sair" do modo alta demanda. Uma vez por promessa."""
+    db = srv.db
+    agora = agora or _agora()
+    desde = (agora - JANELA_META).isoformat()
+    conversas = await db.whatsapp_conversas.find(
+        {"aviso_pedido_id": {"$ne": None}, "ultima_msg_cliente_at": {"$gte": desde}}, {"_id": 0}).to_list(None)
+    enviados = 0
+    for conversa in conversas:
+        pedido = await db.orders.find_one({"id": conversa["aviso_pedido_id"]}, {"_id": 0})
+        if pedido and alta_demanda.etapa(pedido) in alta_demanda.ESPERANDO and not alta_demanda.aviso_de_saida(pedido):
+            continue
+        marcou = await db.whatsapp_conversas.update_one(
+            {"id": conversa["id"], "aviso_pedido_id": conversa["aviso_pedido_id"]}, {"$set": {"aviso_pedido_id": None}})
+        texto = alta_demanda.aviso_de_saida(pedido) if pedido else None
+        if marcou.modified_count and texto:  # entregue ou cancelado: não há mais o que avisar
+            await _enviar(db, conversa, texto, "bot", agora, intencao="aviso_saida")
+            enviados += 1
+    return enviados
+
+
 async def limpar_antigas(db, agora: Optional[datetime] = None) -> dict:
     agora = agora or _agora()
     limite = (agora - timedelta(days=retencao_dias())).isoformat()
@@ -214,6 +265,7 @@ async def _laco_de_fundo(srv) -> None:
     while True:
         try:
             await verificar_esperas(srv)
+            await avisar_saidas(srv)
             if rodadas % 60 == 0:  # limpeza 1 vez por hora
                 apagados = await limpar_antigas(srv.db)
                 if any(apagados.values()):
