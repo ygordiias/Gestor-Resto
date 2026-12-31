@@ -190,6 +190,9 @@ ROTAS = {
     "GET /api/operations/v2/tasks/{task_id}/history": ("tarefas", "tarefas_gerir"),
     "GET /api/operations/v2/tasks/{task_id}/photos/{photo_id}": ("tarefas", "tarefas_gerir"),
     "POST /api/operations/v2/tasks/{task_id}/review": ("tarefas_gerir",),
+    # order-history (tela Histórico de pedidos: só leitura)
+    "GET /api/order-history": ("caixa",),
+    "GET /api/order-history/{order_id}": ("caixa",),
     # orders
     "GET /api/orders": ("relatorios", "dashboard"),
     "POST /api/orders": ("mesas", "caixa"),

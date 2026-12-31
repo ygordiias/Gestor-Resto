@@ -39,6 +39,7 @@ import {
   MonitorSmartphone,
   Flame,
   Mail,
+  History,
 } from 'lucide-react';
 
 import { Logo } from './Logo';
@@ -49,7 +50,7 @@ import { avisoItemPronto, menuDe } from '../lib/permissoes';
 // Ícone de cada tela do menu (a lista e os códigos ficam em lib/permissoes.js).
 const ICONES = {
   dashboard: LayoutDashboard, mesas: UtensilsCrossed, reservas: CalendarDays, cozinha: ChefHat, bar: Wine,
-  churrasqueira: Flame, caixa: CreditCard, cardapio: BookOpen, estoque: Package, producao: Factory,
+  churrasqueira: Flame, caixa: CreditCard, historico_pedidos: History, cardapio: BookOpen, estoque: Package, producao: Factory,
   cmv: Calculator, relatorios: BarChart3, financeiro: Wallet, usuarios: Users, aparelhos: MonitorSmartphone,
   notas: FileText, notas_historico: FileText, tarefas: ClipboardList, atendimento: MessageCircle, bot: Bot, cartas: Mail,
   fichas: ClipboardList, configuracoes: Settings,

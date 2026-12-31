@@ -71,7 +71,7 @@ test('painel: para sair, na rua e acerto com uma linha por forma', async () => {
   await render(<EntregasPainel pedidos={[PEDIDO, NA_RUA]} register={{ id: 'r1' }} />);
   expect(q('entregas-btn').textContent).toMatch(/Entregas \(2\)/);
   await act(async () => q('entregas-btn').click());
-  expect(q('entregas-para-sair').textContent).toMatch(/Nº 15 · EM-0007 · Ana.*COBRAR R\$ 73,00 — crédito/);
+  expect(q('entregas-para-sair').textContent).toMatch(/EM-0007Nº 15 · Ana.*COBRAR R\$ 73,00 — crédito/);
   expect(q('acerto-falta').textContent).toMatch(/Crédito \(1\)/);
   expect(q('acerto-recebido').textContent).toMatch(/Dinheiro \(2\).*Voucher Alelo \(1\)/);
 });

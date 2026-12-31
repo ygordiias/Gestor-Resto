@@ -34,6 +34,7 @@ export function TrocoDelivery({ order, register, onDone }) {
       await onDone?.();
     } catch (e) {
       toast.error(apiError(e, 'Não foi possível registrar'));
+      if (e?.response?.status === 409) await onDone?.(); // já fechado por outro caixa: atualiza a tela
     } finally {
       setOcupado(false);
     }

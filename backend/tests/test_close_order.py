@@ -328,7 +328,7 @@ def test_uses_database_total_not_browser_total(env):
 def test_double_click_sequential(env):
     assert _close([{"method": "pix", "amount": 58.19}])[0] == 200
     status, body = _close([{"method": "pix", "amount": 58.19}])
-    assert status == 409 and "já está fechado" in body["detail"]
+    assert status == 409 and body["detail"].startswith("Já fechado por ")
     assert len(env.data["payments"]) == 1
     assert _total_sales(env) == pytest.approx(158.19)
     assert len(env.deducted) == 1

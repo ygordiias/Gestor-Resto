@@ -52,6 +52,7 @@ export function EntregaAcoes({ order, register, onDone }) {
       await onDone?.();
     } catch (e) {
       toast.error(apiError(e, 'Não foi possível registrar'));
+      if (e?.response?.status === 409) await onDone?.(); // já fechado por outro caixa: atualiza a tela
     } finally {
       setOcupado(false);
     }
@@ -100,7 +101,8 @@ function Cartao({ order, register, onDone }) {
   return (
     <li className="space-y-2 rounded-lg border p-3" data-testid={`entrega-${order.id}`}>
       <p className="font-bold">
-        {order.order_number != null ? `Nº ${order.order_number} · ` : ''}{order.order_code} · {order.customer_name}
+        <span className="block text-2xl font-black leading-tight">{order.order_code}</span>
+        {order.order_number != null ? `Nº ${order.order_number} · ` : ''}{order.customer_name}
       </p>
       <AvisoBebidas order={order} />
       <AvisoCobranca order={order} />

@@ -44,6 +44,7 @@ import AtivarAparelhoPage from './pages/AtivarAparelhoPage';
 import TasksPage from './pages/TasksPage';
 import ReservationsPage from './pages/ReservationsPage';
 import InvoiceHistoryPage from './pages/InvoiceHistoryPage';
+import OrderHistoryPage from './pages/OrderHistoryPage';
 import CartasPage from './pages/CartasPage';
 import CartaPublicaPage from './pages/CartaPublicaPage';
 
@@ -191,6 +192,16 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <CashierPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Pedidos fechados: consulta e reimpressão */}
+      <Route
+        path="/order-history"
+        element={
+          <ProtectedRoute>
+            <OrderHistoryPage />
           </ProtectedRoute>
         }
       />

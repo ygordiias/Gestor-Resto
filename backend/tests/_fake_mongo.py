@@ -1,11 +1,12 @@
 """Banco MongoDB falso em memória para testes OFFLINE (sem servidor e sem rede).
 
 Cobre só o que o Gestor usa nos fluxos testados: find/find_one com filtros
-simples ($ne, $in, $gte, $lte, $exists, $type, $or), insert, update ($set,
+simples ($ne, $in, $gte, $lte, $exists, $type, $regex, $or), insert, update ($set,
 $inc, $push, $pull, $addToSet, upsert), delete, count_documents e índices únicos
 (inclusive parciais).
 """
 import copy
+import re
 
 from pymongo.errors import DuplicateKeyError
 
@@ -47,6 +48,11 @@ def _cond(value, cond):
                 return False
             if op == "$type" and arg == "string" and not isinstance(v, str):
                 return False
+            if op == "$regex":
+                valores = v if isinstance(v, list) else [v]
+                flags = re.IGNORECASE if "i" in cond.get("$options", "") else 0
+                if not any(isinstance(x, str) and re.search(arg, x, flags) for x in valores):
+                    return False
             if op in ("$gte", "$lte", "$gt", "$lt"):
                 if v is None:
                     return False

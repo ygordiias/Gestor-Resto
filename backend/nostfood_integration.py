@@ -34,6 +34,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Qu
 from pymongo.errors import DuplicateKeyError
 
 import estoque_auto
+import fechamento
 import kds_batches
 import permissoes
 import kds_cancel
@@ -1126,7 +1127,7 @@ async def _import_finished(order: dict, remote_status: str):
     update = {"items": order["items"]}
     if remote_status in DELIVERED_STATUSES and not is_to_collect(order):
         update.update({
-            "is_closed": True, "closed_at": _now_iso(), "status": "delivered",
+            "is_closed": True, "closed_at": _now_iso(), "status": "delivered", "closed_by_name": "NostFood",
             "settlement_status": "pending_platform", "settlement_gross": order.get("total", 0),
             "settlement_net": None, "settlement_platform": SOURCE,
         })
@@ -1569,10 +1570,10 @@ def build_router(require_role, UserRole) -> APIRouter:
                 "authorized_by_id": approver.get("id"), "authorized_by_name": approver.get("name")}
         claim = await S.db.orders.update_one(
             {"id": order_id, "is_closed": False, "payment_status": "to_collect"},
-            {"$set": {"is_closed": True, "closed_at": now_iso, "payment_status": "not_received",
+            {"$set": {"is_closed": True, "closed_at": now_iso, **fechamento.por(current_user), "payment_status": "not_received",
                       "not_received": info}})
         if getattr(claim, "modified_count", 0) != 1:
-            raise HTTPException(status_code=409, detail="Pedido já foi finalizado")
+            raise await S._recusa_de_fechamento(order_id, "O pedido mudou. Confira e tente de novo")
         # A comida saiu: baixa de estoque e custo como perda (CMV), não como venda.
         loss_items = []
         for item in order.get("items", []):
@@ -1588,7 +1589,8 @@ def build_router(require_role, UserRole) -> APIRouter:
                 "cost_source": cost_source, "stock_deducted": bool(item.get("stock_deducted")),
                 "stock_pending": bool(item.get("stock_pending")),
             })
-        await S.db.orders.update_one({"id": order_id}, {"$set": {"items": order.get("items", [])}})
+        # Só depois do custo da perda, que guarda o status que a cozinha tinha deixado.
+        await S.db.orders.update_one({"id": order_id}, {"$set": {"items": fechamento.entregar_itens(order.get("items", []))}})
         if loss_items:
             await S.db.stock_losses.insert_one({
                 "id": str(uuid.uuid4()), "date": datetime.now(SP_TZ).date().isoformat(),

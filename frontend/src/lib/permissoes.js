@@ -13,6 +13,7 @@ export const TELAS = [
   { id: 'bar', nome: 'Bar', codigos: ['bar'], rotas: ['/bar', '/kds/bar'] },
   { id: 'churrasqueira', nome: 'Churrasqueira', codigos: ['churrasqueira'], rotas: ['/grill', '/kds/grill'] },
   { id: 'caixa', nome: 'Caixa', codigos: ['caixa', 'pedidos_online'], rotas: ['/cashier'] },
+  { id: 'historico_pedidos', nome: 'Histórico de pedidos', codigos: ['caixa'], rotas: ['/order-history'] },
   { id: 'cardapio', nome: 'Cardápio', codigos: ['cardapio'], rotas: ['/menu'] },
   { id: 'estoque', nome: 'Estoque', codigos: ['estoque'], rotas: ['/stock'] },
   { id: 'producao', nome: 'Produção', codigos: ['producao'], rotas: ['/production'] },

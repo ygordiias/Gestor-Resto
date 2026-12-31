@@ -4,6 +4,18 @@ Mudanças do Gestor Restô, da mais recente para a mais antiga. Montado a partir
 
 ## [Não lançado]
 
+### Adicionado (histórico de pedidos)
+- Tela Histórico de pedidos, para caixa e gerente: todos os pedidos fechados (site, salão, 99, iFood e NostFood), com filtro por data, tipo e origem. Abre em hoje e ontem.
+- Busca por código (EM-0011), nome, telefone ou rua, em todos os dias.
+- Ao abrir o pedido: endereço completo, Google Maps, ligar, WhatsApp, itens, pagamento, quem marcou a saída e quem fechou, com horários. Só consulta.
+- Reimprimir comanda e etiqueta de entrega.
+
+### Corrigido (fechamento de pedidos)
+- Pedido que outro caixa já fechou mostra "Já fechado por Carla às 21:43", inclusive quando os dois clicam juntos.
+- Dois caixas confirmando juntos a volta do motoboy, ou finalizando o mesmo pedido de aplicativo, baixavam o estoque em dobro.
+- Fechar o pedido agora entrega os itens. Antes o item podia ficar "em preparo" para sempre (EM-0011).
+- No Caixa e no painel Entregas, o código EM-0011 é o número grande do card.
+
 ### Adicionado (bot: modo alta demanda)
 - Bot EMAÚS › Modo alta demanda: em dia cheio, "tá demorando" e "não chegou" recebem o status real do pedido com texto pronto, em vez de calar o bot. Cancelamento, alergia, item errado ou faltando seguem para a equipe.
 - O bot avisa quando o pedido sai para entrega, se prometeu avisar.

@@ -10,12 +10,15 @@ const SIZES = {
   sm: { primary: 'text-base', secondary: 'text-xs', place: 'text-xs' },
 };
 
-export function OrderHeader({ order, size = 'lg', showPlace = true, showCustomer = true, className = '' }) {
-  const id = orderIdentity(order);
+// codigoGrande (Caixa): no pedido do site, o EM-0011 que o cliente fala é o grande e o Nº vem embaixo.
+export function OrderHeader({ order, size = 'lg', showPlace = true, showCustomer = true, codigoGrande = false, className = '' }) {
+  const base = orderIdentity(order);
+  const trocar = codigoGrande && base.siteCode;
+  const id = trocar ? { ...base, primary: base.siteCode, gestor: base.primary, siteCode: null } : base;
   const s = SIZES[size] || SIZES.lg;
   return (
     <div className={`min-w-0 space-y-0.5 ${className}`} data-testid="order-header">
-      <p className={`${s.primary} font-black leading-tight break-words`} data-testid="order-header-number">
+      <p className={`${trocar ? 'text-2xl' : s.primary} font-black leading-tight break-words`} data-testid="order-header-number">
         {id.primary}
       </p>
       {id.fullNumber && (

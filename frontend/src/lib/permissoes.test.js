@@ -21,7 +21,7 @@ test('tem: qualquer um dos códigos; superadmin tudo', () => {
 
 test('menu segue os códigos, com a tela de entrada no topo', () => {
   expect(menuDe(garcom).map((t) => t.nome)).toEqual(['Mesas', 'Reservas', 'Tarefas', 'Fichas Tecnicas']);
-  expect(menuDe(joao).map((t) => t.nome)).toEqual(['Mesas', 'Reservas', 'Caixa', 'Tarefas', 'Fichas Tecnicas']);
+  expect(menuDe(joao).map((t) => t.nome)).toEqual(['Mesas', 'Reservas', 'Caixa', 'Histórico de pedidos', 'Tarefas', 'Fichas Tecnicas']);
   const nomes = menuDe(caixa).map((t) => t.nome);
   expect(nomes[0]).toBe('Caixa');
   expect(nomes).toEqual(expect.arrayContaining(['Notas Fiscais', 'Histórico de Notas', 'Atendimento WhatsApp']));
